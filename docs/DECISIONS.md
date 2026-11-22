@@ -23,6 +23,7 @@
 | 저장소 구현 | ADR-020 |
 | 공고 도메인 | ADR-021 |
 | LLM 어댑터 구현 | ADR-022 |
+| 등록 구현 | ADR-023 |
 
 ---
 
@@ -536,3 +537,61 @@
 - 가짜 어댑터도 `llm_runs`에 기록하기: 실제 호출이 없는데 사용량 기록이 생긴다. 호출 수는 `requests`로 센다.
 
 **고칠 곳**: 구성 요소 "LLM 어댑터", `src/oax/infrastructure/llm/`, `src/oax/settings.py`, `.env.example`, `scripts/check_llm_isolation.sh`
+
+## 등록 구현
+
+### ADR-023 수동 등록: 입력 규칙은 도메인 값 하나로, 공고 번호는 주소에서 읽고, 신규는 넣었는지로 판정한다 — 2026-11-22 확정
+
+**배경**: intake 기능에서 A-R2.1 · S2 · S5를 코드로 옮겼다. 설계가 정하지 않은 세부를 정해야 했다. 수동 등록에서 사이트 공고 번호를 얻는 곳, 첨부 원본을 두는 곳, 검증 기준값(본문 길이 · 첨부 형식과 크기), 신규 판정 방법, 등록의 감사 로그, CLI 모양, 응용 레이어가 DB를 쓰는 방법이다.
+
+**결정**
+- 등록 입력은 `oax.domain.registration.JobRegistration`(불변 값) 하나로 만든다. 만들 때 규칙을 모두 확인하고 공고 키(`JobKey`)를 정한다. 어긋나면 `InvalidRegistrationError`(`ValueError` 하위) 하나로 거부하고, 메시지가 사용자에게 보이는 거부 이유다. `JobKey`가 거부한 입력도 이 오류로 바꿔 올린다. 웹 등록 폼(web-actions)도 같은 값과 오류를 쓴다(S5 "경계에서 검증").
+- 주소
+  - http(s) 전체 주소이고, 고른 사이트의 공고 상세 주소여야 한다. 위시켓 `https://www.wishket.com/project/번호/`, 프리모아 `https://www.freemoa.net/m4/s41?pno=번호`다(v1이 상세를 열던 주소). `www.` 없는 호스트와 쿼리 · 조각은 받는다.
+  - 공고 번호는 주소 문자열에서만 읽고, 주소는 가져오지 않는다. 그 번호가 외부 id다(ADR-021). 주소가 없으면 외부 id는 `manual:` + 본문 해시다.
+  - 사이트는 따로 받는다(CLI 첫 인자, 웹은 선택). 주소가 다른 사이트의 것이면 거부한다.
+- 본문은 붙여 넣은 그대로 저장하고, 50,000자까지 받는다.
+- 본문이나 첨부가 하나는 있어야 한다. 주소만으로는 읽을 것이 없다. 주소도 본문도 없으면 첨부가 있어도 공고를 가려낼 수 없어 거부한다(`JobKey`).
+- 첨부
+  - PDF · HWP · HWPX만 받는다(확장자, 대소문자 무시). 파일 앞 바이트가 형식 서명과 맞아야 한다. PDF는 `%PDF-`, HWP는 OLE 복합 문서(한글 5.x), HWPX는 zip이다.
+  - 파일 하나에 50 MiB까지 받는다.
+  - 서명 뒤의 내용(깨진 파일 · 텍스트 없음)은 첨부 파서가 실패 이유로 남긴다.
+- 첨부 원본은 `attachments.content`(BLOB, NOT NULL)에 둔다. 이관 `db42de3e88d6`이 더한다(ADR-020이 예고한 "첨부 원본" 열). ORM에서는 deferred라 첨부 행을 읽을 때 원본을 함께 읽지 않는다.
+- 저장은 `oax.application.intake.register_job(engine, registration)`이다. 한 트랜잭션에서 공고 행 · 첨부 · 감사 로그 한 건을 넣는다(D15 강한 일관성).
+  - 공고 행은 `INSERT … ON CONFLICT (site, external_id) DO NOTHING RETURNING id`로 넣는다. id가 돌아오면 신규다. 돌아오지 않으면 이미 있는 공고의 id를 `is_new=False`로 돌려주고 아무것도 바꾸지 않는다. 이번에 준 본문 · 첨부는 버리고, CLI가 그렇게 알린다.
+  - ORM 단위 작업을 거치지 않으므로 version 첫 값(`models.FIRST_VERSION = 1`)을 직접 넣는다.
+  - 감사 로그는 `actor=human` · `action=REGISTER` · `from_status` 없음 · `to_status=NEW`다. 이미 있던 공고를 돌려줄 때는 남기지 않는다.
+- 응용 레이어(`oax/application`)는 SQLAlchemy 세션과 모델을 직접 쓰고 트랜잭션 경계를 정한다. 저장소 인터페이스를 따로 두지 않는다. 도메인은 DB를 모른다.
+- CLI는 `oax`(`[project.scripts]` → `oax.cli:main`, 표준 라이브러리 argparse)다.
+  - `oax add {wishket,freemoa} [--url URL] [--body-file PATH|-] [--attach PATH]...`. `-`면 본문을 표준 입력에서 읽는다(`pbpaste | oax add …`).
+  - 종료 코드: 0 등록했거나 이미 있음, 1 입력 거부 또는 입력 파일을 읽지 못함(아무것도 저장하지 않음), 2 인자 오류(argparse).
+  - 출력에 본문을 옮기지 않는다(S9).
+- 명령이 DB를 열 때는 `oax.infrastructure.db.migrate.migrated_engine(db_path)`를 거친다. 폴더를 만들고, 이관을 적용하고, 끝나면 연결을 닫는다. 격리 실측(`isolation_probe`)도 같은 길로 바꿨다(Q4).
+
+**누가**: 에이전트 결정(B1, B2, B4, B7, Q4, Q6, Q7, S2, S5, S9).
+
+**이유**
+- 주소에서 공고 번호를 읽어야, 나중의 로그인 수집(D6)이 같은 공고를 넣을 때 유일 키가 잡는다. 주소를 문자열로만 다루므로 "저장만 하고 가져오지 않는다"와 맞는다.
+- 다른 사이트의 주소나 상세가 아닌 주소를 받으면, 번호 없는 공고가 되거나 엉뚱한 주소가 공고 주소로 남는다.
+- 서명 확인은 확장자만 바꾼 파일을 등록할 때 바로 알린다. 내용 해석은 첨부 파서의 일이다.
+- 기준값
+  - 공고 본문은 보통 수천 자다(v1은 점수에 설명 앞 2,000자만 썼다). 50,000자는 문서 전체를 본문에 붙인 실수를 거르는 값이다.
+  - 첨부 50 MiB는 그림이 많은 화면 설계 PDF를 받으면서, 사용자 한 명 · 로컬이라 메모리와 DB 부담이 작은 값이다.
+- BLOB은 D3(저장소는 SQLite 파일 하나)을 지키고, 공고와 첨부를 한 트랜잭션으로 넣게 한다. 파일 시스템에 두면 파일 쓰기와 DB 저장 중 한쪽만 남을 수 있다.
+- ON CONFLICT DO NOTHING + RETURNING은 "넣었는가"를 DB가 한 문장 안에서 답한다. v1의 rowcount 판정(갱신도 신규로 셈)을 고친다. 먼저 찾고 넣으면, CLI와 웹이 같은 공고를 동시에 넣을 때 둘째가 유일 키 오류로 실패한다. SQLAlchemy SQLite 방언의 공식 구문이다.
+- 감사 로그는 완성 정의 2 · A-R8.2(모든 사람 행동)를 따른다. 이미 있던 공고를 돌려줄 때는 상태도 데이터도 바뀌지 않는다.
+- 응용 레이어가 세션을 직접 쓰는 이유: DB 구현이 SQLite 하나이고 바꿀 계획이 없다(D3). 트랜잭션 경계(D15 · S4)는 응용 서비스가 정해야 하는데, 저장소 인터페이스를 끼우면 그 경계를 다시 넘겨야 한다. 시험은 실제 SQLite 파일로 한다.
+- argparse는 하위 명령 몇 개에 충분하고 의존성을 늘리지 않는다.
+
+**버린 선택지**
+- 공고 번호를 `--listing-number`로 따로 받기: 주소에 이미 있고, 틀리게 칠 수 있다.
+- 사이트를 주소에서만 정하기: 주소 없이 본문만 등록할 때 따로 받아야 해서 규칙이 둘이 된다.
+- 공고 상세가 아닌 주소(의뢰인 자료 링크 등)도 받기: 공고 주소 열의 뜻이 흐려지고, 번호를 읽을 수 없다.
+- 첨부를 `data/attachments/`에 파일로 두기: D3 · D23과 다르고, 저장이 트랜잭션 밖에 남는다.
+- 형식을 확장자만 보기, 받지 않는 형식도 저장해 두기: 확장자만 바꾼 파일과 파서가 읽지 못하는 파일이 쌓인다.
+- 이미 있는 공고를 새 본문 · 첨부로 고치기: v1의 ON CONFLICT UPDATE와 같다. 처리 중인 공고(요구 · 적합도 · 제안서)의 원문이 바뀐다.
+- SAVEPOINT에서 넣고 IntegrityError를 잡기: 유일 키가 아닌 무결성 오류까지 "이미 있음"으로 읽을 수 있다.
+- 저장소 인터페이스(Protocol) + SQLAlchemy 구현: 구현이 하나뿐이다(Q7).
+- Typer · Click: 의존성이 늘고, 지금 필요한 것은 argparse로 된다.
+
+**고칠 곳**: 구성 요소 "등록", `src/oax/domain/registration.py`, `src/oax/application/intake.py`, `src/oax/cli.py`, `src/oax/infrastructure/db/models.py` · 이관 `db42de3e88d6`, `src/oax/infrastructure/db/migrate.py`, `pyproject.toml`(`[project.scripts]`)

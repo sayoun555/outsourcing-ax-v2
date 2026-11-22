@@ -11,8 +11,7 @@
 import json
 import sys
 
-from oax.infrastructure.db.engine import create_db_engine
-from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.migrate import migrated_engine
 from oax.infrastructure.llm.adapter import LlmCallError, LlmRequest, StructuredOutput
 from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
 from oax.infrastructure.llm.run_log import LlmRunLog
@@ -64,14 +63,9 @@ def main() -> int:
 
 def _run_probe(settings: Settings) -> StructuredOutput:
     """어댑터로 점검 요청을 한 번 보낸다. 호출 기록을 남기려고 DB 이관을 먼저 적용한다."""
-    settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_db_engine(settings.db_path)
-    try:
-        upgrade_to_head(engine)
+    with migrated_engine(settings.db_path) as engine:
         adapter = ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine))
         return adapter.run(PROBE_REQUEST)
-    finally:
-        engine.dispose()
 
 
 def _verdict(report: StructuredOutput) -> int:

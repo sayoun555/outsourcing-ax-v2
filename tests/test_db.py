@@ -27,6 +27,7 @@ SCHEMA_TABLES = {
     "audit_log",
     "llm_runs",
 }
+RFP_PDF = b"%PDF-1.7\n"
 
 
 @pytest.fixture
@@ -259,7 +260,7 @@ def test_audit_log_delete_through_orm_is_blocked(engine: Engine) -> None:
 
 def test_attachment_must_belong_to_existing_job(engine: Engine) -> None:
     with Session(engine) as session:
-        session.add(Attachment(job_id=999, filename="rfp.pdf"))
+        session.add(Attachment(job_id=999, filename="rfp.pdf", content=RFP_PDF))
 
         with pytest.raises(IntegrityError, match="FOREIGN KEY"):
             session.commit()
@@ -272,6 +273,7 @@ def test_attachment_keeps_either_extraction_result_or_failure_reason(engine: Eng
             Attachment(
                 job_id=job.id,
                 filename="rfp.pdf",
+                content=RFP_PDF,
                 extracted_segments=[{"text": "요구사항", "page": 1}],
                 extraction_error="추출 실패: 텍스트 없음",
             )
@@ -284,7 +286,9 @@ def test_attachment_keeps_either_extraction_result_or_failure_reason(engine: Eng
 def test_attachment_without_extraction_stores_sql_null(engine: Engine) -> None:
     with Session(engine) as session:
         job = add_job(session)
-        session.add(Attachment(job_id=job.id, filename="rfp.pdf", extracted_segments=None))
+        session.add(
+            Attachment(job_id=job.id, filename="rfp.pdf", content=RFP_PDF, extracted_segments=None)
+        )
         session.commit()
 
     with engine.connect() as connection:

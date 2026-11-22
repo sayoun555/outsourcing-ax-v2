@@ -25,6 +25,10 @@ NULLABLE_JSON = JSON(none_as_null=True)
 CreatedAt = Annotated[datetime, mapped_column(server_default=func.current_timestamp())]
 JobReference = Annotated[int, mapped_column(ForeignKey("jobs.id"), index=True)]
 
+FIRST_VERSION = 1
+"""version 열이 있는 표에 새로 넣는 행의 version. SQLAlchemy의 기본 version 생성기가 새 행에
+주는 값과 같다. ORM 단위 작업을 거치지 않는 INSERT(등록의 ON CONFLICT DO NOTHING)가 직접 넣는다."""
+
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
@@ -50,7 +54,7 @@ class Job(Base):
 
 
 class Attachment(Base):
-    """공고 첨부와 텍스트 추출 결과. 추출 전에는 결과와 실패 이유가 모두 비어 있고, 추출 뒤에는
+    """공고 첨부 원본과 텍스트 추출 결과. 추출 전에는 결과와 실패 이유가 모두 비어 있고, 추출 뒤에는
     둘 중 하나만 있다."""
 
     __tablename__ = "attachments"
@@ -64,6 +68,9 @@ class Attachment(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     job_id: Mapped[JobReference]
     filename: Mapped[str]
+    content: Mapped[bytes] = mapped_column(deferred=True)
+    """등록한 첨부 파일 그대로. 저장소를 DB 파일 하나로 두려고(D3) 파일 시스템에 따로 두지 않는다.
+    수십 MB일 수 있어 행을 읽을 때 함께 읽지 않고, 이 속성을 처음 쓸 때 읽는다(deferred)."""
     extracted_segments: Mapped[list[dict[str, Any]] | None] = mapped_column(NULLABLE_JSON)
     """뽑은 텍스트 조각과 위치(쪽·문단). 조각의 모양은 첨부 파서가 정한다."""
     extraction_error: Mapped[str | None]

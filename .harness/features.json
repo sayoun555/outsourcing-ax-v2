@@ -210,8 +210,8 @@
       "verifiedFiles": {
         ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
-        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
-        "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
+        "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
+        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
         "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
         "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
@@ -433,17 +433,17 @@
       "passedAt": "2026-11-22T05:34:59Z",
       "scope": null,
       "verifiedFiles": {
-        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
-        "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
+        "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
+        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
         "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
         "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
         "src/oax/infrastructure/db/engine.py": "f35cf3324de3f93bf75025b1a2ea72d211bf5d6d",
-        "src/oax/infrastructure/db/migrate.py": "efdc66c3223bf6a89949b953a6b89afff24a0989",
+        "src/oax/infrastructure/db/migrate.py": "e65dbab90c5214ce0edb2516756c070fd0547844",
         "src/oax/infrastructure/db/migrations/env.py": "145535a499aa20c8ec5eb5d124988e9a6176b3ee",
         "src/oax/infrastructure/db/migrations/script.py.mako": "244437db513c3fcd84b80bad0ec79891557b16dc",
         "src/oax/infrastructure/db/migrations/versions/1f8c619f2258_initial_schema.py": "334879ceb321bd66edbf2b033166fe6fb6a87c33",
-        "src/oax/infrastructure/db/models.py": "6ee5d8e9a9fb98ff8d7b53f952dab730f44129fd",
-        "tests/test_db.py": "b4bf5b2481a911487dc159533bbe7e73357bc470",
+        "src/oax/infrastructure/db/models.py": "9ff6f3883ab7b19fb00fe0ae1107f9b6dae2ccd9",
+        "tests/test_db.py": "cac3597e2d030a8a8825e8fc214e5e8b7123f1a3",
         "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
       }
     },
@@ -658,7 +658,7 @@
       "passedAt": "2026-11-22T05:51:15Z",
       "scope": null,
       "verifiedFiles": {
-        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
+        "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
         "src/oax/domain/__init__.py": "2d57c4cea5a5995e7eab92605a480fbf9a181a2b",
         "src/oax/domain/job.py": "8b910f0f4ef6bdc9e861be8f1a7d45d5f9c92492",
         "src/oax/domain/text.py": "d9b4e990a2a3b0086a29ec9b4d72c6c892e7a751",
@@ -890,14 +890,14 @@
       "scope": null,
       "verifiedFiles": {
         ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
-        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
+        "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
         "scripts/check_llm_isolation.sh": "6d58f2a0eebe321bd44f0299a216d71b7b4162ed",
         "src/oax/infrastructure/llm/__init__.py": "94862fa5ae80463c4a1dcb1709b5859380f11c30",
         "src/oax/infrastructure/llm/adapter.py": "65c1e8c0b6a2c9c6fa1b52997830dea4e43f5bea",
         "src/oax/infrastructure/llm/claude_cli.py": "31a20a0c53cc00ebe38490d5defedef2d22b126a",
         "src/oax/infrastructure/llm/claude_reply.py": "5562c2093eea4b40fd0ab0ab2288074d6924e268",
         "src/oax/infrastructure/llm/fake.py": "f8289c9d9b059ade69698f481f68101c45c34cd6",
-        "src/oax/infrastructure/llm/isolation_probe.py": "6acc121b4ca4fc3beb6e7fb4f0a5ce1285e86460",
+        "src/oax/infrastructure/llm/isolation_probe.py": "9767238b6373e021e60ef0d3f642c814960eb324",
         "src/oax/infrastructure/llm/run_log.py": "58dadca2fe7b8790bf5d794d420539f5a5414b26",
         "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
         "tests/test_llm_adapter.py": "06f9ad21427008b6ac95235fdb6f0d74198c0a44"
@@ -907,7 +907,7 @@
       "id": "intake",
       "description": "수동 등록(URL 저장만·본문·첨부) 서비스와 CLI `oax add`",
       "acceptance": "uv run pytest -q tests/test_intake.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -968,7 +968,178 @@
           "title": "입력 검증과 오류 응답",
           "how": "폼 입력(URL 형식·본문 길이·첨부 형식과 크기)을 경계에서 검증하고, 오류 화면은 템플릿 하나로 통일한다. HWPX는 해제 크기 상한을 둔다"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "0c327c64fe2f2ac8cfce705d9842dc71709c62e4",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "A-R2.1과 설계 검증 행(URL은 저장만, 외부 id는 공고 번호이고 없으면 manual: + 정규화 본문 해시, 중복이면 기존 공고 반환), S2((site, external_id) ON CONFLICT DO NOTHING, intake.py:46-65), S5(주소 형식, 본문 50,000자, 첨부 형식·서명·50 MiB를 JobRegistration·AttachmentFile을 만들 때 검증, registration.py:68-206)가 모두 구현되고 tests/test_intake.py로 시험됨. 오류 화면 템플릿은 web-actions 몫이고, HWPX 해제 상한은 설계 구성 요소 표에서 첨부 파서(attach-parse) 몫이다. intake는 압축을 풀지 않는다. 설계가 정하지 않은 세부(주소만 등록 거부, 상세 주소가 아니면 거부, BLOB 저장, CLI 모양)는 ADR-023에 근거와 함께 기록됨"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "전체 597개 시험과 ruff check·format 통과. Attachment.content NOT NULL에 맞춰 기존 생성처(tests/test_db.py 3곳)를 고침. src에는 다른 생성처가 없음. isolation_probe는 mkdir→create→upgrade→dispose 순서를 그대로 migrated_engine으로 옮김. 이관을 내렸다 다시 올리는 시험(test_db.py:100) 통과"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "먼저 조회한 뒤 넣거나 IntegrityError를 잡는 대신, 신규 판정을 DB의 ON CONFLICT DO NOTHING RETURNING 한 문장에 맡김(intake.py:46-65). 지연·재시도·특수 분기 없음"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태를 가진 객체를 새로 만들지 않음. 공고 상태는 기존 JobStatus 값 하나(NEW)로 넣고, IntakeResult.is_new는 독립된 불리언 하나"
+          },
+          {
+            "id": "Q3",
+            "result": "kept",
+            "note": "CLI·웹·파이프라인이 같은 SQLite에 쓰는데, 지키는 방법은 DB 유일 키 + 한 트랜잭션 하나뿐이다(파이썬 잠금 없음). 스레드 16개로 같은 공고를 동시에 등록해 보니 신규 1건, 오류 0건"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "입력 규칙은 domain/job.py와 같은 frozen dataclass + __post_init__ 검증. 거부는 InvalidRegistrationError 하나로 모으고(JobKey의 ValueError도 바꿔 올림), CLI 실패 출력은 _refuse 하나. DB를 여는 길을 migrated_engine으로 모으고 isolation_probe도 그 길로 바꿈. 시험 fixture는 test_db·test_job_state와 같은 방식"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "게이트 경고 없음. registration.py(206줄, 등록 입력 규칙), intake.py(89줄, 저장 트랜잭션), cli.py(110줄, 인자 읽기와 결과 출력)로 책임이 나뉨"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "CLI는 입력 거부·UTF-8 아님·파일 읽기 실패를 이유와 함께 stderr로 알리고 종료 코드 1을 냄(cli.py:63-71). DB 오류는 그대로 올림. 이미 있는 공고면 '이번 본문·첨부는 저장하지 않았다'고 알려, 버린 입력을 숨기지 않음. on_conflict_do_nothing은 (site, external_id)만 대상이라 다른 무결성 오류는 올라감"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·Protocol·설정 키 없음. 저장소 인터페이스를 두지 않은 이유는 ADR-023에 있음. 사이트별 _ListingUrlRule은 지금 구현이 둘(위시켓·프리모아)이고, migrated_engine도 호출처가 둘"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "_insert_job_unless_registered·_registered_job_id·_check_has_readable_content·is_new·EXIT_INPUT_REFUSED·STDIN_PATH처럼 의도가 드러나는 이름. data·info·manager 같은 뜻 없는 이름 없음"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 한 가지 일만 함. 들여쓰기는 최대 2단계(register_job의 with→if), 삼항 없음, 조기 반환을 씀(_wishket_listing_number·_describe)"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "SQLAlchemy SQLite 방언의 insert().on_conflict_do_nothing().returning(), mapped_column(deferred=True), Alembic batch_alter_table, argparse 하위 명령 + set_defaults, frozen dataclass의 object.__setattr__처럼 공식 방식만 씀"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "domain/registration.py는 표준 라이브러리와 domain.job만 import한다(DB·웹을 모름). 응용 레이어가 SQLAlchemy 모델을 직접 쓰는 것은, 구현이 하나뿐이라 저장소 인터페이스를 두지 않는다는 결정으로 ADR-023에 근거(D3·Q7)와 함께 기록됨"
+          },
+          {
+            "id": "B3",
+            "result": "kept",
+            "note": "주소·본문·첨부 규칙과 공고 키는 도메인(JobRegistration·AttachmentFile·JobKey)이 갖고, register_job은 삽입·첨부·감사 로그 순서와 트랜잭션만 조율함. 규칙 시험은 DB 없이 도메인 값으로 함(test_intake.py:289-401)"
+          },
+          {
+            "id": "B4",
+            "result": "kept",
+            "note": "등록 쓰기는 강한 일관성: 공고·첨부·감사 로그를 한 트랜잭션(session.begin)에 넣고, version 첫 값 1을 넣어 이후 낙관적 락이 걸림(test_registered_job_can_move_on_with_optimistic_lock). 트랜잭션 안에 외부 호출 없음. 등급(D15)은 ADR-023에 기록"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "메시지 브로커·비동기 처리 없음"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "HTTP 같은 외부 API·엔드포인트 없음. register_job을 부르는 쪽(CLI)은 이 기능 안에서 연결되고 시험됨. 웹 등록 폼은 web-actions"
+          },
+          {
+            "id": "B7",
+            "result": "kept",
+            "note": "목록 조회 없음. 기존 공고 조회는 유일 키 색인으로 한 행만 읽음. 수십 MB일 수 있는 첨부 원본은 deferred라 행을 읽을 때 함께 읽지 않음(test_attachment_content_is_read_only_when_used)"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값 없음. DB 경로는 Settings(환경 변수)에서 읽음. 출력에 본문(고객 연락처)을 옮기지 않음(test_cli_output_leaves_out_the_body)"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "불변 값은 frozen dataclass(JobRegistration·AttachmentFile·IntakeResult·_ListingUrlRule), 닫힌 형식은 StrEnum(AttachmentFormat), 대체 생성자는 Self를 돌려주는 classmethod"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드 없음(서비스와 CLI만)"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 코드 없음(서비스와 CLI만)"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "화면 코드 없음(서비스와 CLI만)"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면 코드 없음(서비스와 CLI만)"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "화면 코드 없음(서비스와 CLI만)"
+          }
+        ],
+        "summary": "A-R2.1·S2·S5 수동 등록을 설계와 ADR-023대로 구현했고, 전체 시험·린트가 통과했다. 위반 항목 없음",
+        "followUps": [
+          {
+            "area": "db 이관 · 문서",
+            "note": "db42de3e88d6 docstring에는 'SQLite는 기본값 없는 NOT NULL 열을 ALTER로 못 더해 표를 다시 만든다'고 적혀 있다. 실제로는 Alembic batch(auto)가 ALTER TABLE ADD COLUMN을 내고, SQLite는 표가 비었을 때만 이를 허용한다. 1f8c619f2258에 첨부 행 1건을 넣고 올리면 'Cannot add a NOT NULL column with default value NULL'로 실패하는 것을 실측했다. 이 이관 전에 첨부를 쓰는 길이 없어 지금은 문제없지만, docstring을 사실대로 고칠 것"
+          },
+          {
+            "area": "attach-parse",
+            "note": "intake는 HWPX를 zip 서명(PK\\x03\\x04)만 보고 원본 그대로 저장한다. S5의 'HWPX 해제 크기 상한'은 첨부 파서가 압축을 풀 때 지켜야 한다. attach-parse 검증에서 확인할 것"
+          },
+          {
+            "area": "web-actions · 입력 크기",
+            "note": "CLI는 첨부를 통째로 읽은 뒤 50 MiB를 검사한다(cli.py:97). 웹 등록 폼은 요청·업로드 크기를 메모리에 올리기 전에 막아야 한다. 같은 상한(MAX_ATTACHMENT_BYTES)을 쓸 것"
+          },
+          {
+            "area": "등록 입력 규칙",
+            "note": "사용자 정보가 든 주소(https://user:pw@www.wishket.com/project/1/)도 받아 공고 주소로 그대로 저장한다. 웹 화면에 주소를 보이기 전에 받을지 정할 것"
+          }
+        ]
+      },
+      "reviewNote": "A-R2.1·S2·S5 수동 등록을 설계와 ADR-023대로 구현했고, 전체 시험·린트가 통과했다. 위반 항목 없음",
+      "reviewedChange": "0c327c64fe2f2ac8cfce705d9842dc71709c62e4",
+      "passedAt": "2026-11-22T07:29:33Z",
+      "scope": null,
+      "verifiedFiles": {
+        "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
+        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
+        "src/oax/application/__init__.py": "37bf3fad937e80db344ffa2ce2dbaad29ae60d08",
+        "src/oax/application/intake.py": "a31cb6df1bf87fd8b1b553935d575714b5c500bb",
+        "src/oax/cli.py": "57ba92856d28682c8679a7b539c7f259488f8815",
+        "src/oax/domain/registration.py": "00ab0fc8389850bd8121ca1b6630967d21377ecd",
+        "src/oax/infrastructure/db/migrate.py": "e65dbab90c5214ce0edb2516756c070fd0547844",
+        "src/oax/infrastructure/db/migrations/versions/db42de3e88d6_attachment_content.py": "3cc8d6be47e70040d254d5db977d86674ab8e171",
+        "src/oax/infrastructure/db/models.py": "9ff6f3883ab7b19fb00fe0ae1107f9b6dae2ccd9",
+        "src/oax/infrastructure/llm/isolation_probe.py": "9767238b6373e021e60ef0d3f642c814960eb324",
+        "tests/test_db.py": "cac3597e2d030a8a8825e8fc214e5e8b7123f1a3",
+        "tests/test_intake.py": "7a0e442557805523caf8401774b9a52a32883524"
+      }
     },
     {
       "id": "attach-parse",
