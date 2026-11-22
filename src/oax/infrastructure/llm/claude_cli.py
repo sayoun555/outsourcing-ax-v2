@@ -6,9 +6,12 @@
   설정·CLAUDE.md가 없다. 실제로 섞이지 않는지는 사람이 `scripts/check_llm_isolation.sh`로 확인한다.
 - 180초 안에 끝나지 않거나 CLI가 실패하면 다시 부르지 않는다. 형식 실패만 1회 다시 부른다.
 - CLI를 실행할 때마다 `llm_runs`에 한 건 남긴다. 다시 부른 것도 따로 남겨 구독 사용량을 그대로 센다.
+- 하위 프로세스에는 부모 환경에서 구독 밖 인증 · 경로 변수만 뺀 사본을 넘긴다(ADR-024). 셸에
+  API 키가 남아 있어도 구독으로만 부른다(ADR-002).
 """
 
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -29,6 +32,12 @@ CLAUDE_EXECUTABLE = "claude"
 
 CALL_TIMEOUT_SECONDS = 180.0
 """CLI 호출 한 번의 시간 상한(D11·S3). 넘으면 프로세스를 끝내고 실패로 기록한다."""
+
+SUBSCRIPTION_BYPASS_VARIABLES = frozenset(
+    {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"}
+)
+"""있으면 claude가 구독 로그인 대신 종량제 API 키 · 토큰이나 다른 엔드포인트를 쓰게 하는 환경
+변수(ADR-024). 하위 프로세스에 넘기지 않는다."""
 
 
 class ClaudeCliAdapter:
@@ -76,6 +85,7 @@ class ClaudeCliAdapter:
                     encoding="utf-8",
                     errors="replace",
                     cwd=empty_workdir,
+                    env=_subscription_only_environment(),
                     timeout=self._timeout_seconds,
                     check=False,
                 )
@@ -137,3 +147,13 @@ class ClaudeCliAdapter:
                 is_successful=is_successful,
             )
         )
+
+
+def _subscription_only_environment() -> dict[str, str]:
+    """부모 환경의 사본에서 SUBSCRIPTION_BYPASS_VARIABLES만 뺀다. 부모 환경은 바꾸지 않는다.
+    PATH · HOME 같은 나머지는 그대로 두어 CLI가 구독 로그인 정보를 찾게 한다(ADR-024)."""
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in SUBSCRIPTION_BYPASS_VARIABLES
+    }

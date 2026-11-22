@@ -652,3 +652,35 @@
 - 구현자가 결정 기록을 못 고치게 하기: "항상 문서화" 규칙(작업 공간 ADR, 사용자 지시)과 부딪힌다.
 
 **고칠 곳**: `.harness/project.json` `rules.driftIgnore`
+
+### ADR-027 claude 환경 변수 격리: 부모 환경의 사본에서 세 이름만 빼고, 격리 실측의 인증 출처 표시는 따로 한다 — 2026-11-23 확정
+
+**배경**: llm-env-guard 기능에서 ADR-024를 코드로 옮겼다. 정할 것이 셋이었다. 하위 프로세스 환경을 만드는 방법, 시험이 부모 환경을 다루는 방법, 그리고 ADR-024의 둘째 항목("격리 실측에서는 인증 출처를 확인할 수 있으면 함께 보인다")을 이 기능에서 할지다.
+
+**결정**
+- `ClaudeCliAdapter`는 CLI를 실행할 때마다 `os.environ`의 사본에서 `SUBSCRIPTION_BYPASS_VARIABLES`(`ANTHROPIC_API_KEY` · `ANTHROPIC_AUTH_TOKEN` · `ANTHROPIC_BASE_URL`)만 뺀다. 그 사본을 `subprocess.run(env=...)`로 넘긴다. 부모 환경(`os.environ`)은 고치지 않는다. 격리 실측(`isolation_probe`)은 같은 어댑터를 거치므로 따로 손대지 않는다.
+- 시험(`tests/test_llm_env_guard.py`)은 부모 환경을 정해 둔 값으로 바꾼다. PATH(가짜 claude만) · HOME · LANG을 두고, 세 변수에는 가짜 값을 넣는다. 가짜 claude가 받은 환경을 파일로 남기고, 시험은 그 파일로 네 가지를 본다.
+  - 세 변수가 없다.
+  - 나머지 변수가 같은 값으로 넘어간다.
+  - 부모 환경은 그대로다.
+  - 격리 실측도 같은 환경으로 부른다.
+- 받은 환경은 "똑같은가"가 아니라 "들어 있는가"로 본다. macOS가 하위 프로세스에 `__CF_USER_TEXT_ENCODING`을 더하기 때문이다.
+- 격리 실측에 인증 출처를 보이는 일은 이 기능에서 하지 않는다. 확인할 수단은 있다. `claude auth status --json`이 `authMethod`를 알려 준다. 구독 로그인이면 `claude.ai`이고, 환경 변수의 키면 `api_key`와 `apiKeySource: ANTHROPIC_API_KEY`다(claude 2.1.330에서 직접 실행해 확인). 후속 기능에서 같은 환경으로 이 명령을 부르면 된다.
+
+**누가**: 에이전트 결정(B1, Q4, Q7). 사용자 결정 ADR-002 · 에이전트 결정 ADR-024를 따른다.
+
+**이유**
+- 사본에서 빼면 ADR-024의 "PATH · HOME은 그대로 둔다"가 저절로 지켜진다. 부모 프로세스의 다른 코드(설정 읽기 등)도 영향을 받지 않는다. `subprocess.run`의 `env` 인자는 표준 라이브러리가 정한 방법이다.
+- 시험에서 부모 환경을 정해 둔 값으로 바꾸는 이유는 두 가지다. 개발자 셸에 실제 키가 있어도 결과가 바뀌지 않는다. 가짜 claude의 기록 파일에 실제 비밀값이 남지 않는다.
+- 인증 출처 표시를 미루는 이유는 세 가지다.
+  - 기능 설명과 acceptance는 환경 변수 격리만 요구한다.
+  - 실측이 CLI를 한 번 더 부르면 이미 통과한 llm-adapter 시험이 깨진다. 그 시험은 가짜 claude 호출이 정확히 1회인지 본다. 그 기능의 시험까지 고쳐야 한다.
+  - ADR-024도 "확인할 수 있으면"이라고 조건을 달았다.
+
+**버린 선택지**
+- `os.environ`에서 직접 지우기(`pop`): 같은 프로세스의 다른 코드가 바뀐 환경을 보게 된다. 시험마다 되돌려야 한다.
+- 허용 목록(PATH · HOME만 넘기기): CLI가 로그인 · 프록시 · 로캘에 쓰는 변수를 모두 알 수 없다. 구독 로그인을 못 찾을 수 있다(ADR-024의 "빈 환경"과 같은 대가).
+- 이 기능에서 `claude auth status --json`도 부르기: 위 이유로 llm-adapter 시험을 고쳐야 하고, 실측이 CLI를 두 번 부른다.
+- `tests/test_llm_adapter.py`의 가짜 claude를 conftest로 옮겨 함께 쓰기: 통과한 기능의 시험 파일을 고치게 된다. 이 시험의 가짜는 받은 환경을 남기는 일 하나만 하므로 따로 둔다.
+
+**고칠 곳**: `src/oax/infrastructure/llm/claude_cli.py`, `tests/test_llm_env_guard.py`, 설계 "검증 계획" · "기능 분해" · "요구 추적" A-R11

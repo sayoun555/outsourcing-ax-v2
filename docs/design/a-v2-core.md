@@ -131,6 +131,7 @@
 | 저장소 | 이관 적용, 유일 키 충돌, version 낙관적 락 충돌, 감사 로그 UPDATE·DELETE가 트리거로 실패, WAL 모드 | `uv run pytest -q tests/test_db.py` |
 | 공고 도메인 | D14의 허용 전이와 금지 전이 전부, FAILED → 다시 시도, PENDING에서 나가는 길, 같은 외부 id 재등록 시 신규 아님 | `uv run pytest -q tests/test_job_state.py` |
 | LLM 어댑터 | 가짜 `claude` 실행 파일로 인자(D11의 격리 옵션 전부)·stdin 확인, `structured_output` 없음 → 실패, 타임아웃, 재시도 1회, `llm_runs` 기록 | `uv run pytest -q tests/test_llm_adapter.py` |
+| LLM 어댑터 | 가짜 `claude` 실행 파일이 받은 환경에 `ANTHROPIC_API_KEY`·`ANTHROPIC_AUTH_TOKEN`·`ANTHROPIC_BASE_URL`이 없고 PATH·HOME 등은 그대로, 부모 환경은 바뀌지 않음, 격리 실측도 같은 환경(ADR-024) | `uv run pytest -q tests/test_llm_env_guard.py` |
 | 등록 | URL은 저장만 하고 가져오지 않음, 외부 id(사이트 공고 번호 / 없으면 `manual:` + 정규화 본문 해시), 중복 등록 시 기존 공고 반환 | `uv run pytest -q tests/test_intake.py` |
 | 첨부 파서 | PDF·HWPX 고정본 추출과 위치, 텍스트 없는 PDF → 실패 이유, HWPX 해제 크기 상한 초과 → 실패 | `uv run pytest -q tests/test_attach_parse.py` |
 | 첨부 파서 | 공개 HWP 고정본에서 문단 텍스트 추출, 손상 파일 → 실패 이유 | `uv run pytest -q tests/test_hwp_parse.py` |
@@ -158,6 +159,7 @@
 | db-schema | SQLite(WAL·busy_timeout)·모델·Alembic 첫 이관(D10), 유일 키·version·감사 로그 트리거 | `uv run pytest -q tests/test_db.py` | - |
 | job-state | 공고 도메인과 상태 기계(D14), 외부 id 규칙 | `uv run pytest -q tests/test_job_state.py` | - |
 | llm-adapter | claude CLI 어댑터(D11 격리 옵션)·가짜 어댑터·`llm_runs` 기록·격리 실측 스크립트 | `uv run pytest -q tests/test_llm_adapter.py` | - |
+| llm-env-guard | claude 하위 프로세스 환경에서 ANTHROPIC_API_KEY·ANTHROPIC_AUTH_TOKEN·ANTHROPIC_BASE_URL을 뺀다(ADR-024). 가짜 claude가 받은 환경으로 시험 | `uv run pytest -q tests/test_llm_env_guard.py` | - |
 | intake | 수동 등록(URL 저장만·본문·첨부) 서비스와 CLI `oax add` | `uv run pytest -q tests/test_intake.py` | - |
 | attach-parse | PDF·HWPX 텍스트 추출과 위치, 실패 이유, 해제 크기 상한 | `uv run pytest -q tests/test_attach_parse.py` | - |
 | hwp-parse | HWP 문단 텍스트 추출(D21), 공개 고정본 시험 | `uv run pytest -q tests/test_hwp_parse.py` | - |
@@ -216,7 +218,7 @@
 | A-R10.1 | PLAN §9 | 공고 도메인 | job-state | `uv run pytest -q tests/test_job_state.py` |
 | A-R10.2 | PLAN §9 | 웹 결재 화면 | web-inbox | `uv run pytest -q tests/test_web_inbox.py` |
 | A-R10.3 | PLAN §9 | 웹 결재 화면 | web-actions | `uv run pytest -q tests/test_web_actions.py` |
-| A-R11 | PLAN §9 | LLM 어댑터 | llm-adapter | `uv run pytest -q tests/test_llm_adapter.py` + 격리 실측 1회(사람) |
+| A-R11 | PLAN §9 | LLM 어댑터 | llm-adapter | `uv run pytest -q tests/test_llm_adapter.py` + `tests/test_llm_env_guard.py`(llm-env-guard: 구독으로만 부른다, ADR-024) + 격리 실측 1회(사람) |
 | A-R12.1 | PLAN §9 | 평가 지표 | eval-metrics | `uv run pytest -q tests/test_eval_metrics.py` |
 | A-R12.2 | PLAN §9 | LLM 심판 | eval-judge | `uv run pytest -q tests/test_eval_judge.py` |
 | A-R12.3 | PLAN §9 | 평가 실행기 | eval-run | `uv run pytest -q tests/test_eval_run.py` |

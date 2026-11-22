@@ -894,7 +894,7 @@
         "scripts/check_llm_isolation.sh": "6d58f2a0eebe321bd44f0299a216d71b7b4162ed",
         "src/oax/infrastructure/llm/__init__.py": "94862fa5ae80463c4a1dcb1709b5859380f11c30",
         "src/oax/infrastructure/llm/adapter.py": "65c1e8c0b6a2c9c6fa1b52997830dea4e43f5bea",
-        "src/oax/infrastructure/llm/claude_cli.py": "31a20a0c53cc00ebe38490d5defedef2d22b126a",
+        "src/oax/infrastructure/llm/claude_cli.py": "dfce66859cd5222fffdb598e3b46b7472a6367b2",
         "src/oax/infrastructure/llm/claude_reply.py": "5562c2093eea4b40fd0ab0ab2288074d6924e268",
         "src/oax/infrastructure/llm/fake.py": "f8289c9d9b059ade69698f481f68101c45c34cd6",
         "src/oax/infrastructure/llm/isolation_probe.py": "9767238b6373e021e60ef0d3f642c814960eb324",
@@ -1145,9 +1145,162 @@
       "id": "llm-env-guard",
       "description": "claude 하위 프로세스 환경에서 ANTHROPIC_API_KEY·ANTHROPIC_AUTH_TOKEN·ANTHROPIC_BASE_URL을 뺀다(ADR-024). 가짜 claude가 받은 환경으로 시험",
       "acceptance": "uv run pytest -q tests/test_llm_env_guard.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
-      "repeats": 0
+      "repeats": 0,
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "06187edb38be9b2f88e9376c781233868d5133c4",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "ADR-024 결정 1(부모 환경 사본에서 세 변수 제거)과 결정 3(가짜 claude가 받은 환경으로 시험)을 claude_cli.py:36-40·88·152-159와 tests/test_llm_env_guard.py가 그대로 구현했다. 설계 D11·검증 계획·기능 분해·A-R11도 맞다. ADR-024 결정 2(격리 실측의 인증 출처 표시)는 ADR-027이 이유와 함께 미뤘다. 기능 설명·acceptance·D11에는 그 항목이 없어 반려 사유로 보지 않는다(후속 과제 참고)"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "전체 시험 602개, ruff check·format, harness check가 모두 통과한다. 바뀐 것은 subprocess.run에 env= 인자 하나다. 호출할 때마다 os.environ을 읽으므로 상속 시점의 의미가 같다. 격리 실측은 같은 어댑터를 거치고, 시험 test_llm_adapter.py:586의 호출 1회 확인도 그대로 통과한다"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "원인(subprocess.run이 부모 환경을 그대로 물려줌)을 하위 프로세스를 만드는 한 곳(claude_cli.py:88)에서 표준 env 인자로 고쳤다. 특수 분기나 예외 무시는 없다"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태를 가진 객체나 플래그가 추가되지 않았다"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "공유 상태를 쓰지 않는다. os.environ을 읽어 사본만 만들고, 부모 환경을 바꾸지 않는다"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "src에서 subprocess를 부르는 곳은 claude_cli.py:80 하나뿐이고, 환경도 그 한 곳에서 만든다. 시험의 가짜 claude는 test_llm_adapter.py와 같은 방식(#!sys.executable 스크립트, bin_dir 상태 파일, FakeClaude·fake_claude·engine·adapter라는 이름)을 쓴다. 공유하지 않고 따로 둔 이유는 ADR-027에 적혀 있다"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "claude_cli.py는 159줄이고 게이트 경고가 없다. 더한 것은 CLI 호출 준비의 일부(넘길 환경)라서 책임이 그대로 하나다"
+          },
+          {
+            "id": "Q6",
+            "result": "na",
+            "note": "새 코드(사본 만들기)는 실패할 수 있는 I/O·파싱 호출을 더하지 않는다. 기존 OSError·TimeoutExpired 처리는 바뀌지 않았다"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·설정 키·전략이 없다. 상수(frozenset) 하나와 모듈 비공개 함수 하나만 더했다"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "SUBSCRIPTION_BYPASS_VARIABLES, _subscription_only_environment, kept_environment, parent_with_bypass_variables, bypass_variables_in 모두 이름만 읽어도 의도가 드러난다"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "_subscription_only_environment는 내포 하나로 한 가지 일만 한다. 시험 함수와 픽스처도 들여쓰기가 한 단계이고 삼항이 없다"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "표준 라이브러리 subprocess.run(env=...)로 하위 프로세스 환경을 정한다. 근거와 버린 선택지(os.environ.pop, 허용 목록)는 ADR-027에 있다"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "변경은 infrastructure/llm 안에만 있고, 도메인이나 응용 계층에서 새로 import한 것이 없다"
+          },
+          {
+            "id": "B3",
+            "result": "na",
+            "note": "비즈니스 규칙이 아니다. 하위 프로세스 환경이라는 인프라 관심사다"
+          },
+          {
+            "id": "B4",
+            "result": "na",
+            "note": "새 쓰기 흐름이 없다. llm_runs 기록 방식도 바뀌지 않았다"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리나 메시지 브로커가 없다"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 노출되는 API가 없다"
+          },
+          {
+            "id": "B7",
+            "result": "na",
+            "note": "영속 데이터 접근을 새로 더하지 않았다"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "이 기능의 목적이 셸에 남은 API 키가 claude로 넘어가지 않게 막는 것이다. 시험은 가짜 값만 쓰고(test-api-key-not-real 등), 부모 환경을 정해 둔 값으로 바꿔 실제 비밀값이 기록 파일에 남지 않게 한다. harness check의 시크릿 게이트도 통과한다"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "바꾸지 않을 이름 집합을 frozenset으로 두고, 시험 보조 객체는 frozen dataclass로 둔다"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          }
+        ],
+        "summary": "ADR-024의 환경 변수 격리를 subprocess.run(env=부모 환경 사본에서 세 변수를 뺀 것)으로 한 곳에서 구현했다. 시험 5개와 전체 602개, ruff, harness check가 통과하고 기준 위반은 없다",
+        "followUps": [
+          {
+            "area": "설계 · 기능 원장",
+            "note": "ADR-024 결정 2(격리 실측에 인증 출처를 보인다)는 ADR-027이 미뤘지만 이를 맡을 기능이 원장에 없다. ADR-027에 따르면 확인 수단(claude auth status --json의 authMethod)은 이미 있다. harness feature add로 후속 기능을 등록하고, 그 기능이 test_llm_adapter.py:586의 호출 1회 확인도 함께 고치게 한다. ADR-024 본문에도 'ADR-027에서 일부 미룸' 표시를 남겨 두 기록을 서로 찾아갈 수 있게 한다"
+          },
+          {
+            "area": "설계 · LLM 어댑터",
+            "note": "ADR-024는 정확히 세 이름만 뺀다. claude를 종량제 클라우드 제공자로 돌리는 다른 변수(CLAUDE_CODE_USE_BEDROCK · CLAUDE_CODE_USE_VERTEX 등. 설치된 CLI 버전의 원문 미확인)도 구독 우회에 해당하는지 공식 문서로 확인한다. 해당하면 ADR로 목록을 넓힌다"
+          }
+        ]
+      },
+      "reviewNote": "ADR-024의 환경 변수 격리를 subprocess.run(env=부모 환경 사본에서 세 변수를 뺀 것)으로 한 곳에서 구현했다. 시험 5개와 전체 602개, ruff, harness check가 통과하고 기준 위반은 없다",
+      "reviewedChange": "06187edb38be9b2f88e9376c781233868d5133c4",
+      "passedAt": "2026-11-22T16:50:28Z",
+      "scope": null,
+      "verifiedFiles": {
+        "src/oax/infrastructure/llm/claude_cli.py": "dfce66859cd5222fffdb598e3b46b7472a6367b2",
+        "tests/test_llm_env_guard.py": "2daf1b19e9d632985fae2a8e7c76f1ec690ba99f"
+      }
     },
     {
       "id": "attach-parse",
