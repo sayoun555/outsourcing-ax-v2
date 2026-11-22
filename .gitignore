@@ -1,0 +1,16 @@
+.harness/bin/
+.harness/trace.jsonl
+.harness/figma/
+.harness/runs/
+.harness/loop.lock
+.harness/build.lock/
+.harness/baseline.json
+.harness/parked/
+progress.md
+.claude/settings.local.json
+.env
+*.db
+*.db-wal
+*.db-shm
+.venv/
+__pycache__/

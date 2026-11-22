@@ -1,0 +1,13 @@
+{
+  "enabledPlugins": {
+    "agent-harness@agent-harness": true
+  },
+  "extraKnownMarketplaces": {
+    "agent-harness": {
+      "source": {
+        "source": "github",
+        "repo": "sayoun555/agent-harness"
+      }
+    }
+  }
+}
