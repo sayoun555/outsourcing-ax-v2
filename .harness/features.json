@@ -1,1 +1,1303 @@
-{"features": []}
+{
+  "features": [
+    {
+      "id": "scaffold",
+      "description": "프로젝트 골격: uv·pytest·ruff, `src/oax` 패키지, 환경 변수 설정 로딩, `.env.example`",
+      "acceptance": "uv run pytest -q tests/test_smoke.py && uv run ruff check . && uv run ruff format --check .",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "db-schema",
+      "description": "SQLite(WAL·busy_timeout)·모델·Alembic 첫 이관(D10), 유일 키·version·감사 로그 트리거",
+      "acceptance": "uv run pytest -q tests/test_db.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S1",
+          "title": "동시 수정 경합",
+          "how": "파이프라인(`oax run`)과 웹 결재가 같은 공고·제안서를 고칠 수 있다. `jobs`·`proposals`에 version 열을 두고 낙관적 락을 건다. 충돌하면 웹에서 \"다른 곳에서 바뀜, 새로고침\" 오류를 보인다. SQLite는 WAL + busy_timeout"
+        }
+      ]
+    },
+    {
+      "id": "job-state",
+      "description": "공고 도메인과 상태 기계(D14), 외부 id 규칙",
+      "acceptance": "uv run pytest -q tests/test_job_state.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S2",
+          "title": "멱등성",
+          "how": "재등록은 (site, external_id) 유일 키로 한 번만 남는다. 외부 id가 없으면 `manual:` + 정규화 본문 해시. 결재 버튼 연타는 상태 기계가 이미 지난 전이를 거부해 한 번만 반영된다"
+        }
+      ]
+    },
+    {
+      "id": "llm-adapter",
+      "description": "claude CLI 어댑터(D11 격리 옵션)·가짜 어댑터·`llm_runs` 기록·격리 실측 스크립트",
+      "acceptance": "uv run pytest -q tests/test_llm_adapter.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S3",
+          "title": "타임아웃과 재시도",
+          "how": "claude 호출 180초, 형식 실패만 1회 재시도하고 그 뒤 실패로 기록한다. 실패한 공고는 FAILED로 두고 자동 재실행하지 않는다"
+        },
+        {
+          "id": "S9",
+          "title": "관측",
+          "how": "`llm_runs`(목적·모델·비용 추정·지연·성공)와 단계별 실패 이유를 남긴다. 고객 연락처·계정 정보는 로그에 남기지 않는다"
+        }
+      ]
+    },
+    {
+      "id": "intake",
+      "description": "수동 등록(URL 저장만·본문·첨부) 서비스와 CLI `oax add`",
+      "acceptance": "uv run pytest -q tests/test_intake.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S2",
+          "title": "멱등성",
+          "how": "재등록은 (site, external_id) 유일 키로 한 번만 남는다. 외부 id가 없으면 `manual:` + 정규화 본문 해시. 결재 버튼 연타는 상태 기계가 이미 지난 전이를 거부해 한 번만 반영된다"
+        },
+        {
+          "id": "S5",
+          "title": "입력 검증과 오류 응답",
+          "how": "폼 입력(URL 형식·본문 길이·첨부 형식과 크기)을 경계에서 검증하고, 오류 화면은 템플릿 하나로 통일한다. HWPX는 해제 크기 상한을 둔다"
+        }
+      ]
+    },
+    {
+      "id": "attach-parse",
+      "description": "PDF·HWPX 텍스트 추출과 위치, 실패 이유, 해제 크기 상한",
+      "acceptance": "uv run pytest -q tests/test_attach_parse.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "hwp-parse",
+      "description": "HWP 문단 텍스트 추출(D21), 공개 고정본 시험",
+      "acceptance": "uv run pytest -q tests/test_hwp_parse.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "req-extract",
+      "description": "LLM 요구 구조화 + 근거 문장 검사(D12)",
+      "acceptance": "uv run pytest -q tests/test_req_extract.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "fact-graph",
+      "description": "`data/facts.yaml` 형식·검증·reviewed와 `oax export-facts`(D18 스키마)",
+      "acceptance": "uv run pytest -q tests/test_fact_graph.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "fact-draft",
+      "description": "`oax facts draft`: facts.md에서 출처 줄이 붙은 초안 생성",
+      "acceptance": "uv run pytest -q tests/test_fact_draft.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "fit-ontology",
+      "description": "온톨로지 매칭 적합도와 근거 경로(D13), 초기 개념 데이터",
+      "acceptance": "uv run pytest -q tests/test_fit_ontology.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "fit-llm-baseline",
+      "description": "v1식 단일 LLM 점수(실패 시 기본값 없음)",
+      "acceptance": "uv run pytest -q tests/test_fit_baseline.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "policy-audit",
+      "description": "정책 분류(D9·D9b)와 감사 로그 기록",
+      "acceptance": "uv run pytest -q tests/test_policy.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "retrieval",
+      "description": "FTS5 + 임베딩 + RRF 검색(D22), 가짜 임베더 시험",
+      "acceptance": "uv run pytest -q tests/test_retrieval.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "proposal-draft",
+      "description": "문장 단위 제안서 초안과 사실 인용 검사(검수된 사실만), AI 표시(D19)",
+      "acceptance": "uv run pytest -q tests/test_proposal.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "pipeline",
+      "description": "등록부터 초안까지 연결, FAILED 처리, 트랜잭션 경계, 호출 상한, 파일 잠금, CLI `oax run`",
+      "acceptance": "uv run pytest -q tests/test_pipeline.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S4",
+          "title": "트랜잭션 경계",
+          "how": "LLM 호출·첨부 추출은 트랜잭션 밖에서 하고, 결과와 상태 전이만 짧은 트랜잭션으로 저장한다(D15)"
+        },
+        {
+          "id": "S8",
+          "title": "남용 방지",
+          "how": "공개 엔드포인트가 없다(로컬). 구독 한도를 지키려고 실행당 LLM 호출 상한을 두고, 실패를 자동으로 재실행하지 않는다"
+        },
+        {
+          "id": "S9",
+          "title": "관측",
+          "how": "`llm_runs`(목적·모델·비용 추정·지연·성공)와 단계별 실패 이유를 남긴다. 고객 연락처·계정 정보는 로그에 남기지 않는다"
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "description": "`oax stats --check-completion` 처리 현황과 완성 정의 1 확인",
+      "acceptance": "uv run pytest -q tests/test_stats.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "web-inbox",
+      "description": "`oax web`(127.0.0.1)·인박스 세 탭·공고 상세(근거 펼치기)·미완료·오류·빈 상태",
+      "acceptance": "uv run pytest -q tests/test_web_inbox.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S6",
+          "title": "인증과 인가",
+          "how": "D7(사람 결정): 127.0.0.1에만 바인딩하고 인증은 없다. D20으로 Host 허용 목록과 POST Origin 검사를 둔다. 시험에서 바인딩 주소와 거부를 확인한다"
+        },
+        {
+          "id": "S7",
+          "title": "목록 크기",
+          "how": "인박스 목록은 페이지당 20건, 상한 100"
+        }
+      ]
+    },
+    {
+      "id": "web-actions",
+      "description": "초안 요청·수정·승인·거절·보류·다시 시도·수동 등록 폼, version 충돌, 입력 검증, Host·Origin 검사, 감사 로그",
+      "acceptance": "uv run pytest -q tests/test_web_actions.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ],
+      "baseline": [
+        {
+          "id": "S1",
+          "title": "동시 수정 경합",
+          "how": "파이프라인(`oax run`)과 웹 결재가 같은 공고·제안서를 고칠 수 있다. `jobs`·`proposals`에 version 열을 두고 낙관적 락을 건다. 충돌하면 웹에서 \"다른 곳에서 바뀜, 새로고침\" 오류를 보인다. SQLite는 WAL + busy_timeout"
+        },
+        {
+          "id": "S2",
+          "title": "멱등성",
+          "how": "재등록은 (site, external_id) 유일 키로 한 번만 남는다. 외부 id가 없으면 `manual:` + 정규화 본문 해시. 결재 버튼 연타는 상태 기계가 이미 지난 전이를 거부해 한 번만 반영된다"
+        },
+        {
+          "id": "S5",
+          "title": "입력 검증과 오류 응답",
+          "how": "폼 입력(URL 형식·본문 길이·첨부 형식과 크기)을 경계에서 검증하고, 오류 화면은 템플릿 하나로 통일한다. HWPX는 해제 크기 상한을 둔다"
+        },
+        {
+          "id": "S6",
+          "title": "인증과 인가",
+          "how": "D7(사람 결정): 127.0.0.1에만 바인딩하고 인증은 없다. D20으로 Host 허용 목록과 POST Origin 검사를 둔다. 시험에서 바인딩 주소와 거부를 확인한다"
+        }
+      ]
+    },
+    {
+      "id": "eval-metrics",
+      "description": "고정 정답셋 지표와 기준선 회귀 게이트",
+      "acceptance": "uv run pytest -q tests/test_eval_metrics.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "eval-judge",
+      "description": "LLM 심판과 사람 판정 일치율",
+      "acceptance": "uv run pytest -q tests/test_eval_judge.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    },
+    {
+      "id": "eval-run",
+      "description": "`oax eval export`·`oax eval run`(결과 캐시)",
+      "acceptance": "uv run pytest -q tests/test_eval_run.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0,
+      "designDoc": "docs/design/a-v2-core.md",
+      "decisions": [
+        {
+          "question": "D2 웹 화면 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D3 저장소",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D5 검색",
+          "answer": "권고대로(2026-11-22) — (b)"
+        },
+        {
+          "question": "D6 공고 수집 방식",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D7 웹 접근",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D8 사실 그래프 원천",
+          "answer": "권고대로(2026-11-22) — (a)"
+        },
+        {
+          "question": "D9 정책 기준값",
+          "answer": "권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다"
+        },
+        {
+          "question": "D9b 정책 규칙 추가분",
+          "answer": "권고대로(2026-11-22) — ADR-010"
+        },
+        {
+          "question": "D10 데이터 스키마",
+          "answer": "권고대로(2026-11-22) — 7개 표 승인"
+        },
+        {
+          "question": "D18 사실 그래프 내보내기 형식(B와의 계약)",
+          "answer": "권고대로(2026-11-22) — (a), ADR-012"
+        },
+        {
+          "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
+          "answer": "권고대로(2026-11-22) — (b), ADR-013"
+        }
+      ]
+    }
+  ]
+}
