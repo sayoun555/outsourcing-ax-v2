@@ -70,5 +70,13 @@
       "backend.md",
       "frontend.md"
     ]
+  },
+  "rules": {
+    "driftIgnore": [
+      "docs/DECISIONS.md",
+      "docs/design/*.md",
+      "PLAN.md",
+      "CLAUDE.md"
+    ]
   }
 }
