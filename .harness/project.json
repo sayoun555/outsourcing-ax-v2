@@ -3,7 +3,13 @@
   "preset": "generic",
   "addons": [],
   "designDocsDir": "",
-  "build": {},
+  "build": {
+    "compileCommand": "uv run python -m compileall -q src",
+    "testCommand": "uv run pytest -q",
+    "testCommandWhen": "audit",
+    "formatCommand": "uv run ruff format .",
+    "formatCheckCommand": "uv run ruff format --check ."
+  },
   "approval": {},
   "design": {
     "criteria": [
