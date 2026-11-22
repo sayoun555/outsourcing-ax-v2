@@ -4,7 +4,7 @@
       "id": "scaffold",
       "description": "프로젝트 골격: uv·pytest·ruff, `src/oax` 패키지, 환경 변수 설정 로딩, `.env.example`",
       "acceptance": "uv run pytest -q tests/test_smoke.py && uv run ruff check . && uv run ruff format --check .",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -53,7 +53,170 @@
           "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
           "answer": "권고대로(2026-11-22) — (b), ADR-013"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "8ac8a2badce115967ac7ce906e40c60b35995b5f",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "기능 설명의 네 가지(uv: pyproject.toml·uv.lock·.python-version 3.12 / pytest·ruff 린트·포맷 설정 / src/oax 패키지 / OAX_ 환경 변수 설정 로딩 / .env.example)가 모두 있다. D1(Python 3.12·uv·pytest·ruff·src/oax)과 D17(설정은 환경 변수와 .env.example, .env 미커밋)에 맞는다. acceptance를 다시 돌려 8 passed, ruff check·format 통과. 설계에 없던 pydantic-settings 의존성은 ADR-019에 근거와 버린 선택지까지 적었다"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "기존 코드가 없다. 기존 파일 변경은 docs/DECISIONS.md:22 목차 행과 :372 이하 ADR-019 추가뿐이고, ADR-001~018 본문과 하네스 빌드 설정은 건드리지 않았다"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "형 변환·우선순위·.env 읽기를 pydantic-settings 기본 동작에 맡겼다(src/oax/settings.py:13-16). 우회 분기나 예외 무시가 없다"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태를 가진 대상이 없다(설정 값 하나)"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "여러 스레드·코루틴이 함께 쓰는 공유 상태가 없다"
+          },
+          {
+            "id": "Q4",
+            "result": "na",
+            "note": "저장소에 다른 코드가 없어 비교할 같은 종류의 처리가 없다. 이 기능이 처음 정한 설정 읽기 방식은 ADR-019에 한 가지로 고정했다"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "settings.py(16줄)는 설정 읽기 하나만 하고, test_smoke.py(79줄)는 골격·설정 확인만 한다. 게이트 크기 경고가 없다"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "extra=forbid 기본값을 그대로 두어 .env의 오타 키가 검증 오류로 드러나고(settings.py:4, tests/test_smoke.py:500-504), 실패를 삼키는 코드가 없다"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·전략·팩토리 없이 프레임워크의 BaseSettings 하나만 쓴다. 설정 키는 D17이 이름을 댄 DB 경로 하나뿐이고 LLM 모델 같은 키를 미리 만들지 않았다(ADR-019)"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "Settings·db_path·isolated_settings_source·read_example_keys·test_environment_variable_wins_over_env_file처럼 이름만 봐도 의도가 드러난다"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수마다 하는 일이 하나다. 들여쓰기는 두 단계 이하이고(tests/test_smoke.py:461-463 for/if), 삼항이 없다"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "uv_build 백엔드와 uv의 기본 레이아웃(src/oax)을 쓰고, 설정은 pydantic의 공식 패키지 pydantic-settings로 읽는다. 근거는 ADR-019에 있다"
+          },
+          {
+            "id": "B2",
+            "result": "na",
+            "note": "아직 레이어(domain·application·infrastructure)가 없다. settings는 패키지 최상위 모듈이고 이를 import하는 곳이 없다"
+          },
+          {
+            "id": "B3",
+            "result": "na",
+            "note": "비즈니스 규칙이 없다"
+          },
+          {
+            "id": "B4",
+            "result": "na",
+            "note": "데이터를 쓰는 흐름이 없다"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리가 없다"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 여는 API가 없다"
+          },
+          {
+            "id": "B7",
+            "result": "na",
+            "note": "영속 데이터 접근이 없다(DB 경로 설정값만 정의)"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값이 코드에 없고 설정은 환경 변수와 .env에서만 읽는다(settings.py:14). .env는 .gitignore:11에 있고 tests/test_smoke.py:519-522가 이를 확인한다. .env.example에는 비밀이 아닌 키(OAX_DB_PATH)만 있다"
+          },
+          {
+            "id": "B9",
+            "result": "na",
+            "note": "값 객체나 닫힌 종류(등급·상태·결과)를 새로 만들지 않았다. 설정 필드는 Path 타입으로 둔다"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 상태와 서버 상태가 없다"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "비동기 데이터를 보여 주는 화면이 없다"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면 컴포넌트가 없다"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "사용자에게 보이는 화면이 없다"
+          }
+        ],
+        "summary": "scaffold는 D1·D17대로 uv·pytest·ruff, src/oax, pydantic-settings 기반 OAX_ 설정 로딩, .env.example을 갖췄고, 위반 항목이 없다",
+        "followUps": [
+          {
+            "area": "설계 문서 · ADR 상호 참조",
+            "note": "ADR-019의 '고칠 곳'은 설계 D17과 구성 요소 '프로젝트 골격'인데, docs/design/a-v2-core.md:93·105에는 ADR-019 번호도 pydantic-settings도 아직 없다. 상위 CLAUDE.md 규칙('결정 표에 ADR 번호를 적는다')에 따라 D17 행에 ADR-019를 적을 것. 에이전트 결정인 ADR-014~018도 설계 표에서 참조되지 않는다"
+          },
+          {
+            "area": "pipeline · stats · web (실행 위치)",
+            "note": "env_file='.env'와 기본값 data/oax.db가 모두 실행 위치(CWD) 기준이다. launchd 주기 실행(D16)이나 다른 폴더에서 oax를 부르면 .env를 찾지 못하고 DB가 엉뚱한 곳에 생긴다. CLI 진입점이나 launchd 설정에서 WorkingDirectory를 고정하거나 OAX_DB_PATH를 절대 경로로 넣는 방법을 그 기능 설계에서 정할 것"
+          },
+          {
+            "area": "하네스 빌드 설정",
+            "note": "설계 '현재 상태'대로 scaffold가 통과한 뒤 harness config .build에 testCommand(uv run pytest -q)·formatCheckCommand(uv run ruff format --check .) 등을 채울 것"
+          }
+        ]
+      },
+      "reviewNote": "scaffold는 D1·D17대로 uv·pytest·ruff, src/oax, pydantic-settings 기반 OAX_ 설정 로딩, .env.example을 갖췄고, 위반 항목이 없다",
+      "reviewedChange": "8ac8a2badce115967ac7ce906e40c60b35995b5f",
+      "passedAt": "2026-11-22T05:09:27Z",
+      "scope": null,
+      "verifiedFiles": {
+        ".env.example": "638bdf0b28c29a7baa3597173049d86429864218",
+        ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
+        "docs/DECISIONS.md": "e7126a47d86d128073338d814ff014bb8ce5074b",
+        "pyproject.toml": "ea8e3a16eaa9298d361a4909bab216232403418a",
+        "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
+        "src/oax/settings.py": "11e781952b040ad0e38d463654c038bd5db4d3f1",
+        "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
+        "uv.lock": "4018c203b5e98db7b912ac3ca026bda88113e5d3"
+      }
     },
     {
       "id": "db-schema",

@@ -1,0 +1,27 @@
+[project]
+name = "oax"
+version = "0.1.0"
+description = "외주 수주 자동화 v2: 공고 등록부터 근거 있는 제안서 초안까지"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic-settings>=2.16.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.22,<0.9.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP"]
