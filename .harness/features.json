@@ -1142,6 +1142,14 @@
       }
     },
     {
+      "id": "llm-env-guard",
+      "description": "claude 하위 프로세스 환경에서 ANTHROPIC_API_KEY·ANTHROPIC_AUTH_TOKEN·ANTHROPIC_BASE_URL을 뺀다(ADR-024). 가짜 claude가 받은 환경으로 시험",
+      "acceptance": "uv run pytest -q tests/test_llm_env_guard.py",
+      "status": "pending",
+      "attempts": 0,
+      "repeats": 0
+    },
+    {
       "id": "attach-parse",
       "description": "PDF·HWPX 텍스트 추출과 위치, 실패 이유, 해제 크기 상한",
       "acceptance": "uv run pytest -q tests/test_attach_parse.py",

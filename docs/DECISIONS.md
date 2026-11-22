@@ -595,3 +595,42 @@
 - Typer · Click: 의존성이 늘고, 지금 필요한 것은 argparse로 된다.
 
 **고칠 곳**: 구성 요소 "등록", `src/oax/domain/registration.py`, `src/oax/application/intake.py`, `src/oax/cli.py`, `src/oax/infrastructure/db/models.py` · 이관 `db42de3e88d6`, `src/oax/infrastructure/db/migrate.py`, `pyproject.toml`(`[project.scripts]`)
+
+### ADR-024 claude 하위 프로세스에는 API 키·인증 토큰·기본 URL 환경 변수를 넘기지 않는다 — 2026-11-23 확정
+
+**배경**: llm-adapter 검증자의 후속 과제다. `subprocess.run`이 부모 환경 변수를 그대로 물려준다. 셸에 `ANTHROPIC_API_KEY`가 있으면 `claude -p`가 구독 대신 그 키로 인증하고, 비용이 종량제로 나갈 수 있다. ADR-002(구독만 쓴다)와 정면으로 어긋난다.
+
+**결정**
+- 어댑터가 하위 프로세스 환경을 직접 만든다. 부모 환경을 복사한 뒤 `ANTHROPIC_API_KEY` · `ANTHROPIC_AUTH_TOKEN` · `ANTHROPIC_BASE_URL`을 뺀다.
+- 격리 실측(`isolation_probe`)에서는 인증 출처를 확인할 수 있으면 함께 보인다.
+- 기능 `llm-env-guard`가 맡는다. 시험은 가짜 `claude` 실행 파일이 받은 환경을 출력하게 하고, 세 변수가 없는지 본다.
+
+**누가**: 에이전트 결정(B8, COMMON §2). 사용자 결정 ADR-002를 지키기 위한 것이다.
+
+**이유**
+- 구독으로만 쓰기로 한 결정을 코드가 보장해야 한다. 사람이 셸 환경을 기억하는 데 맡기지 않는다.
+- 빼는 것은 Anthropic 인증·경로 변수뿐이다. PATH · HOME처럼 CLI가 로그인 정보를 찾는 데 필요한 변수는 그대로 둔다.
+
+**버린 선택지**
+- 빈 환경으로 실행: HOME · PATH가 없으면 CLI가 구독 로그인을 찾지 못한다.
+- 문서로만 경고: 셸에 키가 남아 있는 날 조용히 과금된다.
+
+**고칠 곳**: 설계 D11(환경 변수 격리 추가), 구성 요소 "LLM 어댑터"
+
+### ADR-025 LLM 어댑터 약속은 지금 자리(infrastructure)에 두고, 응용 계층이 import한다 — 2026-11-23 확정
+
+**배경**: llm-adapter 검증자의 후속 과제다. `LlmAdapter`(Protocol)가 `oax.infrastructure.llm.adapter`에 있다. 앞으로 application(extract · pipeline)이 infrastructure를 import하게 되는데, B2의 의존 방향(api → application → domain ← infrastructure)과 맞는지 물었다.
+
+**결정**: 약속은 지금 자리에 둔다. application은 infrastructure의 LLM 약속을 import한다. domain은 어떤 인프라도 import하지 않는다는 규칙만 지킨다.
+
+**누가**: 에이전트 결정(C3, B2의 적용 조건). ADR-023의 판단과 맞췄다.
+
+**이유**
+- 이 저장소는 이미 application이 infrastructure(DB 모델)를 직접 쓰기로 정했다(ADR-023: 구현이 하나뿐인 저장소에는 인터페이스를 만들지 않는다). LLM만 다른 규칙을 쓰면 같은 일을 두 방식으로 하게 된다.
+- B2는 "작은 단일 모듈 서비스에 레이어를 새로 만들지 않는다(C3)"고 적용 조건을 둔다. 지키는 핵심은 domain의 순수성이다. 판단·계산 규칙(근거 검사 · 적합도 · 정책)은 domain에 있고 인프라를 모른다.
+- 옮기면 이미 통과한 기능(llm-adapter)의 import를 모두 바꿔야 하고, 얻는 것은 형식뿐이다.
+
+**버린 선택지**
+- `application/ports/llm.py`로 옮기고 infrastructure가 구현: 교과서적인 방향이지만 ADR-023과 어긋나고, 통과한 코드를 다시 고친다. 구현이 셋 이상 되거나 저장소를 바꿀 계획이 생기면 다시 본다.
+
+**고칠 곳**: 없음(현 상태 유지). 설계 구성 요소 "LLM 어댑터"에 이 ADR 번호를 적는다

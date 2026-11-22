@@ -84,13 +84,13 @@
 | D9 | 정책 기준값 | `config/policy.yaml` 초기값: 예산 하한 100만 원 미만 → 거절, 기술 완전 불일치(온톨로지 경로 0개) → 거절, 나머지 → 사람 결재, 자동 초안 꺼 둠(`auto_draft: false`). 거절도 사람이 뒤집을 수 있다 | C2, B3 | 사람 결정: 권고대로(2026-11-22) — 하한 100만 원은 권고안의 예시 값, 파일에서 바꾼다 |
 | D9b | 정책 규칙 추가분 | 마감 임박(기본 2일 이내) → 사람 결재 + "급함" 표시(거절 아님). 예산을 뽑지 못하면 → 사람 결재. 적합도 임계(`fit_threshold`)는 `auto_draft`를 켤 때만 쓰고, 값은 그때 정한다 | C2, B3 | 사람 결정: 권고대로(2026-11-22) — ADR-010 |
 | D10 | 데이터 스키마 | 표 7개: `jobs`(site+external_id 유일, status, version) · `attachments`(추출 결과·실패 이유) · `requirements`(종류·값·근거 문장·근거 위치) · `fit_results`(방식=ontology\|llm_v1, 점수, 근거 경로 JSON) · `proposals`(문장 목록 JSON, version) · `audit_log`(append-only, UPDATE·DELETE 트리거로 막음) · `llm_runs`(목적·모델·비용 추정·지연·성공) | C2, B4, B7 | 사람 결정: 권고대로(2026-11-22) — 7개 표 승인 |
-| D11 | LLM 호출 | `claude -p --output-format json --json-schema <스키마> --tools "" --strict-mcp-config --setting-sources project --disable-slash-commands --no-session-persistence --system-prompt <작업별 프롬프트>`. 설정이 없는 전용 빈 작업 폴더에서 실행하고, 입력은 stdin. 타임아웃 180초. 형식이 깨지면 1회 재시도 후 실패. 모델과 effort는 설정값이고 평가로 고른다. 시험은 가짜 어댑터로만 하고, 격리는 사람이 실측 1회로 확인한다(현재 상태 "사람 작업" 3) | B1, B8, C4 | 결정됨 |
+| D11 | LLM 호출 | `claude -p --output-format json --json-schema <스키마> --tools "" --strict-mcp-config --setting-sources project --disable-slash-commands --no-session-persistence --system-prompt <작업별 프롬프트>`. 설정이 없는 전용 빈 작업 폴더에서 실행하고, 입력은 stdin. 타임아웃 180초. 형식이 깨지면 1회 재시도 후 실패. 모델과 effort는 설정값이고 평가로 고른다. 시험은 가짜 어댑터로만 하고, 격리는 사람이 실측 1회로 확인한다(현재 상태 "사람 작업" 3) 하위 프로세스 환경에서 `ANTHROPIC_API_KEY`·`ANTHROPIC_AUTH_TOKEN`·`ANTHROPIC_BASE_URL`을 뺀다(ADR-024). 세부는 ADR-014·ADR-022 | B1, B8, C4 | 결정됨 |
 | D12 | 근거 검사 | 근거 인용은 원문의 연속 문자열이어야 한다. 공백·줄바꿈을 정규화한 뒤 부분 문자열로 일치를 본다. 없으면 그 항목은 버리고 기록한다(CONFIRMED만 남김) | B3, C4 | 결정됨 |
 | D13 | 적합도 온톨로지 | `data/ontology.yaml`: 기술·도메인·산출물 개념, 동의어, 상위 개념. 요구 → 개념 → 검수된 사실 항목 경로를 찾고, 경로 종류(정확·동의어·상위 개념)별 가중치로 점수를 매긴다. 초기 개념은 사실 은행에 나오는 기술·도메인으로 채운다 | B3, C3 | 결정됨 |
-| D14 | 상태 기계 | 처리: NEW → PARSED → EXTRACTED → SCORED → (POLICY_REJECTED \| NEEDS_APPROVAL \| AUTO_DRAFT). 초안: NEEDS_APPROVAL·POLICY_REJECTED·PENDING → DRAFT_REQUESTED(사람) → DRAFTED. 결정: NEEDS_APPROVAL·DRAFTED·PENDING → APPLY \| REJECT \| PENDING(사람). 실패: 처리 단계가 실패하면 FAILED(단계·횟수·이유) → 사람의 "다시 시도"로만 이전 단계로 돌아간다(자동 재실행 없음 — 구독 한도). 마감이 지나면 끝나지 않은 상태 → OVER. 허용되지 않은 전이는 도메인이 거부한다 | B3, B4 | 결정됨 |
+| D14 | 상태 기계 | 처리: NEW → PARSED → EXTRACTED → SCORED → (POLICY_REJECTED \| NEEDS_APPROVAL \| AUTO_DRAFT). 초안: NEEDS_APPROVAL·POLICY_REJECTED·PENDING → DRAFT_REQUESTED(사람) → DRAFTED. 결정: NEEDS_APPROVAL·DRAFTED·PENDING → APPLY \| REJECT \| PENDING(사람). 실패: 처리 단계가 실패하면 FAILED(단계·횟수·이유) → 사람의 "다시 시도"로만 이전 단계로 돌아간다(자동 재실행 없음 — 구독 한도). 마감이 지나면 끝나지 않은 상태 → OVER. 허용되지 않은 전이는 도메인이 거부한다 세부 전이표와 누가(Actor) 규칙은 ADR-021이 우선한다 | B3, B4 | 결정됨 |
 | D15 | 쓰기 일관성 | 공고·제안서·감사 로그: 강한 일관성(트랜잭션 + version 낙관적 락). LLM 호출·첨부 추출은 트랜잭션 밖에서 하고 결과만 짧은 트랜잭션으로 저장한다. SQLite는 WAL 모드 + busy_timeout(웹과 파이프라인이 동시에 쓴다). `llm_runs`: 불필요 등급(기록 실패가 흐름을 멈추지 않음) | B4 | 결정됨 |
 | D16 | 비동기·실행 | 메시지 브로커 없음. `oax run`은 사람이 실행하거나 launchd로 주기 실행한다. 한 번에 한 실행만 돈다(파일 잠금, 시험함) | B5, C3 | 결정됨 |
-| D17 | 비밀값 | 이 범위에는 외부 계정이 없다. 설정(DB 경로·LLM 모델 등)은 환경 변수와 `.env.example`로만 두고 `.env`는 커밋하지 않는다 | B8 | 결정됨 |
+| D17 | 비밀값 | 이 범위에는 외부 계정이 없다. 설정(DB 경로·LLM 모델 등)은 환경 변수와 `.env.example`로만 두고 `.env`는 커밋하지 않는다 설정 읽기 방식은 ADR-019 | B8 | 결정됨 |
 | D18 | 사실 그래프 내보내기 형식(B와의 계약) | `schemas/facts-export.v1.json`(JSON Schema)으로 고정하고 `schema_version` 필드를 둔다. 형식을 바꾸면 버전을 올린다 | C2, B6 | 사람 결정: 권고대로(2026-11-22) — (a), ADR-012 |
 | D19 | 제안서의 AI 생성물 표시(COMMON §6) | 본문에는 표시하지 않고, 승인 전에 "AI 초안을 직접 검토·수정함" 확인 체크를 둔다. 체크 없이는 APPLY로 넘어가지 않고, 체크는 감사 로그에 남는다 | C2 | 사람 결정: 권고대로(2026-11-22) — (b), ADR-013 |
 | D20 | 로컬 웹 보호 | 인증은 없지만(D7) Host 허용 목록(127.0.0.1·localhost)과 상태를 바꾸는 POST의 Origin 검사를 둔다(다른 사이트의 CSRF·DNS 리바인딩 방지). 진입점은 `oax web`이고 호스트는 127.0.0.1로 고정 | B1, C2 | 결정됨 |
@@ -105,7 +105,7 @@
 | 프로젝트 골격 | `pyproject.toml`, `src/oax/`, `tests/`, 설정 로딩(환경 변수), `.env.example` | 모든 기능의 시험·실행 환경이다. 테스트 환경이 없으니 첫 기능이다 | C4, B8 |
 | 저장소 | `oax/infrastructure/db`: 엔진(WAL·busy_timeout)·모델·Alembic 이관·감사 로그 트리거 | 완성 정의 2(다시 보고 결재, 고칠 수 없는 기록) | B7, B4 |
 | 공고 도메인 | `oax/domain/job.py`: 상태 기계(D14), 외부 id 규칙 | A-R10.1의 상태 이동 규칙을 한곳에서 지킨다 | B3 |
-| LLM 어댑터 | `oax/infrastructure/llm`: claude CLI 호출(D11), 가짜 어댑터, `llm_runs` 기록, `scripts/check_llm_isolation.sh` | A-R11. 모든 LLM 단계가 이것을 거친다 | B1, B8 |
+| LLM 어댑터 | `oax/infrastructure/llm`: claude CLI 호출(D11), 가짜 어댑터, `llm_runs` 기록, `scripts/check_llm_isolation.sh` | A-R11. 약속 위치는 ADR-025, 환경 변수 격리는 ADR-024. 모든 LLM 단계가 이것을 거친다 | B1, B8 |
 | 등록 | `oax/application/intake.py` + CLI `oax add`: URL(저장만)·본문·첨부로 공고 등록, 외부 id 규칙 | A-R2.1. 수집 없이 공고를 넣는 유일한 길이다 | C3 |
 | 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
 | 요구 추출기 | `oax/application/extract.py`(LLM 구조화) + `oax/domain/evidence.py`(근거 검사, D12) | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
