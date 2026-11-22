@@ -6,11 +6,20 @@
 """
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
+"""`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="OAX_", env_file=".env")
 
     db_path: Path = Path("data/oax.db")
+
+    llm_model: str = "sonnet"
+    """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
+    llm_effort: LlmEffort = "medium"
+    """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""

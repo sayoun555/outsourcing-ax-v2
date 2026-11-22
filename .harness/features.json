@@ -208,12 +208,12 @@
       "passedAt": "2026-11-22T05:09:27Z",
       "scope": null,
       "verifiedFiles": {
-        ".env.example": "638bdf0b28c29a7baa3597173049d86429864218",
+        ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
-        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
+        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
         "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
-        "src/oax/settings.py": "11e781952b040ad0e38d463654c038bd5db4d3f1",
+        "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
         "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
         "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
       }
@@ -433,7 +433,7 @@
       "passedAt": "2026-11-22T05:34:59Z",
       "scope": null,
       "verifiedFiles": {
-        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
+        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
         "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
         "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
         "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
@@ -658,7 +658,7 @@
       "passedAt": "2026-11-22T05:51:15Z",
       "scope": null,
       "verifiedFiles": {
-        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
+        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
         "src/oax/domain/__init__.py": "2d57c4cea5a5995e7eab92605a480fbf9a181a2b",
         "src/oax/domain/job.py": "8b910f0f4ef6bdc9e861be8f1a7d45d5f9c92492",
         "src/oax/domain/text.py": "d9b4e990a2a3b0086a29ec9b4d72c6c892e7a751",
@@ -669,7 +669,7 @@
       "id": "llm-adapter",
       "description": "claude CLI 어댑터(D11 격리 옵션)·가짜 어댑터·`llm_runs` 기록·격리 실측 스크립트",
       "acceptance": "uv run pytest -q tests/test_llm_adapter.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -730,7 +730,178 @@
           "title": "관측",
           "how": "`llm_runs`(목적·모델·비용 추정·지연·성공)와 단계별 실패 이유를 남긴다. 고객 연락처·계정 정보는 로그에 남기지 않는다"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "ab13b4fde3fd3e36ac69ec6deed9198688e166a8",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "D11 명령 그대로(+설정의 --model/--effort, claude 2.1.330 --help로 플래그·effort 값 확인), 호출마다 새 빈 임시 폴더, 입력은 stdin, 180초 타임아웃, 형식 실패만 1회 재시도(claude_cli.py:41-46), S9의 llm_runs 다섯 항목 기록·실패 이유에서 입력·모델 답 제외, 가짜 어댑터, scripts/check_llm_isolation.sh 모두 있고 검증 계획의 시험 항목(인자 전부·stdin·structured_output 없음·타임아웃·재시도 1회·기록)이 tests/test_llm_adapter.py에 있다. 세부 선택은 ADR-022에 기록"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "기존 코드 변경은 settings.py에 기본값 있는 필드 둘과 .env.example 추가뿐. 전체 533개 시험·ruff check·format check 통과"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "재시도는 설계 D11이 정한 형식 실패 1회를 예외 종류(MalformedLlmOutputError)로 구분해 한곳(run)에서 처리. 지연·특수 분기 없음"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태를 가진 객체가 없다. 어댑터는 설정만 가진 무상태, ClaudeReply는 불변 결과 값"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "여러 스레드·코루틴이 공유하는 상태가 없다(동기 subprocess 호출, 기록은 호출마다 새 Session)"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "요청 검증은 domain/job.py와 같은 frozen dataclass + __post_init__ ValueError, 오류 클래스는 Exception 하위(TransitionNotAllowedError와 같은 방식), 이관 적용은 ADR-020대로 upgrade_to_head, 상수 docstring은 engine.py 관례, 설정 추가 시 .env.example 갱신(settings.py 머리말 규칙) 준수"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "책임별로 나뉨: adapter.py(약속), claude_cli.py(실행·재시도·기록 호출, 139줄), claude_reply.py(결과 해석), run_log.py(저장), fake.py, isolation_probe.py. 시험 파일 635줄은 설계가 acceptance로 정한 단일 파일이고 구성 요소 하나의 시험만 담는다. 게이트 경고 없음"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "구조화 출력이 없으면 기본값 없이 실패(claude_reply.py:57-60), 타임아웃·실행 불가·비0 종료를 LlmCallError로 올림, _parse_envelope의 None은 형식 실패/비용 모름으로 바뀐다고 코드에 적힘, llm_runs 기록 실패만 경고 후 계속이며 D15 불필요 등급이라는 이유가 run_log.py:27-28에 있음"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 추상화는 LlmAdapter Protocol 하나이고 구현이 지금 둘(ClaudeCliAdapter·FakeLlmAdapter)이며 COMMON §2가 교체를 요구. 목적을 StrEnum으로 닫지 않은 것도 Q7 근거로 ADR-022에 적힘. timeout_seconds 인자는 시험용 주입점으로 설정 키를 늘리지 않음"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "is_successful·has_leak·empty_workdir·estimated_cost_usd·MalformedLlmOutputError·FAILURE_DETAIL_LIMIT 등 의도가 드러나는 이름, 뜻 없는 이름 없음"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 한 가지 일(_command·_record·_failure_detail·_cli_error_message 분리), 들여쓰기 최대 2단계(_run_cli의 with→try), 삼항 없음, 조기 반환 사용"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "셸 없이 인자 목록 subprocess.run(timeout), tempfile.TemporaryDirectory, pydantic-settings Literal 검증, SQLAlchemy 2의 Session + session.begin() 등 표준 방식만 사용"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "설계 구성 요소 표대로 oax/infrastructure/llm에 두었고 infrastructure.db.models·settings만 import. domain은 건드리지 않음"
+          },
+          {
+            "id": "B3",
+            "result": "na",
+            "note": "도메인 비즈니스 규칙이 없는 인프라 어댑터. 내용 판정(근거·사실 인용)은 부르는 기능이 맡는다고 ADR-022에 적힘"
+          },
+          {
+            "id": "B4",
+            "result": "kept",
+            "note": "쓰기는 llm_runs 하나이고 D15 불필요 등급대로 기록 실패가 흐름을 멈추지 않음(run_log.py:22-34). CLI 호출이 끝난 뒤 짧은 트랜잭션으로 저장해 외부 호출이 트랜잭션 밖에 있음"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "메시지 브로커·비동기 처리 없음"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 노출되는 API·엔드포인트 없음(파이썬 내부 약속만)"
+          },
+          {
+            "id": "B7",
+            "result": "na",
+            "note": "llm_runs 한 행 삽입뿐이고 목록 조회·연관 조회·캐시가 없다"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값 없음. .env.example에는 모델·effort만, .env는 .gitignore에 있음. 로그·실패 이유에 계정 정보를 넣지 않음"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "불변 값은 frozen dataclass(LlmRequest·ClaudeReply), 닫힌 effort 값은 Literal, 실패 종류는 예외 계층, from_process는 Self 반환 classmethod"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "화면 코드 없음"
+          }
+        ],
+        "summary": "D11·S3·S9를 그대로 옮겼고 책임 분리·실패 처리·기록 등급이 설계와 맞는다. 위반 항목 없음",
+        "followUps": [
+          {
+            "area": "설계 · 구독 정책(ADR-002)",
+            "note": "claude_cli.py의 subprocess.run이 환경 변수를 그대로 물려준다. 셸에 ANTHROPIC_API_KEY가 있으면 claude -p가 구독 대신 API 키를 쓸 수 있다. 어댑터가 넘길 환경을 정할지, 격리 실측이 인증 출처(apiKeySource)를 확인할지 설계에서 정할 것"
+          },
+          {
+            "area": "격리 실측(사람 작업 3)",
+            "note": "CLI가 --json-schema 검증에 끝내 실패했을 때 어떻게 끝나는지(종료 코드 1 + is_error 이면 호출 실패로 분류돼 다시 부르지 않는다, claude_reply.py:51-55) 실제 호출로 확인하고, D11의 '형식이 깨지면 1회 재시도'와 맞는지 볼 것"
+          },
+          {
+            "area": "격리 실측 방법",
+            "note": "실측이 모델의 자기 보고(SUSPECTED)에만 기댄다. `--output-format stream-json --verbose`의 init 이벤트는 도구·MCP 서버·플러그인·슬래시 명령 목록을 주므로 코드로 확인(CONFIRMED)하는 보조 점검을 고려할 것. 텍스트를 넣지 않고 조용히 도는 훅은 지금 방식으로 보이지 않는다"
+          },
+          {
+            "area": "설계 · 레이어(B2)",
+            "note": "LlmAdapter 약속(Protocol)이 infrastructure에 있어서, 앞으로 application(extract·pipeline)이 infrastructure.llm.adapter를 import하게 된다. 첫 application 기능을 만들 때 약속을 둘 위치를 정할 것"
+          }
+        ]
+      },
+      "reviewNote": "D11·S3·S9를 그대로 옮겼고 책임 분리·실패 처리·기록 등급이 설계와 맞는다. 위반 항목 없음",
+      "reviewedChange": "ab13b4fde3fd3e36ac69ec6deed9198688e166a8",
+      "passedAt": "2026-11-22T06:10:36Z",
+      "scope": null,
+      "verifiedFiles": {
+        ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
+        "docs/DECISIONS.md": "faf24d28eadbeed7798222ce090ac45dd54f93ef",
+        "scripts/check_llm_isolation.sh": "6d58f2a0eebe321bd44f0299a216d71b7b4162ed",
+        "src/oax/infrastructure/llm/__init__.py": "94862fa5ae80463c4a1dcb1709b5859380f11c30",
+        "src/oax/infrastructure/llm/adapter.py": "65c1e8c0b6a2c9c6fa1b52997830dea4e43f5bea",
+        "src/oax/infrastructure/llm/claude_cli.py": "31a20a0c53cc00ebe38490d5defedef2d22b126a",
+        "src/oax/infrastructure/llm/claude_reply.py": "5562c2093eea4b40fd0ab0ab2288074d6924e268",
+        "src/oax/infrastructure/llm/fake.py": "f8289c9d9b059ade69698f481f68101c45c34cd6",
+        "src/oax/infrastructure/llm/isolation_probe.py": "6acc121b4ca4fc3beb6e7fb4f0a5ce1285e86460",
+        "src/oax/infrastructure/llm/run_log.py": "58dadca2fe7b8790bf5d794d420539f5a5414b26",
+        "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
+        "tests/test_llm_adapter.py": "06f9ad21427008b6ac95235fdb6f0d74198c0a44"
+      }
     },
     {
       "id": "intake",
