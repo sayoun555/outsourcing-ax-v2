@@ -210,7 +210,7 @@
       "verifiedFiles": {
         ".env.example": "638bdf0b28c29a7baa3597173049d86429864218",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
-        "docs/DECISIONS.md": "6c90373156d28d37f88226ab3cbd94ecfa457af1",
+        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
         "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
         "src/oax/settings.py": "11e781952b040ad0e38d463654c038bd5db4d3f1",
@@ -433,7 +433,7 @@
       "passedAt": "2026-11-22T05:34:59Z",
       "scope": null,
       "verifiedFiles": {
-        "docs/DECISIONS.md": "6c90373156d28d37f88226ab3cbd94ecfa457af1",
+        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
         "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
         "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
         "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
@@ -451,7 +451,7 @@
       "id": "job-state",
       "description": "공고 도메인과 상태 기계(D14), 외부 id 규칙",
       "acceptance": "uv run pytest -q tests/test_job_state.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -507,7 +507,163 @@
           "title": "멱등성",
           "how": "재등록은 (site, external_id) 유일 키로 한 번만 남는다. 외부 id가 없으면 `manual:` + 정규화 본문 해시. 결재 버튼 연타는 상태 기계가 이미 지난 전이를 거부해 한 번만 반영된다"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "530209849e6fada71f1560d4ce1f988d20b2bfa6",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "D14 처리·초안·결정·실패·마감 전이와 S2(유일 키, manual:+정규화 본문 SHA-256, 연타 거부)가 src/oax/domain/job.py:104-138·42-63에 있고 검증 계획(허용·금지 392 조합, FAILED→다시 시도, PENDING 출구, 재등록 UNIQUE)을 tests/test_job_state.py가 덮는다. D14 문구와 다른 PENDING→PENDING 제외는 S2(보류 연타가 한 번만 반영)를 지키려는 것이고, AUTO_DRAFT→DRAFTED와 초안 단계 실패는 ADR-016의 막다른 길 금지를 메운 것이다. 셋 다 ADR-021에 근거와 함께 적혀 있다"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "새 파일만 더했고 DECISIONS.md에는 목차 한 줄과 ADR-021만 추가했다. 기존 코드·시그니처를 바꾸지 않았다. 전체 488개 시험과 ruff check·format이 통과한다"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "첫 시도다. 땜빵 분기·예외 삼키기·지연이 없다. 마감은 _can_move(job.py:134-138)에 상태 11개를 나열하지 않고 규칙 하나로 두었다"
+          },
+          {
+            "id": "Q2",
+            "result": "kept",
+            "note": "상태는 JobStatus 값 하나다. 전이는 _MOVES 표와 마감·fail·retry 규칙으로 job.py 한곳에서 정한다. 실패 기록은 플래그가 아니라 JobFailure 값이고, 불가능한 조합은 JobState.__post_init__(job.py:174-181)이 막는다"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "공유 상태나 동시성이 없다. 불변 값만 있고 동시 수정은 S1(version)으로 다른 기능이 맡는다"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "공백 정규화를 D12 근거 검사와 같이 쓰도록 oax.domain.text.collapse_whitespace로 뺐다. Actor 값 'human'은 tests/test_db.py:59의 audit_log.actor 값과 같다"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "게이트 경고가 없다. job.py는 220줄이고 상태 기계와 외부 id 규칙을 함께 두는 것은 설계 구성 요소 '공고 도메인'(a-v2-core.md:107)의 정의를 따른 것이다"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "번호 형식 오류, 빈 본문, 빈 실패 이유, 잘못된 실패 기록은 ValueError로 알린다. 표 밖 전이는 TransitionNotAllowedError다. 빈 본문을 해시해 성공처럼 넘기는 경로는 없다(job.py:58-63)"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "인터페이스·전략·팩토리·설정 키가 없다. 새 타입(Site·Actor·JobKey·JobFailure·JobState)은 모두 지금 쓰이고, text.py는 Q4에 따라 D12가 다시 쓸 함수 하나다"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "move_to·fail·retry·is_final·for_registration·listing_number·is_waiting_for_retry 같은 이름이 의도를 드러낸다. 불리언은 is_로 시작한다"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 들여쓰기는 두 단계 이내다. 삼항이 없고 조기 반환을 쓴다. retry의 조건은 is_waiting_for_retry로 이름을 붙였다(job.py:209)"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "표준 라이브러리 StrEnum·frozen dataclass·hashlib.sha256·str.split()(유니코드 공백)을 썼고 우회 코드가 없다"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "oax.domain은 표준 라이브러리와 oax.domain.text만 가져온다. 웹·DB·LLM import가 없다(job.py:8-15)"
+          },
+          {
+            "id": "B3",
+            "result": "kept",
+            "note": "전이 판단과 외부 id 계산이 도메인 VO(JobState·JobKey)에 있고 도메인 단위 시험이 그 규칙을 모두 확인한다"
+          },
+          {
+            "id": "B4",
+            "result": "na",
+            "note": "이 기능은 쓰기 흐름을 만들지 않는다. 상태 저장과 트랜잭션은 pipeline·web-actions가 맡는다(D15)"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리나 메시지 브로커가 없다"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 노출되는 API가 없다"
+          },
+          {
+            "id": "B7",
+            "result": "na",
+            "note": "새 조회·저장소·캐시가 없다. 시험만 기존 jobs 유일 키를 재사용한다. 표를 바꾸지 않았다"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "바뀐 파일에 비밀값·자격 증명이 없다"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "닫힌 종류는 StrEnum(JobStatus·Actor·Site)이다. 불변 값은 frozen dataclass이고 검증은 __post_init__에서 한다(Kotlin data class+init에 해당). 생성자에는 Self 타입을 썼다"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "프런트엔드 변경이 없다"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "프런트엔드 변경이 없다"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "화면이 없다"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면이 없다"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "사용자에게 보이는 화면이 없다"
+          }
+        ],
+        "summary": "D14 상태 기계를 상태 값 하나와 전이 표 하나로, S2 외부 id·연타 거부를 도메인 값으로 구현했다. D14와 다른 세 점(PENDING→PENDING 제외, AUTO_DRAFT→DRAFTED, 초안 단계 실패)은 ADR-021에 근거와 함께 적혀 있다. 기준 위반과 회귀가 없다",
+        "followUps": [
+          {
+            "area": "설계",
+            "note": "docs/design/a-v2-core.md:90의 D14 문구가 아직 PENDING→PENDING을 포함하고, AUTO_DRAFT→DRAFTED·초안 단계 실패·누가(Actor) 규칙을 적지 않았다. ADR-021의 고칠 곳(설계 D14)대로 설계 문서에 반영해야 web-actions·pipeline 구현자가 문구를 따로 해석하지 않는다"
+          },
+          {
+            "area": "다른 기능 · intake",
+            "note": "공고 번호가 빈 문자열이면 '숫자' 오류로 거부된다(job.py:51-55). intake 폼에서 빈 번호 입력을 None으로 바꿔 넘겨야 한다. 앞자리 0('0123' vs '123')은 서로 다른 키가 된다"
+          }
+        ]
+      },
+      "reviewNote": "D14 상태 기계를 상태 값 하나와 전이 표 하나로, S2 외부 id·연타 거부를 도메인 값으로 구현했다. D14와 다른 세 점(PENDING→PENDING 제외, AUTO_DRAFT→DRAFTED, 초안 단계 실패)은 ADR-021에 근거와 함께 적혀 있다. 기준 위반과 회귀가 없다",
+      "reviewedChange": "530209849e6fada71f1560d4ce1f988d20b2bfa6",
+      "passedAt": "2026-11-22T05:51:15Z",
+      "scope": null,
+      "verifiedFiles": {
+        "docs/DECISIONS.md": "8b91dab1fa2a64e3d56c090ac51f3be4481a68e0",
+        "src/oax/domain/__init__.py": "2d57c4cea5a5995e7eab92605a480fbf9a181a2b",
+        "src/oax/domain/job.py": "8b910f0f4ef6bdc9e861be8f1a7d45d5f9c92492",
+        "src/oax/domain/text.py": "d9b4e990a2a3b0086a29ec9b4d72c6c892e7a751",
+        "tests/test_job_state.py": "403d745c712fa7e2e77dce6d39dfde27909ec6db"
+      }
     },
     {
       "id": "llm-adapter",
