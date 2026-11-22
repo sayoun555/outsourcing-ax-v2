@@ -20,6 +20,7 @@
 | 데이터 · 정책 | ADR-009 ~ ADR-013 |
 | LLM · 판정 · 문서 처리 | ADR-014 ~ ADR-018 |
 | 프로젝트 골격 | ADR-019 |
+| 저장소 구현 | ADR-020 |
 
 ---
 
@@ -390,3 +391,44 @@
 - 설정 파일(YAML·TOML): D17이 환경 변수만 쓰기로 정했다. 사람이 고치는 정책 값은 따로 `config/policy.yaml`(D9)에 둔다.
 
 **고칠 곳**: 설계 D17·구성 요소 "프로젝트 골격", `src/oax/settings.py`, `.env.example`
+
+## 저장소 구현
+
+### ADR-020 스키마는 이관 파일 하나로 만들고, 감사 로그는 트리거 세 개로 막는다 — 2026-11-22 확정
+
+**배경**: db-schema 기능에서 D10(표 7개)·D4(Alembic)·D15(WAL·busy_timeout·낙관적 락)를 코드로 옮겼다. 표 수준의 결정이 정하지 않은 세부를 정해야 했다. 낙관적 락을 거는 방법, 트리거를 두는 곳, 이관을 실행하는 길, 열의 범위다.
+
+**결정**
+- 엔진은 `oax.infrastructure.db.engine.create_db_engine(db_path)` 하나다. 연결마다 `busy_timeout = 5000`(ms) → `journal_mode = WAL` → `foreign_keys = ON` 순서로 켠다. WAL이 켜지지 않으면(메모리 DB, WAL을 못 쓰는 파일 시스템) 연결을 거부한다.
+- 낙관적 락은 SQLAlchemy ORM의 `version_id_col`로 건다(`jobs`·`proposals`). 다른 곳에서 먼저 고쳤으면 저장할 때 `StaleDataError`가 난다. 이것을 "다른 곳에서 바뀜, 새로고침" 오류로 보이는 일은 web-actions가 한다(S1).
+- 스키마의 원천은 이관 파일이다. `Base.metadata.create_all`은 쓰지 않는다. 모델과 이관이 같은지는 `alembic.autogenerate.compare_metadata` 시험으로 확인한다.
+  - 앱은 `oax.infrastructure.db.migrate.upgrade_to_head(engine)`로 적용한다.
+  - 개발자는 `uv run alembic ...`을 쓴다. 설정은 `pyproject.toml`의 `[tool.alembic]`이고, DB 경로는 `OAX_DB_PATH`(ADR-019)에서 읽는다. 오프라인 이관(`--sql`)은 쓰지 않는다.
+  - 이관 파일은 `src/oax/infrastructure/db/migrations/`에 둔다(구성 요소 "저장소"). 자동 생성은 batch 모드로 하고, 제약에는 이름 규칙을 둔다.
+- 감사 로그는 UPDATE·DELETE 트리거에 더해, 이미 있는 id로 넣는 INSERT도 트리거로 막는다. `INSERT OR REPLACE`가 기존 행을 지울 때 SQLite는 DELETE 트리거를 부르지 않는다(recursive_triggers가 기본으로 꺼져 있음). 그래서 두 트리거만 있으면 기록을 바꿔치기할 수 있었다(2026-11-22 SQLite 3.50.4로 실측).
+- 열은 D10이 이름을 댄 것과, 표를 식별하고 잇는 데 필요한 것만 둔다.
+  - `jobs`: site·external_id(유일)·url·body·status·version
+  - `jobs`를 가리키는 다섯 표: `job_id` 외래 키와 색인
+  - 모든 표: `created_at`(DB가 채움)
+  - 마감일·실패 단계와 횟수·첨부 원본처럼 아직 쓰는 곳이 없는 값은, 그 값을 쓰는 기능(job-state·intake·pipeline 등)이 이관을 더해 넣는다.
+- 상태·방식·종류 같은 값의 목록은 CHECK로 두지 않는다. 값은 도메인 코드(D14 상태 기계 등)가 정한다. 값 목록이 아닌 구조 규칙(첨부에 추출 결과와 실패 이유가 함께 있을 수 없음)은 CHECK로 둔다.
+- 비어 있을 수 있는 JSON 열은 값이 없으면 JSON `null` 문자열이 아니라 SQL NULL로 저장한다(`JSON(none_as_null=True)`).
+
+**누가**: 에이전트 결정(B1, B4, B7, Q6, Q7).
+
+**이유**
+- `version_id_col`은 SQLAlchemy가 공식으로 주는 낙관적 락 기능이다. `UPDATE … WHERE version = ?`를 직접 짜지 않아도 된다.
+- busy_timeout 5초: LLM 호출·첨부 추출을 트랜잭션 밖에서 하므로(D15) 쓰기 트랜잭션은 짧다. Python sqlite3의 기본 대기 시간과 같은 값이지만, 드라이버 기본값에 기대지 않고 명시해서 시험으로 확인한다. WAL 전환에도 잠금이 필요해서 대기 시간을 먼저 정한다.
+- WAL 확인: `PRAGMA journal_mode = WAL`은 바꾸지 못해도 오류 없이 현재 모드를 돌려준다. 확인하지 않으면 동시 쓰기 보장이 조용히 빠진다(Q6).
+- foreign_keys: SQLite는 연결마다 켜야 외래 키를 검사한다.
+- 트리거가 이관 파일에만 있으므로 `create_all`로 만든 DB는 감사 로그를 막지 못한다. 그래서 스키마를 만드는 길을 이관 하나로 둔다.
+- CHECK에 값 목록을 두면 SQLite에서는 그 목록을 바꿀 때마다 표를 다시 만들어야 한다. 같은 목록이 도메인과 DB 두 곳에 생겨 어긋날 수 있다.
+
+**버린 선택지**
+- version 비교를 저장소 코드에서 직접 하기: ORM 기능과 같은 일을 다시 짜게 된다.
+- `PRAGMA recursive_triggers = ON`으로 REPLACE 막기: 이 엔진의 연결에서만 켜진다. sqlite3 CLI 같은 다른 연결에서는 그대로 바꿔치기할 수 있다.
+- 시험과 앱에서 `create_all` 쓰기: 감사 로그 트리거가 빠진다.
+- 마감일·실패 단계 같은 열을 미리 넣기: 그 값의 형식을 정할 기능이 아직 없고, 쓰는 곳 없는 열이 된다(Q7).
+- 이관 폴더를 저장소 루트에 두기(`migrations/` + `alembic.ini`): 설치된 패키지에서 이관을 찾을 수 없어 앱이 스스로 이관을 적용하지 못한다.
+
+**고칠 곳**: 구성 요소 "저장소", `src/oax/infrastructure/db/`, `pyproject.toml`(`[tool.alembic]`)

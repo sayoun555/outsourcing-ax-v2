@@ -210,19 +210,19 @@
       "verifiedFiles": {
         ".env.example": "638bdf0b28c29a7baa3597173049d86429864218",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
-        "docs/DECISIONS.md": "e7126a47d86d128073338d814ff014bb8ce5074b",
-        "pyproject.toml": "ea8e3a16eaa9298d361a4909bab216232403418a",
+        "docs/DECISIONS.md": "6c90373156d28d37f88226ab3cbd94ecfa457af1",
+        "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
         "src/oax/settings.py": "11e781952b040ad0e38d463654c038bd5db4d3f1",
         "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
-        "uv.lock": "4018c203b5e98db7b912ac3ca026bda88113e5d3"
+        "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
       }
     },
     {
       "id": "db-schema",
       "description": "SQLite(WAL·busy_timeout)·모델·Alembic 첫 이관(D10), 유일 키·version·감사 로그 트리거",
       "acceptance": "uv run pytest -q tests/test_db.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -278,7 +278,174 @@
           "title": "동시 수정 경합",
           "how": "파이프라인(`oax run`)과 웹 결재가 같은 공고·제안서를 고칠 수 있다. `jobs`·`proposals`에 version 열을 두고 낙관적 락을 건다. 충돌하면 웹에서 \"다른 곳에서 바뀜, 새로고침\" 오류를 보인다. SQLite는 WAL + busy_timeout"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "95fac3ffdd8a312a1cb8cca93e2e3163819830e5",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "D10 표 7개와 이름 댄 열 전부(jobs site+external_id 유일·status·version, attachments 추출 결과·실패 이유, requirements 종류·값·근거 문장·위치, fit_results 방식·점수·근거 경로 JSON, proposals 문장 JSON·version, audit_log UPDATE·DELETE 트리거, llm_runs 목적·모델·비용·지연·성공), D4 Alembic 이관만(create_all 없음), D15·S1 WAL+busy_timeout과 jobs·proposals version_id_col 낙관적 락이 models.py·engine.py·첫 이관에 있고, 검증 계획의 다섯 항목을 tests/test_db.py가 모두 시험한다. 웹 충돌 오류 화면은 S1에서 web-actions 몫이고, 표 수준 결정이 안 정한 세부는 ADR-020에 근거와 함께 적었다"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "기존 settings.py·test_smoke.py는 그대로이고 전체 28개 시험과 ruff check·format --check가 통과한다. uv.lock은 alembic·sqlalchemy·mako·markupsafe를 더하기만 했다"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "REPLACE로 기록을 바꿔치기하는 구멍을 원인(recursive_triggers가 꺼져 있으면 DELETE 트리거가 불리지 않음)에서 BEFORE INSERT 트리거로 막았다. WAL은 PRAGMA 결과를 확인해 연결을 거부하고, 낙관적 락은 ORM 공식 기능(version_id_col)을 쓴다. 우회·지연·예외 삼키기 없음"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태 기계를 만들지 않음. status는 문자열 열이고 값과 전이는 D14 상태 기계(job-state)가 정한다(ADR-020)"
+          },
+          {
+            "id": "Q3",
+            "result": "kept",
+            "note": "웹과 파이프라인이 같은 행을 고치는 경합을 한 가지 방법(ORM version_id_col 낙관적 락)으로 풀고, DB 쪽은 WAL+busy_timeout으로 잠금을 기다리기만 한다. 잠금·원자 변수 같은 프로세스 안의 동기화 수단은 섞지 않았다"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "개발자 CLI(env.py)와 앱(upgrade_to_head)이 같은 create_db_engine을 써서 WAL·busy_timeout이 한 곳에서만 정해진다. created_at·job_id 외래 키는 모델(CreatedAt·JobReference)과 이관(created_at_column·job_reference_columns) 안에서 각각 하나로 모았다. 시험 구성(PROJECT_ROOT·monkeypatch 고정 장치)은 test_smoke.py와 같은 방식이다"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "engine.py(연결 설정 35줄)·migrate.py(이관 적용 21줄)·models.py(표 매핑 145줄)·이관 파일(첫 스키마)이 책임별로 나뉘었다. 게이트 경고 없음"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "WAL로 못 바꾸면 RuntimeError로 연결을 거부하고(engine.py:56-60), 오프라인 이관은 조용히 넘어가지 않고 오류를 낸다(env.py:25-26). 트리거는 RAISE(ABORT)로 IntegrityError가 나는 것을 시험한다. 빈 catch나 기본값 반환 없음"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·팩토리·설정 키가 없다. [tool.alembic]과 env.py의 두 경로는 D4(표 변경은 이관 파일로만)를 지키려고 개발자가 이관을 만드는 데 필요하고, 시험한다. 마감일·실패 단계처럼 아직 쓰는 곳이 없는 열은 미리 넣지 않았다(ADR-020)"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "create_db_engine·upgrade_to_head·NULLABLE_JSON·JOB_CHILD_TABLES·AUDIT_LOG_GUARDS·is_successful·estimated_cost_usd 등 이름만 읽어도 뜻을 안다. 불리언은 is_로 시작한다"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수는 모두 짧고 한 가지 일만 한다(_apply_connection_pragmas는 연결 설정, run_migrations는 이관 실행). 들여쓰기는 두 단계 이내이고 삼항은 없다"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "SQLAlchemy 공식 기능(version_id_col, connect 이벤트로 PRAGMA, naming_convention)과 Alembic 문서의 방식(연결 공유 cookbook, SQLite용 render_as_batch, pyproject [tool.alembic])을 썼다. ADR-020에 근거를 적었다"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "ORM 모델과 이관이 oax/infrastructure/db에 있고 sqlalchemy·alembic·oax.settings만 가져온다. domain·application을 가져오지 않는다"
+          },
+          {
+            "id": "B3",
+            "result": "kept",
+            "note": "ORM 모델에 판단 로직이 없다. 상태·방식·종류의 값 목록은 CHECK로 두지 않고 도메인 코드가 정하게 했고(ADR-020, models.py 머리 주석), DB에는 구조 규칙(첨부 결과·실패 이유가 함께 있을 수 없음)과 추가만 되는 감사 로그만 둔다"
+          },
+          {
+            "id": "B4",
+            "result": "kept",
+            "note": "D15 등급대로 jobs·proposals는 트랜잭션+version 낙관적 락(StaleDataError 시험 2개), audit_log는 트리거로 추가만 된다. llm_runs에는 락이 없다(불필요 등급)"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "메시지 브로커와 비동기 처리가 없다(D16)"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 여는 API가 없다. 저장소 계층뿐이다"
+          },
+          {
+            "id": "B7",
+            "result": "kept",
+            "note": "공고를 가리키는 다섯 표의 job_id에 색인을 두어 연관 조회가 전체 스캔이 되지 않게 했고, 저장소는 D3의 SQLite를 따랐다. 목록 조회와 캐시는 이 기능에 없다"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값이 없다. DB 경로는 OAX_DB_PATH 환경 변수(Settings)에서 읽고 pyproject에는 이관 폴더 위치만 있다"
+          },
+          {
+            "id": "B9",
+            "result": "na",
+            "note": "Python 코드이고 새 값 객체나 닫힌 종류를 만들지 않았다. 상태·방식 값의 표현은 도메인 기능(job-state·fit)이 정한다(ADR-020)"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "화면 코드가 없다"
+          }
+        ],
+        "summary": "D10 표 7개, Alembic 첫 이관, WAL·busy_timeout, jobs·proposals의 version_id_col 낙관적 락, 감사 로그 UPDATE·DELETE·REPLACE 트리거를 설계와 S1대로 구현했고 시험도 했다. 위반 없음",
+        "followUps": [
+          {
+            "area": "저장소 · web-actions·pipeline",
+            "note": "version_id_col은 단위 작업(세션 flush)으로 고칠 때만 검사된다. session.execute(update(Job)...) 같은 대량 UPDATE 문은 version을 검사하지도 올리지도 않는다. 공고·제안서를 고치는 저장소 코드는 ORM 객체를 고쳐 flush하는 길로만 쓰게 정할 것"
+          },
+          {
+            "area": "저장소 · 감사 로그 트리거",
+            "note": "실측(SQLite 3.50.4): id 없이 넣으면 BEFORE INSERT 트리거 안의 NEW.id가 -1이다(SQLite 문서는 이 값을 '정해지지 않음'이라 한다). 그래서 누군가 id=-1인 행을 직접 넣으면 그 뒤 모든 감사 로그 추가가 'REPLACE 금지'로 막힌다. 앱은 id를 직접 넣지 않으니 지금은 위험이 낮지만, 기록해 두고 다음에 이관을 고칠 때 다시 볼 것"
+          },
+          {
+            "area": "저장소 · 이관",
+            "note": "pysqlite의 기본(옛) 트랜잭션 방식에서는 DDL이 트랜잭션 밖에서 바로 반영된다(engine.begin() 안의 CREATE TABLE이 롤백 뒤에도 남는 것을 실측했다. Alembic도 SQLite를 transactional_ddl=False로 다룬다). 뒤에 오는 이관이 중간에 실패하면 alembic_version 없이 표가 절반만 남을 수 있다. 이관이 복잡해지면 적용 전에 DB 파일을 백업하는 길을 정할 것"
+          }
+        ]
+      },
+      "reviewNote": "D10 표 7개, Alembic 첫 이관, WAL·busy_timeout, jobs·proposals의 version_id_col 낙관적 락, 감사 로그 UPDATE·DELETE·REPLACE 트리거를 설계와 S1대로 구현했고 시험도 했다. 위반 없음",
+      "reviewedChange": "95fac3ffdd8a312a1cb8cca93e2e3163819830e5",
+      "passedAt": "2026-11-22T05:34:59Z",
+      "scope": null,
+      "verifiedFiles": {
+        "docs/DECISIONS.md": "6c90373156d28d37f88226ab3cbd94ecfa457af1",
+        "pyproject.toml": "eb4d95de54ae72eaef4fce622111f20265bdcc6b",
+        "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
+        "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
+        "src/oax/infrastructure/db/engine.py": "f35cf3324de3f93bf75025b1a2ea72d211bf5d6d",
+        "src/oax/infrastructure/db/migrate.py": "efdc66c3223bf6a89949b953a6b89afff24a0989",
+        "src/oax/infrastructure/db/migrations/env.py": "145535a499aa20c8ec5eb5d124988e9a6176b3ee",
+        "src/oax/infrastructure/db/migrations/script.py.mako": "244437db513c3fcd84b80bad0ec79891557b16dc",
+        "src/oax/infrastructure/db/migrations/versions/1f8c619f2258_initial_schema.py": "334879ceb321bd66edbf2b033166fe6fb6a87c33",
+        "src/oax/infrastructure/db/models.py": "6ee5d8e9a9fb98ff8d7b53f952dab730f44129fd",
+        "tests/test_db.py": "b4bf5b2481a911487dc159533bbe7e73357bc470",
+        "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
+      }
     },
     {
       "id": "job-state",

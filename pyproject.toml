@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "외주 수주 자동화 v2: 공고 등록부터 근거 있는 제안서 초안까지"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
 ]
 
 [build-system]
@@ -25,3 +27,8 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP"]
+
+[tool.alembic]
+# 개발자가 `uv run alembic revision --autogenerate -m "..."`로 새 이관을 만들 때 쓴다.
+# DB 위치는 env.py가 oax 설정(OAX_DB_PATH)에서 읽는다.
+script_location = "%(here)s/src/oax/infrastructure/db/migrations"

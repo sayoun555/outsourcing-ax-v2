@@ -1,0 +1,145 @@
+"""DB 표 7개(설계 D10). 표를 만들고 바꾸는 것은 이관 파일만 한다(D4).
+
+이 모델은 이관 결과와 같아야 한다(tests/test_db.py가 비교한다). 상태·방식·종류 같은 값의 목록은
+도메인 코드가 정하므로 여기에는 CHECK로 두지 않는다(ADR-020).
+"""
+
+from datetime import datetime
+from typing import Annotated, Any
+
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, MetaData, UniqueConstraint, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# 이름 없는 제약은 SQLite에서 이관(표 재작성)으로 지울 수 없어 이름 규칙을 둔다.
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+# 값이 없을 때 JSON 문자열 'null'이 아니라 SQL NULL로 저장한다(IS NULL 검사가 맞게).
+NULLABLE_JSON = JSON(none_as_null=True)
+
+CreatedAt = Annotated[datetime, mapped_column(server_default=func.current_timestamp())]
+JobReference = Annotated[int, mapped_column(ForeignKey("jobs.id"), index=True)]
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+class Job(Base):
+    """공고. 같은 (site, external_id)는 한 번만 남는다. 웹과 파이프라인이 함께 고치므로 version으로
+    낙관적 락을 건다. 다른 곳에서 먼저 고쳤으면 저장할 때 StaleDataError가 난다."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (UniqueConstraint("site", "external_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site: Mapped[str]
+    external_id: Mapped[str]
+    url: Mapped[str | None]
+    body: Mapped[str]
+    status: Mapped[str]
+    version: Mapped[int] = mapped_column()
+    created_at: Mapped[CreatedAt]
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class Attachment(Base):
+    """공고 첨부와 텍스트 추출 결과. 추출 전에는 결과와 실패 이유가 모두 비어 있고, 추출 뒤에는
+    둘 중 하나만 있다."""
+
+    __tablename__ = "attachments"
+    __table_args__ = (
+        CheckConstraint(
+            "extracted_segments IS NULL OR extraction_error IS NULL",
+            name="single_extraction_outcome",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[JobReference]
+    filename: Mapped[str]
+    extracted_segments: Mapped[list[dict[str, Any]] | None] = mapped_column(NULLABLE_JSON)
+    """뽑은 텍스트 조각과 위치(쪽·문단). 조각의 모양은 첨부 파서가 정한다."""
+    extraction_error: Mapped[str | None]
+    created_at: Mapped[CreatedAt]
+
+
+class Requirement(Base):
+    """공고에서 뽑은 요구 하나와 그 근거. 근거 문장이 원문에 있는 것만 저장한다(D12)."""
+
+    __tablename__ = "requirements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[JobReference]
+    kind: Mapped[str]
+    value: Mapped[str]
+    evidence_quote: Mapped[str]
+    evidence_location: Mapped[dict[str, Any]] = mapped_column(JSON)
+    """근거 문장이 있는 곳(본문 또는 첨부의 쪽·문단). 모양은 요구 추출기가 정한다."""
+    created_at: Mapped[CreatedAt]
+
+
+class FitResult(Base):
+    """적합도 결과. 같은 공고에 두 방식(ontology·llm_v1)을 나란히 남겨 비교한다."""
+
+    __tablename__ = "fit_results"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[JobReference]
+    method: Mapped[str]
+    score: Mapped[float]
+    evidence_paths: Mapped[list[Any] | None] = mapped_column(NULLABLE_JSON)
+    """요구 → 개념 → 사실 근거 경로(ontology 방식). llm_v1에는 없다."""
+    created_at: Mapped[CreatedAt]
+
+
+class Proposal(Base):
+    """제안서 초안. 문장 목록을 JSON으로 둔다. 웹 수정과 파이프라인이 겹치지 않게 version으로
+    낙관적 락을 건다."""
+
+    __tablename__ = "proposals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[JobReference]
+    sentences: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column()
+    created_at: Mapped[CreatedAt]
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class AuditLogEntry(Base):
+    """판정과 사람 행동의 기록. 이관이 만든 트리거가 UPDATE·DELETE·덮어쓰기(REPLACE)를 막아
+    추가만 된다."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[JobReference]
+    actor: Mapped[str]
+    action: Mapped[str]
+    from_status: Mapped[str | None]
+    to_status: Mapped[str | None]
+    """상태를 바꾸지 않는 행동(제안서 수정 등)은 from·to가 비어 있다."""
+    detail: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSON)
+    created_at: Mapped[CreatedAt]
+
+
+class LlmRun(Base):
+    """LLM 호출 한 번의 기록. 실패해 비용을 받지 못했으면 비용 추정이 비어 있다."""
+
+    __tablename__ = "llm_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purpose: Mapped[str]
+    model: Mapped[str]
+    estimated_cost_usd: Mapped[float | None]
+    latency_ms: Mapped[int]
+    is_successful: Mapped[bool]
+    created_at: Mapped[CreatedAt]
