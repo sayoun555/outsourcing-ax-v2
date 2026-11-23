@@ -94,7 +94,7 @@
 | D18 | 사실 그래프 내보내기 형식(B와의 계약) | `schemas/facts-export.v1.json`(JSON Schema)으로 고정하고 `schema_version` 필드를 둔다. 형식을 바꾸면 버전을 올린다 | C2, B6 | 사람 결정: 권고대로(2026-11-22) — (a), ADR-012 |
 | D19 | 제안서의 AI 생성물 표시(COMMON §6) | 본문에는 표시하지 않고, 승인 전에 "AI 초안을 직접 검토·수정함" 확인 체크를 둔다. 체크 없이는 APPLY로 넘어가지 않고, 체크는 감사 로그에 남는다 | C2 | 사람 결정: 권고대로(2026-11-22) — (b), ADR-013 |
 | D20 | 로컬 웹 보호 | 인증은 없지만(D7) Host 허용 목록(127.0.0.1·localhost)과 상태를 바꾸는 POST의 Origin 검사를 둔다(다른 사이트의 CSRF·DNS 리바인딩 방지). 진입점은 `oax web`이고 호스트는 127.0.0.1로 고정 | B1, C2 | 결정됨 |
-| D21 | HWP 추출 | olefile + zlib로 BodyText 섹션의 문단 텍스트 레코드를 직접 읽는다(라이선스·의존성을 줄이려고 pyhwp를 쓰지 않음). 시험 고정본은 공개 HWP 문서 하나(출처 URL 기록) | B1, C3 | 결정됨 |
+| D21 | HWP 추출 | olefile + zlib로 BodyText 섹션의 문단 텍스트 레코드를 직접 읽는다(라이선스·의존성을 줄이려고 pyhwp를 쓰지 않음). 시험 고정본은 공개 HWP 문서 하나(출처 URL 기록). 세부는 ADR-029 | B1, C3 | 결정됨 |
 | D22 | 검색 구현 | 키워드: SQLite FTS5(trigram 토크나이저, 한국어 부분 일치). 의미: 로컬 다국어 소형 임베딩(후보 multilingual-e5-small, 도입 시 확인), 벡터는 SQLite에 두고 전수 비교(항목 수백 개). 융합: RRF. 시험은 가짜 임베더로 하고, 실모델 시험은 marker로 분리한다 | B1, B7, C3 | 결정됨 |
 | D23 | 데이터 파일 위치 | `data/facts.yaml` · `data/ontology.yaml` · `data/templates/*.md` · `config/policy.yaml` · `eval/gold/*.jsonl` · `eval/baseline.json` | C3 | 결정됨 |
 
@@ -107,7 +107,7 @@
 | 공고 도메인 | `oax/domain/job.py`: 상태 기계(D14), 외부 id 규칙 | A-R10.1의 상태 이동 규칙을 한곳에서 지킨다 | B3 |
 | LLM 어댑터 | `oax/infrastructure/llm`: claude CLI 호출(D11), 가짜 어댑터, `llm_runs` 기록, `scripts/check_llm_isolation.sh` | A-R11. 약속 위치는 ADR-025, 환경 변수 격리는 ADR-024. 모든 LLM 단계가 이것을 거친다 | B1, B8 |
 | 등록 | `oax/application/intake.py` + CLI `oax add`: URL(저장만)·본문·첨부로 공고 등록, 외부 id 규칙 | A-R2.1. 수집 없이 공고를 넣는 유일한 길이다 | C3 |
-| 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
+| 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치. 결과 모양(위치·실패 이유 세 가지)과 HWP 세부(olefile 엄격 모드와 경계, 보호된 본문 거부, 문단 세는 법, 제어 문자, 본문 해제 상한 64 MiB)는 ADR-029 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
 | 요구 추출기 | `oax/application/extract.py`(LLM 구조화) + `oax/domain/evidence.py`(근거 검사, D12) | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
 | 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18) | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
 | 사실 초안 생성기 | `oax facts draft`: facts.md → yaml 초안(항목마다 출처 줄, 근거 검사, `reviewed: false`) | A-R5.2. 손으로 처음부터 쓰지 않게 하되 검수는 사람이 한다 | B3 |

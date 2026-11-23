@@ -211,11 +211,11 @@
         ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
+        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
         "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
         "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
-        "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
+        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
       }
     },
     {
@@ -434,7 +434,7 @@
       "scope": null,
       "verifiedFiles": {
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
+        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
         "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
         "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
         "src/oax/infrastructure/db/engine.py": "f35cf3324de3f93bf75025b1a2ea72d211bf5d6d",
@@ -444,7 +444,7 @@
         "src/oax/infrastructure/db/migrations/versions/1f8c619f2258_initial_schema.py": "334879ceb321bd66edbf2b033166fe6fb6a87c33",
         "src/oax/infrastructure/db/models.py": "9ff6f3883ab7b19fb00fe0ae1107f9b6dae2ccd9",
         "tests/test_db.py": "cac3597e2d030a8a8825e8fc214e5e8b7123f1a3",
-        "uv.lock": "ed439ce1bd50648791b6b0d9c24f374a54e087d3"
+        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
       }
     },
     {
@@ -1128,7 +1128,7 @@
       "scope": null,
       "verifiedFiles": {
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "d91a6f1b4732c32ff437ec09fa164955e99aafed",
+        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
         "src/oax/application/__init__.py": "37bf3fad937e80db344ffa2ce2dbaad29ae60d08",
         "src/oax/application/intake.py": "a31cb6df1bf87fd8b1b553935d575714b5c500bb",
         "src/oax/cli.py": "57ba92856d28682c8679a7b539c7f259488f8815",
@@ -1306,8 +1306,8 @@
       "id": "attach-parse",
       "description": "PDF·HWPX 텍스트 추출과 위치, 실패 이유, 해제 크기 상한",
       "acceptance": "uv run pytest -q tests/test_attach_parse.py",
-      "status": "pending",
-      "attempts": 1,
+      "status": "blocked",
+      "attempts": 3,
       "repeats": 1,
       "designDoc": "docs/design/a-v2-core.md",
       "decisions": [
@@ -1356,121 +1356,93 @@
           "answer": "권고대로(2026-11-22) — (b), ADR-013"
         }
       ],
-      "implementedUnder": {
-        "criteriaVersion": "e994813d394a",
-        "criteriaIds": [
-          "Q1",
-          "Q2",
-          "Q3",
-          "Q4",
-          "Q5",
-          "Q6",
-          "Q7",
-          "Q8",
-          "Q9",
-          "B1",
-          "B2",
-          "B3",
-          "B4",
-          "B5",
-          "B6",
-          "B7",
-          "B8",
-          "B9",
-          "F1",
-          "F2",
-          "F3",
-          "F4",
-          "F5"
-        ],
-        "mode": "sequential"
-      },
-      "lastFailure": "리뷰 반려: REQ src/oax/infrastructure/parsing/hwpx.py:74 — ADR-028은 'zip이 깨짐 → 읽을 수 없는 파일'로 정했고 extract_hwpx_text 문서도 '뽑지 못하면 AttachmentExtractionError'라고 약속한다. 그런데 74줄 경계는 BadZipFile·zlib.error만 받고, 75줄 주석('zipfile은 … BadZipFile을, … zlib.error를 낸다')도 사실과 다르다. 고정본 screen-spec.hwpx로 결정적으로 재현된다. section0 머리에 암호 비트를 켜면 RuntimeError('is encrypted, password required'), 압축 방식을 9(Deflate64)로 바꾸거나 필요 버전을 7.0으로 바꾸면 NotImplementedError, EOCD의 중앙 목록 위치를 5만 바이트 늘리면 ValueError('negative seek value')가 이유 없이 샌다. 고정본에서 무작위로 1~6바이트를 바꾼 5000건 중 58건이 AttachmentExtractionError 밖으로 나갔다. 고칠 방법: (1) 구역을 열기 전에 ZipInfo를 HWPX(OCF) 형식 규칙으로 검사하는 단계를 _section_part_names 옆에 하나 둔다. 암호 비트(flag_bits & 0x1)가 없어야 하고 압축은 stored·deflate만 허용하며, 어기면 이유를 붙여 UNREADABLE로 거부한다. (2) 묶음 목록을 못 읽는 경우(ZipFile 생성 중 ValueError·EOFError)는 같은 _read_sections 경계 한곳에서 zipfile이 손상 묶음에 내는 예외로 묶어 UNREADABLE로 바꾼다. 75줄 주석은 사실에 맞게 고친다. (3) 세 재현을 test_unreadable_hwpx_fails_with_reason 매개변수에 더한다. Exception을 통째로 받지는 않는다.",
+      "implementedUnder": null,
+      "lastFailure": "리뷰 반려: REQ src/oax/infrastructure/parsing/pdf.py:69, src/oax/infrastructure/parsing/extraction.py:56-58 — ADR-028 결정('자세히에는 라이브러리의 오류 문구를 넣는다. 문서의 글자는 넣지 않는다(S9)')과 AttachmentExtractionError 문서의 약속('그 문구는 깨진 곳을 가리킨다')이 PDF 경계에서 깨진다. pypdf 7.1.1은 read_object가 실패하면 스트림의 80바이트 창(앞 20 + 뒤 60바이트)을 오류 문구에 그대로 넣는다(.venv/lib/python3.12/site-packages/pypdf/generic/_data_structures.py:1660-1666, \"Invalid Elementary Object starting with …: <원본 바이트>\"). pdf.py:69는 이 문구를 repr로 실패 이유에 넣고, 그 이유는 attachments.extraction_error에 저장된다. 재현: Helvetica 글꼴과 압축하지 않은 내용 스트림 '(Contact: hong@example.com 010-1234-5678) Tj'가 있는 1쪽 PDF에서 Tj 뒤에 '}' 하나를 넣으면 이유가 PdfReadError(\"Invalid Elementary Object starting with b'}' @68: b'm 010-1234-5678) Tj } ET'\")가 된다. 같은 PDF의 바이트 하나를 0x7D·0x29·0x00으로 바꾼 실패 725건 가운데 87건의 이유에 연락처가 들어갔다. 시험은 이유의 종류와 앞머리만 보고 문서 글자가 빠졌는지는 보지 않아서 잡지 못한다. 고칠 방법: PDF 경계의 자세히에는 pypdf 문구를 쓰지 않고 예외 종류(type(error).__qualname__)만 넣는다. pypdf 문구에 원본 바이트가 들어가지 않는다는 보장이 없으니, 문구를 거르는 필터(바이트 리터럴 지우기, 길이 자르기)는 두지 않는다. 그것은 Q1의 땜빵이다. 원인 체인(from error)은 지금처럼 남겨 프로세스 안의 디버깅에서는 원래 문구를 볼 수 있게 한다. 열람 암호는 지금처럼 고정 문구로 두고, DependencyError는 pypdf가 정한 패키지 이름 문구라 그대로 둬도 된다. ADR-028의 '자세히' 규칙에 'zipfile·XML 파서 문구는 이름과 위치만 가리켜서 넣고, pypdf 문구는 원본 바이트 창을 담아서 종류만 넣는다'와 그 근거(위 소스 줄)를 적는다. extraction.py:56-58 설명도 이에 맞게 고친다. 시험에는 연락처를 담은 비압축 내용 스트림 PDF를 손상해 이유에 연락처가 없는지 보는 경우를 더한다. 'Encryption V=0' 같은 문구 match는 종류 이름 match로 바꾸되, stub 게이트가 막는 이름은 쓰지 않는다.",
       "lastFailureDetail": "",
-      "lastFailureFingerprint": "2074d968ed65",
-      "verifiedChange": "0cca790d8124dfcb10976afab284e63f38eed2f1",
+      "lastFailureFingerprint": "25976e96a761",
+      "verifiedChange": "9c1952464d676a19874bb6dab192e249e317b248",
       "lastReview": {
         "checks": [
           {
             "id": "REQ",
             "result": "violated",
-            "where": "src/oax/infrastructure/parsing/hwpx.py:74",
-            "note": "ADR-028은 'zip이 깨짐 → 읽을 수 없는 파일'로 정했고 extract_hwpx_text 문서도 '뽑지 못하면 AttachmentExtractionError'라고 약속한다. 그런데 74줄 경계는 BadZipFile·zlib.error만 받고, 75줄 주석('zipfile은 … BadZipFile을, … zlib.error를 낸다')도 사실과 다르다. 고정본 screen-spec.hwpx로 결정적으로 재현된다. section0 머리에 암호 비트를 켜면 RuntimeError('is encrypted, password required'), 압축 방식을 9(Deflate64)로 바꾸거나 필요 버전을 7.0으로 바꾸면 NotImplementedError, EOCD의 중앙 목록 위치를 5만 바이트 늘리면 ValueError('negative seek value')가 이유 없이 샌다. 고정본에서 무작위로 1~6바이트를 바꾼 5000건 중 58건이 AttachmentExtractionError 밖으로 나갔다. 고칠 방법: (1) 구역을 열기 전에 ZipInfo를 HWPX(OCF) 형식 규칙으로 검사하는 단계를 _section_part_names 옆에 하나 둔다. 암호 비트(flag_bits & 0x1)가 없어야 하고 압축은 stored·deflate만 허용하며, 어기면 이유를 붙여 UNREADABLE로 거부한다. (2) 묶음 목록을 못 읽는 경우(ZipFile 생성 중 ValueError·EOFError)는 같은 _read_sections 경계 한곳에서 zipfile이 손상 묶음에 내는 예외로 묶어 UNREADABLE로 바꾼다. 75줄 주석은 사실에 맞게 고친다. (3) 세 재현을 test_unreadable_hwpx_fails_with_reason 매개변수에 더한다. Exception을 통째로 받지는 않는다."
+            "where": "src/oax/infrastructure/parsing/pdf.py:69, src/oax/infrastructure/parsing/extraction.py:56-58",
+            "note": "ADR-028 결정('자세히에는 라이브러리의 오류 문구를 넣는다. 문서의 글자는 넣지 않는다(S9)')과 AttachmentExtractionError 문서의 약속('그 문구는 깨진 곳을 가리킨다')이 PDF 경계에서 깨진다. pypdf 7.1.1은 read_object가 실패하면 스트림의 80바이트 창(앞 20 + 뒤 60바이트)을 오류 문구에 그대로 넣는다(.venv/lib/python3.12/site-packages/pypdf/generic/_data_structures.py:1660-1666, \"Invalid Elementary Object starting with …: <원본 바이트>\"). pdf.py:69는 이 문구를 repr로 실패 이유에 넣고, 그 이유는 attachments.extraction_error에 저장된다. 재현: Helvetica 글꼴과 압축하지 않은 내용 스트림 '(Contact: hong@example.com 010-1234-5678) Tj'가 있는 1쪽 PDF에서 Tj 뒤에 '}' 하나를 넣으면 이유가 PdfReadError(\"Invalid Elementary Object starting with b'}' @68: b'm 010-1234-5678) Tj } ET'\")가 된다. 같은 PDF의 바이트 하나를 0x7D·0x29·0x00으로 바꾼 실패 725건 가운데 87건의 이유에 연락처가 들어갔다. 시험은 이유의 종류와 앞머리만 보고 문서 글자가 빠졌는지는 보지 않아서 잡지 못한다. 고칠 방법: PDF 경계의 자세히에는 pypdf 문구를 쓰지 않고 예외 종류(type(error).__qualname__)만 넣는다. pypdf 문구에 원본 바이트가 들어가지 않는다는 보장이 없으니, 문구를 거르는 필터(바이트 리터럴 지우기, 길이 자르기)는 두지 않는다. 그것은 Q1의 땜빵이다. 원인 체인(from error)은 지금처럼 남겨 프로세스 안의 디버깅에서는 원래 문구를 볼 수 있게 한다. 열람 암호는 지금처럼 고정 문구로 두고, DependencyError는 pypdf가 정한 패키지 이름 문구라 그대로 둬도 된다. ADR-028의 '자세히' 규칙에 'zipfile·XML 파서 문구는 이름과 위치만 가리켜서 넣고, pypdf 문구는 원본 바이트 창을 담아서 종류만 넣는다'와 그 근거(위 소스 줄)를 적는다. extraction.py:56-58 설명도 이에 맞게 고친다. 시험에는 연락처를 담은 비압축 내용 스트림 PDF를 손상해 이유에 연락처가 없는지 보는 경우를 더한다. 'Encryption V=0' 같은 문구 match는 종류 이름 match로 바꾸되, stub 게이트가 막는 이름은 쓰지 않는다."
           },
           {
             "id": "REG",
             "result": "kept",
-            "note": "기존 코드는 건드리지 않았고 pyproject·uv.lock에 pypdf 7.1.1만 더했다. 전체 시험 620건이 통과하고(uv run pytest -q) check --all도 통과한다."
+            "note": "기존 소스는 바뀌지 않았다. pyproject·uv.lock에는 pypdf 7.1.1만 더해졌다. 전체 시험 639건이 통과하고(uv run pytest -q), harness check --all도 통과한다."
           },
           {
             "id": "Q1",
             "result": "kept",
-            "note": "첫 시도라 재작업은 없다. 지연·재시도·특수 분기가 없고, 해제 상한은 실제로 풀어 나온 바이트로 잰다(hwpx.py:95-110). pypdf 기본값 strict=False와 공식 예외 계층을 쓴다."
+            "note": "둘째 반려를 원인 자리에서 고쳤다. PDF는 pypdf 호출만 든 경계 하나(pdf.py:46-70)에서 바꾸고, XML은 파서를 XMLParser(encoding='utf-8')로 만들어 선언이 디코더를 고르지 못하게 했다(hwpx.py:194). 예외 목록에 ValueError·LookupError를 덧붙이는 식의 땜빵이 아니다. 새 씨앗으로 직접 돌린 PDF 약 1만 6천 건(무작위·자르기·끝부분), HWPX 약 1만 3천 건, 구역 XML 5천 건과 특수 입력(BOM+euc-kr 선언, UTF-32, 깊은 중첩, 외부 엔티티)에서 AttachmentExtractionError 밖으로 나온 예외는 없었다. 시험 씨앗(20261123)이 PyPdfError 밖의 예외(AttributeError 1, RuntimeError 하위 33)를 실제로 만들어서, 고치기 전 경계라면 시험이 실패한다."
           },
           {
             "id": "Q2",
             "result": "na",
-            "note": "상태 기계가 없다. 위치는 선택 필드를 조합하지 않고 닫힌 두 값(PageLocation | ParagraphLocation)으로 뒀다(extraction.py:11-29)."
+            "note": "상태 기계가 없다. 위치는 선택 필드를 조합하지 않고 닫힌 두 값(PageLocation | ParagraphLocation, extraction.py:11-30)으로 뒀다."
           },
           {
             "id": "Q3",
             "result": "na",
-            "note": "순수 함수만 있고 공유 상태나 동시성이 없다."
+            "note": "순수 함수만 있고, 공유 상태나 동시성이 없다."
           },
           {
             "id": "Q4",
             "result": "kept",
-            "note": "예외 하나의 메시지가 곧 기록될 이유라는 방식이 LlmCallError(adapter.py:39)와 같다. 닫힌 종류는 저장소 관례(AttachmentFormat·Site)대로 StrEnum이고, 크기 문구 형식({:,}바이트)은 registration.py와 같다. 빈 조각 판정은 PDF·HWPX 모두 text.strip()이다."
+            "note": "예외 하나의 메시지가 곧 기록될 이유라는 방식이 LlmCallError(adapter.py:39)와 같다. 닫힌 종류는 저장소 관례대로 StrEnum이고(job.py·registration.py), 크기 문구({:,}바이트)도 registration.py:80과 같다. zip 경계(예외 목록)와 PDF 경계(Exception)가 받는 범위가 다른데, 그 이유를 ADR-028과 pdf.py 모듈 문서에 적었다."
           },
           {
             "id": "Q5",
             "result": "kept",
-            "note": "extraction.py(결과 모양)·pdf.py·hwpx.py가 각각 63·61·140줄이고 변경 이유가 하나씩이다. 게이트 크기 경고가 없다."
+            "note": "extraction.py(63줄, 결과 모양)·pdf.py(70줄)·hwpx.py(213줄, 절반쯤이 문서와 상수)가 각각 한 가지만 맡는다. 검증 컨텍스트에 게이트 크기 경고가 없다."
           },
           {
             "id": "Q6",
             "result": "kept",
-            "note": "빈 catch나 이유 없는 기본값이 없다. 실패는 전부 원인 체인(from error)을 단 AttachmentExtractionError로 올리고, 빈 쪽을 빼는 일과 글자 아닌 인라인 요소를 버리는 일은 이유를 코드에 적었다(pdf.py 모듈 설명, hwpx.py:51). 이유 없이 새는 예외는 REQ에서 다룬다."
+            "note": "빈 catch나 이유 없는 기본값이 없다. 모든 실패는 원인 체인(from error)이 달린 AttachmentExtractionError로 올라간다. PDF 경계가 Exception을 받지만 경계 안에는 pypdf 호출만 있고(pdf.py:51-52), BaseException은 받지 않으며, 종류는 repr로 이유에 남는다. 이유 문구에 문서 글자가 섞이는 문제는 REQ에 적었다."
           },
           {
             "id": "Q7",
             "result": "kept",
-            "note": "형식을 고르는 입구를 만들지 않았다(ADR-028: HWP 뒤 pipeline이 만든다). 위치 합집합에는 구현이 둘 있고, 실패 종류는 예외 하위 종류 없이 enum 하나로 뒀다. cryptography·defusedxml을 넣지 않았다."
+            "note": "형식을 고르는 입구, 실패 종류별 하위 예외, cryptography·defusedxml을 만들거나 넣지 않았다. 이유는 ADR-028의 버린 선택지에 있다. 위치 합집합에는 구현이 둘 있다. euc-kr 구역을 읽으려고 선언을 해석하는 코드도 만들지 않았다."
           },
           {
             "id": "Q8",
             "result": "kept",
-            "note": "MAX_HWPX_UNCOMPRESSED_BYTES·remaining_bytes·_INLINE_CHARACTERS·ParagraphLocation처럼 이름이 의도를 드러낸다. _HP는 OWPML 접두사 관례이고 주석이 붙어 있다."
+            "note": "_page_texts·_parse_section·utf8_parser·_DAMAGED_ARCHIVE_ERRORS·_read_within_limit·remaining_bytes처럼 이름이 의도를 드러낸다. 시험 도우미(declared_section_xml, with_bytes_replaced, randomly_damaged)도 무엇을 만드는지 이름에 보인다. _HP는 OWPML 이름공간 접두사이고 주석이 달려 있다."
           },
           {
             "id": "Q9",
             "result": "kept",
-            "note": "함수마다 하는 일이 하나다(_read_sections·_section_part_names·_read_within_limit·_parse_section 등). 들여쓰기는 두 단계 이하이고 삼항이 없다."
+            "note": "함수마다 일이 하나다. 들여쓰기는 두 단계 이하이고 삼항 연산자는 없다. _page_texts의 except 셋은 각각 고정 문구 하나로 바꾸는 일만 한다."
           },
           {
             "id": "B1",
             "result": "kept",
-            "note": "pypdf 공식 API(PdfReader·extract_text·errors 계층), 표준 zipfile·ElementTree를 쓴다. ADR-028에 Python 문서 'XML vulnerabilities'를 확인했다는 기록이 있고, 실측 expat 2.6.3과 맞다."
+            "note": "pypdf의 공식 API(PdfReader, extract_text, errors)와 표준 zipfile·ElementTree를 쓴다. 파서 인코딩 고정은 XMLParser의 공식 인자다. UTF-8 근거(한컴 OWPML 모델 소스, EPUB 3.3, XML 1.0 §4.3.3)를 ADR-028에 적었다. pypdf 한도 설명(pdf.py:7)은 설치된 Configuration 값(zlib_maximum_output_length 75,000,000 등)과 맞는다."
           },
           {
             "id": "B2",
             "result": "kept",
-            "note": "새 모듈은 infrastructure/parsing 안에서만 import하고, domain·application은 바뀌지 않았다. 자리는 설계 구성 요소 표(oax/infrastructure/parsing)와 같다."
+            "note": "새 모듈은 infrastructure/parsing 안에서만 서로 import한다. domain·application은 바뀌지 않았다. 자리는 설계 구성 요소 표(oax/infrastructure/parsing)와 같다."
           },
           {
             "id": "B3",
             "result": "na",
-            "note": "비즈니스 규칙이 없는 인프라 파싱이다. 근거 검사 규칙(D12)은 이 기능 밖이다."
+            "note": "비즈니스 규칙이 없는 인프라 파싱이다. 근거 검사(D12)는 이 기능 밖이다."
           },
           {
             "id": "B4",
             "result": "na",
-            "note": "데이터를 쓰지 않는다. 저장은 pipeline의 몫이다(D15·S4)."
+            "note": "데이터를 쓰지 않는다. 저장은 파이프라인이 맡는다."
           },
           {
             "id": "B5",
             "result": "na",
-            "note": "비동기 처리나 브로커가 없다."
+            "note": "비동기 처리나 메시지 브로커가 없다."
           },
           {
             "id": "B6",
@@ -1485,12 +1457,12 @@
           {
             "id": "B8",
             "result": "kept",
-            "note": "비밀값이 없고, 하네스 check --all(시크릿 게이트)가 통과한다."
+            "note": "비밀값이 없고, harness check --all(시크릿 게이트)이 통과한다."
           },
           {
             "id": "B9",
             "result": "kept",
-            "note": "불변 값은 frozen dataclass(TextSegment·PageLocation·ParagraphLocation), 닫힌 종류는 StrEnum(ExtractionFailure)과 합집합 타입(SegmentLocation)으로 썼다."
+            "note": "불변 값은 frozen dataclass(TextSegment·PageLocation·ParagraphLocation), 닫힌 종류는 StrEnum(ExtractionFailure)과 합집합 타입(SegmentLocation)이다."
           },
           {
             "id": "F1",
@@ -1518,24 +1490,30 @@
             "note": "화면 코드가 없다."
           }
         ],
-        "summary": "PDF·HWPX 추출, 위치, 세 가지 실패 이유, 64 MiB 해제 상한은 설계·ADR-028대로 구현됐다. 다만 HWPX의 zip 경계(hwpx.py:74)가 암호 비트·지원하지 않는 압축/버전·EOCD 손상에서 zipfile이 내는 RuntimeError·NotImplementedError·ValueError를 받지 못해, 깨진 묶음이 '읽을 수 없는 파일' 이유 없이 샌다(REQ 위반, 재현 있음).",
+        "summary": "둘째 반려(PDF 경계와 XML 인코딩)는 원인 자리에서 고쳐졌고, 새 씨앗으로 돌린 약 3만 4천 건에서 새는 예외가 없었다. 하지만 PDF 실패 이유에 pypdf 오류 문구의 원본 바이트 80바이트 창이 그대로 들어가서, 1바이트만 손상된 PDF에서도 연락처 같은 문서 글자가 attachments.extraction_error에 남는다. ADR-028·S9('문서의 글자는 넣지 않는다')를 어긴 것이라 REQ 위반으로 반려한다.",
         "followUps": [
           {
-            "area": "pipeline · 실패 기록(A-R3.1, S9)",
-            "note": "pypdf 내부 버그로 PyPdfError가 아닌 예외도 난다. proposal-request.pdf를 무작위로 바꾼 3000건 중 TypeError 1건과 AttributeError 1건이 PdfReader·extract_text에서 샜다. 라이브러리 버그라 attach-parse의 범위 밖이지만, pipeline에서 예상하지 못한 파서 예외를 첨부 실패로 어떻게 기록할지(예외 종류를 남길지, 단계 실패로 볼지) 정하고 ADR로 남길 것."
+            "area": "첨부 파서 · 이유 문구",
+            "note": "구역 이름의 번호가 4300자리를 넘으면 _section_entries의 int()가 ValueError를 내고, zip 경계가 이를 'zip 묶음을 풀지 못했다'로 바꾼다. 결과(읽을 수 없는 파일, repr에 원인이 남음)는 맞지만, 문구가 실제 원인(구역 이름)과 다르다. ADR-028은 '경계 안의 우리 코드는 받는 예외를 내지 않는다'고 RuntimeError만 따졌는데, ValueError도 낼 수 있다는 것을 적어 두면 좋다."
           },
           {
-            "area": "설계 · req-extract(B2)",
-            "note": "TextSegment와 위치 값이 infrastructure/parsing에 있다. 요구의 근거 위치를 다룰 domain/evidence.py(D12)가 이 값을 쓰면 도메인이 인프라를 import하게 된다. req-extract에서 위치 값을 도메인으로 옮길지, ADR-025처럼 자리를 정할지 결정할 것."
+            "area": "첨부 파서 · 실측",
+            "note": "_INLINE_CHARACTERS는 tab·lineBreak·nbSpace·fwSpace 넷만 글자로 바꾼다. OWPML에 글자를 뜻하는 다른 인라인 요소(예: hp:hyphen)가 있는지는 원문을 확인하지 않았다. 실제 한글 HWPX 첨부가 모이면 근거 일치(D12) 실패가 있는지 본다."
           }
         ]
+      },
+      "scope": null,
+      "parked": {
+        "kind": "branch",
+        "ref": "harness/attach-parse",
+        "reason": "blocked"
       }
     },
     {
       "id": "hwp-parse",
       "description": "HWP 문단 텍스트 추출(D21), 공개 고정본 시험",
       "acceptance": "uv run pytest -q tests/test_hwp_parse.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -1584,7 +1562,182 @@
           "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
           "answer": "권고대로(2026-11-22) — (b), ADR-013"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "03ab1cdcc41c04438509c93c51b1cb0bbaf01dac",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "D21(olefile + zlib로 BodyText 구역의 PARA_TEXT 직접 읽기, pyhwp 없음)·A-R3.2·검증 계획(공개 고정본 문단 추출, 손상 파일 → 실패 이유)을 hwp.py·hwp_body.py와 test_hwp_parse.py가 지킨다. 고정본 출처 URL·이용 조건·SHA-256은 시험 머리(1-14줄)와 ADR-029에 있다. ADR-029의 결정(엄격 모드 경계, 보호 비트 1·2·4·8·10 거부, 문단 머리마다 세기, 제어 문자 표 6, 64 MiB 해제 상한, 실패 이유에 문서 글자 없음)이 코드와 맞는다. 설계 D21·구성 요소 행에 ADR 번호를 적었다"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "src 변경은 새 파일(parsing/ 패키지)뿐이고 기존 모듈·시그니처를 건드리지 않았다. pyproject·uv.lock에 olefile 0.47만 더했다"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "olefile 결함은 라이브러리의 엄격 모드(DEFECT_INCORRECT)로 막고, 압축 폭탄은 zlib decompressobj의 max_length로 상한+1바이트에서 멈춘다. 실패만 피해 가는 분기·지연·예외 무시가 없다"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태 기계가 없다. 문단 번호와 마지막 텍스트 문단 번호는 정수 둘이고 불리언 플래그 조합이 아니다"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "공유 상태·동시성이 없다. 순수 함수로 바이트를 읽는다"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "main에 다른 첨부 파서가 없다. 결과 모양(TextSegment·ParagraphLocation·ExtractionFailure·AttachmentExtractionError)과 문단 세는 법·구역 정렬·상한 값은 attach-parse 갈래의 HWPX와 같다. 기존 오류 표현(도메인의 *Error 예외, frozen dataclass, StrEnum)과도 같은 방식이다"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "hwp.py(복합 문서·파일 인식 정보·압축, 242줄), hwp_body.py(레코드·문단·제어 문자, 185줄), extraction.py(결과 모양, 53줄)로 변경 이유가 나뉜다. 게이트 경고 없음"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "_ole_reading(hwp.py:108-131)은 OleFileError는 결함 문구로, 그 밖의 Exception은 종류 이름으로 AttachmentExtractionError로 바꾸고 from으로 원인을 남긴다. zlib.error·UnicodeDecodeError도 이유와 함께 올린다. 글자 없음도 NO_TEXT 실패로 알리고 빈 결과를 성공으로 내지 않는다"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·전략·설정 키가 없다. 형식 선택 입구를 만들지 않았고(ADR-029), _ole_reading은 세 곳에서 쓰는 경계, _HwpStreams·_Record는 내부 값이다. 상한은 인자가 아니라 모듈 상수다"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "extract_hwp_text·section_segments·_paragraph_text_records·_inflate_sections·_reject_protected_body·MAX_HWP_UNCOMPRESSED_BYTES 등 이름이 하는 일을 드러낸다. data·info·manager 같은 이름이 없다"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 한 가지 일을 한다(레코드 머리, 확장 크기, 코드 폭, 남길 글자, 디코드를 따로 뺐다). 들여쓰기는 두 단계 안이고 삼항 연산자가 없다"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "설계 D21·ADR-017대로 olefile + zlib를 쓰고, 형식은 한컴 공개 형식 문서 5.0 rev 1.3의 표 3·표 6·레코드 규칙을 따른다. 바이트는 olefile 소스의 MINIMAL_OLEFILE_SIZE 동작을 피하려고 BytesIO로 넘긴다"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "oax.infrastructure.parsing은 같은 패키지와 olefile만 import한다. 도메인에서 인프라를 import하지 않는다"
+          },
+          {
+            "id": "B3",
+            "result": "na",
+            "note": "비즈니스 규칙이 없는 인프라 파서다"
+          },
+          {
+            "id": "B4",
+            "result": "na",
+            "note": "데이터를 쓰는 흐름이 없다(저장은 파이프라인 기능이 한다)"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리·메시지 브로커가 없다"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 노출되는 API가 없다"
+          },
+          {
+            "id": "B7",
+            "result": "na",
+            "note": "영속 데이터를 다루지 않는다"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값이 코드·설정에 없다. 고정본은 공개 보도자료이고 키·계정이 없다"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "불변 값은 frozen dataclass, 닫힌 종류(실패 종류)는 StrEnum으로 썼다"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "프론트엔드 변경이 없다"
+          }
+        ],
+        "summary": "HWP 추출이 D21·A-R3.2·ADR-029를 지키고 기준 위반은 없다. 엄격 모드 경계, 보호 문서 거부, 문단 위치, 실패 이유에 문서 글자를 넣지 않는 것이 시험으로 확인된다. 승인 쪽이다. 다만 스트림 크기 검사의 근거 문구가 사실과 다르고, 64 MiB 상한 안에서도 메모리가 크게 부푸는 점은 후속 과제로 남긴다",
+        "followUps": [
+          {
+            "area": "결정 기록 · ADR-029",
+            "note": "'적힌 크기를 먼저 보는 이유'와 hwp.py:15-17의 근거('제자리를 도는 사슬은 파일보다 훨씬 큰 메모리를 쓰게 할 수 있다')가 olefile 0.47 동작과 맞지 않는다. olefile은 FAT를 파일 섹터 수로 줄이고(olefile.py:1643-1645), 엄격 모드에서 섹터 수가 FAT보다 많은 스트림을 'stream too large'로 거부한다(olefile.py:640-641). 실측: Section0 사슬을 제자리로 돌리고 크기를 237,080으로 적으면 237,080바이트만 읽는다. 크기를 파일 크기(238,080)로 적으면 _check_declared_sizes는 통과하지만 olefile이 거부한다. 그래서 이 검사는 실패 문구만 바꾼다. 근거를 바로잡거나(문구를 위해 남긴다고 적기), 검사를 빼고 엄격 모드에 맡길지 정한다"
+          },
+          {
+            "area": "설계 · 첨부 파서 자원 상한",
+            "note": "64 MiB 해제 상한은 풀린 바이트만 제한한다. hwp_body.py:132-157은 문단 텍스트의 2바이트 단위를 하나하나 파이썬 int로 tuple과 list에 담는다. 실측: PARA_TEXT 하나짜리 16 MiB 구역(압축 16 KB)이 RSS 약 1.5 GB를 쓴다. 상한까지 가면 약 6 GB로 늘어날 것으로 본다. 작은 문단이 많은 16 MiB 구역도 460 MB를 쓴다. HWPX(ElementTree)도 비슷하게 부푼다. 상한이 무엇을 지키는지(바이트인가 메모리인가)를 형식 공통으로 다시 정한다. HWP는 적어도 memoryview.cast('H')로 제어 문자 자리만 찾고, 보통 글자 구간은 바이트 조각으로 모아 한 번에 디코드하는 방식을 검토한다"
+          },
+          {
+            "area": "attach-parse 재개 시 일관성",
+            "note": "harness/attach-parse 갈래의 HWPX는 fwSpace를 U+3000으로 바꾸는데, 이번 HWP는 고정폭 빈칸(31번)을 U+0020으로 바꾼다. 또 HWPX는 zipfile 예외를 목록(_DAMAGED_ARCHIVE_ERRORS)으로 받는데, ADR-029는 이 방식을 버렸다. 그 갈래의 extraction.py(PageLocation·SegmentLocation)와 함께 한 방식으로 맞춘다(Q4)"
+          },
+          {
+            "area": "저장소 공개 전 점검",
+            "note": "고정본 msit-nuri-press-release.hwp에는 담당 공무원의 이름·전화번호와 명칭 공모 수상 학생의 이름·학교가 들어 있다(ADR-029에 적힘). 포트폴리오 저장소를 공개하기 전에 이 고정본을 그대로 둘지 사람이 정한다"
+          },
+          {
+            "area": "설계 · 의존성 방향",
+            "note": "TextSegment·ParagraphLocation이 infrastructure에 있다. 요구 추출의 근거 검사(oax/domain/evidence.py, D12)가 위치를 다루게 되면 도메인이 인프라를 import하게 된다. 그 기능에서 결과 모양을 어디에 둘지 정한다(B2)"
+          },
+          {
+            "area": "운영 · 첨부 파싱 성공률",
+            "note": "엄격 모드는 읽을 수는 있는 결함('incorrect CLSID in OLE header', 'OLE MiniStream is larger than MiniFAT' 등 DEFECT_INCORRECT)이 있는 문서도 거부한다. 한글 밖의 도구가 만든 실제 첨부에서 이런 거부가 얼마나 나오는지 성공률 지표로 본다. 형식 문서 표 3의 비트 13(개인 정보 보안 문서)이 BodyText를 암호화하는지도 확인한다"
+          }
+        ]
+      },
+      "reviewNote": "HWP 추출이 D21·A-R3.2·ADR-029를 지키고 기준 위반은 없다. 엄격 모드 경계, 보호 문서 거부, 문단 위치, 실패 이유에 문서 글자를 넣지 않는 것이 시험으로 확인된다. 승인 쪽이다. 다만 스트림 크기 검사의 근거 문구가 사실과 다르고, 64 MiB 상한 안에서도 메모리가 크게 부푸는 점은 후속 과제로 남긴다",
+      "reviewedChange": "03ab1cdcc41c04438509c93c51b1cb0bbaf01dac",
+      "passedAt": "2026-11-23T08:59:22Z",
+      "scope": null,
+      "verifiedFiles": {
+        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
+        "src/oax/infrastructure/parsing/__init__.py": "8c18521d2e58465f32d3d43fc61a21f971c1a960",
+        "src/oax/infrastructure/parsing/extraction.py": "d857b5c81c86cfcbdd9a23b7e4bf1ba0dde69acc",
+        "src/oax/infrastructure/parsing/hwp.py": "4c31ddf24577185ed1bcc1642b52a4d592abcf87",
+        "src/oax/infrastructure/parsing/hwp_body.py": "6243a8da1bec54ff3ab2403cefcd9ef31c925442",
+        "tests/fixtures/attachments/msit-nuri-press-release.hwp": "cb86d4f935cb2a70264114533b9ac2358d2c4b4e",
+        "tests/test_hwp_parse.py": "b9eb59bd56b4cc2c97147795caf3d7672b5c8b6e",
+        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
+      }
     },
     {
       "id": "req-extract",
