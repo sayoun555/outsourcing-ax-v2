@@ -15,11 +15,14 @@
 파일은 사람이 고치는 글이라, 하나라도 형식에 어긋나면 파일 전체를 거부한다. 빠진 키에 기본값을
 채우지 않고(COMMON §1), 모르는 키와 한 묶음에 두 번 나온 키도 넘기지 않는다. `reviewed`는 사실을
 쓸지 정하는 표시라 특히 그렇다: 빠지거나, 문자열("true")이거나, 두 번 적혀도 거부한다.
+
+처음 파일은 사실 초안 생성기(`oax facts draft`)가 `facts_yaml_text`로 적는다(ADR-032).
 """
 
 import re
+import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import yaml
@@ -168,3 +171,40 @@ def _fact_label(position: int, item: dict[Any, Any]) -> str:
     if isinstance(fact_id, str):
         return f"{position}번째 사실(id {fact_id})"
     return f"{position}번째 사실"
+
+
+# YAML 쓰기
+
+_NO_LINE_WRAP = sys.maxsize
+"""PyYAML이 긴 글을 여러 줄로 접지 않게 하는 줄 너비. 검수하며 고칠 때 값 하나가 한 줄이다."""
+
+_YAML_STR_TAG = "tag:yaml.org,2002:str"
+
+
+class _ReviewableDumper(yaml.SafeDumper):
+    """SafeDumper와 같되, 줄 바꿈이 든 글은 블록(`|`)으로 적는다. 여러 줄에 걸친 출처 글을 검수하는
+    사람이 사실 은행의 줄 모양 그대로 본다. 블록으로 적을 수 없는 글(줄 끝 공백 등)은 PyYAML이
+    따옴표로 적는다."""
+
+
+def _represent_text(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
+    if "\n" in text:
+        return dumper.represent_scalar(_YAML_STR_TAG, text, style="|")
+    return dumper.represent_str(text)
+
+
+_ReviewableDumper.add_representer(str, _represent_text)
+
+
+def facts_yaml_text(graph: FactGraph) -> str:
+    """사실 그래프를 사실 그래프 파일의 글로 적는다. parse_facts_yaml로 다시 읽으면 같은 사실
+    그래프다. 사실마다 키는 id · text · source_line · source_quote · reviewed 차례이고, 한글은
+    그대로 적는다."""
+    document = {_FACTS_KEY: [asdict(fact) for fact in graph.facts]}
+    return yaml.dump(
+        document,
+        Dumper=_ReviewableDumper,
+        allow_unicode=True,
+        sort_keys=False,
+        width=_NO_LINE_WRAP,
+    )
