@@ -85,7 +85,7 @@
 | D9b | 정책 규칙 추가분 | 마감 임박(기본 2일 이내) → 사람 결재 + "급함" 표시(거절 아님). 예산을 뽑지 못하면 → 사람 결재. 적합도 임계(`fit_threshold`)는 `auto_draft`를 켤 때만 쓰고, 값은 그때 정한다 | C2, B3 | 사람 결정: 권고대로(2026-11-22) — ADR-010 |
 | D10 | 데이터 스키마 | 표 7개: `jobs`(site+external_id 유일, status, version) · `attachments`(추출 결과·실패 이유) · `requirements`(종류·값·근거 문장·근거 위치) · `fit_results`(방식=ontology\|llm_v1, 점수, 근거 경로 JSON) · `proposals`(문장 목록 JSON, version) · `audit_log`(append-only, UPDATE·DELETE 트리거로 막음) · `llm_runs`(목적·모델·비용 추정·지연·성공) | C2, B4, B7 | 사람 결정: 권고대로(2026-11-22) — 7개 표 승인 |
 | D11 | LLM 호출 | `claude -p --output-format json --json-schema <스키마> --tools "" --strict-mcp-config --setting-sources project --disable-slash-commands --no-session-persistence --system-prompt <작업별 프롬프트>`. 설정이 없는 전용 빈 작업 폴더에서 실행하고, 입력은 stdin. 타임아웃 180초. 형식이 깨지면 1회 재시도 후 실패. 모델과 effort는 설정값이고 평가로 고른다. 시험은 가짜 어댑터로만 하고, 격리는 사람이 실측 1회로 확인한다(현재 상태 "사람 작업" 3) 하위 프로세스 환경에서 `ANTHROPIC_API_KEY`·`ANTHROPIC_AUTH_TOKEN`·`ANTHROPIC_BASE_URL`을 뺀다(ADR-024). 세부는 ADR-014·ADR-022 | B1, B8, C4 | 결정됨 |
-| D12 | 근거 검사 | 근거 인용은 원문의 연속 문자열이어야 한다. 공백·줄바꿈을 정규화한 뒤 부분 문자열로 일치를 본다. 없으면 그 항목은 버리고 기록한다(CONFIRMED만 남김) | B3, C4 | 결정됨 |
+| D12 | 근거 검사 | 근거 인용은 원문의 연속 문자열이어야 한다. 공백·줄바꿈을 정규화한 뒤 부분 문자열로 일치를 본다. 없으면 그 항목은 버리고 기록한다(CONFIRMED만 남김). 위치 · 문단 경계 · 기록 내용 세부는 ADR-030 | B3, C4 | 결정됨 |
 | D13 | 적합도 온톨로지 | `data/ontology.yaml`: 기술·도메인·산출물 개념, 동의어, 상위 개념. 요구 → 개념 → 검수된 사실 항목 경로를 찾고, 경로 종류(정확·동의어·상위 개념)별 가중치로 점수를 매긴다. 초기 개념은 사실 은행에 나오는 기술·도메인으로 채운다 | B3, C3 | 결정됨 |
 | D14 | 상태 기계 | 처리: NEW → PARSED → EXTRACTED → SCORED → (POLICY_REJECTED \| NEEDS_APPROVAL \| AUTO_DRAFT). 초안: NEEDS_APPROVAL·POLICY_REJECTED·PENDING → DRAFT_REQUESTED(사람) → DRAFTED. 결정: NEEDS_APPROVAL·DRAFTED·PENDING → APPLY \| REJECT \| PENDING(사람). 실패: 처리 단계가 실패하면 FAILED(단계·횟수·이유) → 사람의 "다시 시도"로만 이전 단계로 돌아간다(자동 재실행 없음 — 구독 한도). 마감이 지나면 끝나지 않은 상태 → OVER. 허용되지 않은 전이는 도메인이 거부한다 세부 전이표와 누가(Actor) 규칙은 ADR-021이 우선한다 | B3, B4 | 결정됨 |
 | D15 | 쓰기 일관성 | 공고·제안서·감사 로그: 강한 일관성(트랜잭션 + version 낙관적 락). LLM 호출·첨부 추출은 트랜잭션 밖에서 하고 결과만 짧은 트랜잭션으로 저장한다. SQLite는 WAL 모드 + busy_timeout(웹과 파이프라인이 동시에 쓴다). `llm_runs`: 불필요 등급(기록 실패가 흐름을 멈추지 않음) | B4 | 결정됨 |
@@ -108,7 +108,7 @@
 | LLM 어댑터 | `oax/infrastructure/llm`: claude CLI 호출(D11), 가짜 어댑터, `llm_runs` 기록, `scripts/check_llm_isolation.sh` | A-R11. 약속 위치는 ADR-025, 환경 변수 격리는 ADR-024. 모든 LLM 단계가 이것을 거친다 | B1, B8 |
 | 등록 | `oax/application/intake.py` + CLI `oax add`: URL(저장만)·본문·첨부로 공고 등록, 외부 id 규칙 | A-R2.1. 수집 없이 공고를 넣는 유일한 길이다 | C3 |
 | 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치. 결과 모양(위치·실패 이유 세 가지)과 HWP 세부(olefile 엄격 모드와 경계, 보호된 본문 거부, 문단 세는 법, 제어 문자, 본문 해제 상한 64 MiB)는 ADR-029 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
-| 요구 추출기 | `oax/application/extract.py`(LLM 구조화) + `oax/domain/evidence.py`(근거 검사, D12) | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
+| 요구 추출기 | `oax/application/extract.py`(LLM 구조화 · 저장) + `oax/domain/evidence.py`(근거 검사, D12) + `oax/domain/requirement.py`(요구 종류 · 남길 것과 버릴 것). 세부는 ADR-030 | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
 | 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18) | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
 | 사실 초안 생성기 | `oax facts draft`: facts.md → yaml 초안(항목마다 출처 줄, 근거 검사, `reviewed: false`) | A-R5.2. 손으로 처음부터 쓰지 않게 하되 검수는 사람이 한다 | B3 |
 | 적합도 | `oax/domain/fit.py` + `data/ontology.yaml`(D13): 경로 탐색·점수·근거 경로 | A-R6. v1의 근거 없는 점수를 대신한다 | B3 |

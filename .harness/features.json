@@ -1743,7 +1743,7 @@
       "id": "req-extract",
       "description": "LLM 요구 구조화 + 근거 문장 검사(D12)",
       "acceptance": "uv run pytest -q tests/test_req_extract.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -1792,7 +1792,166 @@
           "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
           "answer": "권고대로(2026-11-22) — (b), ADR-013"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "330f234fb7f2a3dddbcf58d9c4615ef600c1b457",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "A-R4.1 7종(RequirementKind)·항목마다 근거 인용 저장·근거 없는 항목 버림, D12 공백 정규화 부분 문자열(evidence.py:73-84), 버린 항목 감사 로그 기록(extract.py:229-242), D15 트랜잭션 밖 LLM 호출·부른 쪽 세션 저장, ADR-030 작성·D12 행과 구성 요소 표에 ADR 번호 연결. acceptance와 전체 673건 통과"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "기존 코드는 손대지 않고 새 파일 3개와 문서만 더함. 전체 시험 673건·ruff check·format 통과"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "빈 인용 거부(evidence.py:76-78)와 빈 단위 건너뛰기(evidence.py:56-58)는 이유가 코드에 적힌 규칙이고, 증상만 피해 가는 분기·예외 무시·지연이 없음"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태를 가진 대상이 없음(불변 값과 순수 함수뿐). 상태 전이는 이번 기능이 건드리지 않음"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "공유 상태·동시 접근이 없음. 세션은 부른 쪽이 넘김"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "공백 정규화는 기존 domain/text.py collapse_whitespace 재사용, 감사 로그 행동 상수(EVIDENCE_CHECK_ACTION)와 session.add(AuditLogEntry) 방식은 intake.py REGISTER_ACTION과 같음, 실패 이유에 입력·모델 글을 넣지 않는 규칙은 ADR-022·029와 같음"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "근거 검사(evidence.py 84줄)·남길/버릴 규칙(requirement.py 71줄)·응용 흐름(extract.py 242줄)으로 나눔. extract.py는 설계 구성 요소가 정한 'LLM 구조화 · 저장' 한 유스케이스이고 게이트 경고 없음"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "스키마와 다른 출력은 기본값 없이 MalformedLlmOutputError로 전체 실패(extract.py:140-157), LlmCallError는 그대로 올림(시험 test_llm_call_failure_reaches_the_caller), 0개는 감사 로그 수로 남김"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스·설정 키 없음. Location 형 매개변수는 domain이 저장 모양(dict)을 모르게 하고, 설계 구성 요소 '사실 초안 생성기'가 같은 근거 검사를 쓰기로 정해 두 번째 사용처가 계획되어 있음"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "RequirementClaim·ConfirmedRequirement·EvidenceSource.locate·record_extraction 등 이름이 역할을 드러내고 뜻 없는 이름(data·info·temp) 없음"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 들여쓰기 최대 두 단계(for+if, evidence.py:55-58·79-83, requirement.py:64-70), 삼항 없음, 긴 조건은 _has_text_fields로 뺌"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "표준 라이브러리 StrEnum·frozen dataclass·bisect·PEP 695 제네릭(requires-python>=3.12), SQLAlchemy session.add_all과 부른 쪽 트랜잭션 등 정석 사용"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "domain(evidence.py·requirement.py)은 domain만 import. application이 infrastructure(DB 모델·LLM 약속·파싱 결과형)를 쓰는 것은 ADR-023·ADR-025가 정한 관례"
+          },
+          {
+            "id": "B3",
+            "result": "kept",
+            "note": "근거 판정(EvidenceSource.locate)과 남길/버릴 규칙(check_evidence)이 domain에 있고 도메인 단위 시험(test_quote_in_source_is_located 등)이 있음. extract.py는 요청 조립·호출·저장 순서만 조율"
+          },
+          {
+            "id": "B4",
+            "result": "kept",
+            "note": "LLM 호출은 트랜잭션 밖(extract_requirements), 요구·감사 로그는 부른 쪽 트랜잭션에서 상태 전이와 함께(강한 일관성, D15·ADR-030). 롤백 시 둘 다 남지 않음을 test_recording_belongs_to_the_callers_transaction이 확인"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리·메시지 브로커를 설계하지 않음"
+          },
+          {
+            "id": "B6",
+            "result": "na",
+            "note": "외부에 노출되는 API를 만들지 않음(내부 함수만)"
+          },
+          {
+            "id": "B7",
+            "result": "kept",
+            "note": "requirements·audit_log에 add_all/add로 넣기만 하고 목록 조회·연관 조회·캐시가 없어 페이지네이션·N+1 대상이 없음. 저장 모양은 D10 표를 따름"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": "비밀값·키 없음. 시험의 전화번호는 가짜 값이며 감사 로그·실패 이유에 들어가지 않음을 시험함"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "닫힌 종류는 StrEnum(RequirementKind), 값은 frozen dataclass(RequirementClaim·ConfirmedRequirement·Passage·JobText)로 표현"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드 없음(백엔드 응용·도메인만)"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 상태·서버 상태를 다루는 UI 없음"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "비동기 데이터를 보여 주는 화면 없음"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "컴포넌트·스타일 없음"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "사용자에게 보이는 화면 없음"
+          }
+        ],
+        "summary": "요구 추출(LLM 구조화)과 D12 근거 검사가 설계·ADR-030대로 domain/application에 나뉘어 구현되었고, 버린 항목은 글 없이 수·종류만 감사 로그에 남으며 회귀 없음",
+        "followUps": [
+          {
+            "area": "pipeline",
+            "note": "attachments.extracted_segments(JSON 목록)를 TextSegment·AttachmentText로 되돌리는 변환이 아직 없다. pipeline 기능이 첨부 파서의 직렬화 모양과 함께 한곳에서 정할 것"
+          },
+          {
+            "area": "pipeline · S9",
+            "note": "_claim_from(extract.py:151-156)이 'from error'로 잇는 ValueError 메시지에는 모델이 쓴 kind 값이 든다. pipeline이 FAILED 이유·로그에 str(error)만 남기고 traceback(__cause__)을 기록하지 않는지 확인할 것"
+          },
+          {
+            "area": "평가 · D12",
+            "note": "정규화는 공백만 한다(ADR-015). 실제 HWP·PDF 첨부에서 호환 문자(전각·㎞ 등)나 유니코드 조합 차이로 버려지는 비율을 근거 일치율(A-R12.1)로 잰 뒤 규칙을 다시 볼지 정할 것"
+          }
+        ]
+      },
+      "reviewNote": "요구 추출(LLM 구조화)과 D12 근거 검사가 설계·ADR-030대로 domain/application에 나뉘어 구현되었고, 버린 항목은 글 없이 수·종류만 감사 로그에 남으며 회귀 없음",
+      "reviewedChange": "330f234fb7f2a3dddbcf58d9c4615ef600c1b457",
+      "passedAt": "2026-11-23T12:48:45Z",
+      "scope": null,
+      "verifiedFiles": {
+        "src/oax/application/extract.py": "508fc2986ed688a9cd4c20c2d7ec800b258a546e",
+        "src/oax/domain/evidence.py": "a4aa155676275f191d6ebe63663f623964974717",
+        "src/oax/domain/requirement.py": "a057f87343790c2e163b8712336fe4daf7d94865",
+        "tests/test_req_extract.py": "b7f1b73be4e997a4d23a7a3a705a79dcfc5e467e"
+      }
     },
     {
       "id": "fact-graph",
