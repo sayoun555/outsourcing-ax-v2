@@ -32,6 +32,7 @@ from oax.infrastructure.parsing.extraction import (
     AttachmentExtractionError,
     ExtractionFailure,
     TextSegment,
+    failure_name,
 )
 from oax.infrastructure.parsing.hwp_body import section_segments
 
@@ -127,7 +128,7 @@ def _ole_reading() -> Iterator[None]:
     except Exception as error:
         raise AttachmentExtractionError(
             ExtractionFailure.UNREADABLE,
-            f"OLE 복합 문서를 읽지 못했다: {type(error).__qualname__}",
+            f"OLE 복합 문서를 읽지 못했다: {failure_name(error)}",
         ) from error
 
 

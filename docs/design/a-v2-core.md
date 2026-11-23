@@ -107,7 +107,7 @@
 | 공고 도메인 | `oax/domain/job.py`: 상태 기계(D14), 외부 id 규칙 | A-R10.1의 상태 이동 규칙을 한곳에서 지킨다 | B3 |
 | LLM 어댑터 | `oax/infrastructure/llm`: claude CLI 호출(D11), 가짜 어댑터, `llm_runs` 기록, `scripts/check_llm_isolation.sh` | A-R11. 약속 위치는 ADR-025, 환경 변수 격리는 ADR-024. 모든 LLM 단계가 이것을 거친다 | B1, B8 |
 | 등록 | `oax/application/intake.py` + CLI `oax add`: URL(저장만)·본문·첨부로 공고 등록, 외부 id 규칙 | A-R2.1. 수집 없이 공고를 넣는 유일한 길이다 | C3 |
-| 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치. 결과 모양(위치·실패 이유 세 가지)과 HWP 세부(olefile 엄격 모드와 경계, 보호된 본문 거부, 문단 세는 법, 제어 문자, 본문 해제 상한 64 MiB)는 ADR-029 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
+| 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치. 결과 모양(위치·실패 이유 세 가지)과 HWP 세부(olefile 엄격 모드와 경계, 보호된 본문 거부, 문단 세는 법, 제어 문자, 본문 해제 상한 64 MiB)는 ADR-029. PDF·HWPX 세부(pypdf 경계와 기록 끄기, zip 경계와 묶음 규칙, 구역 XML 흘려 읽기·겹침 상한, 실패 이유에 라이브러리 문구 대신 예외 종류)는 ADR-034 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
 | 요구 추출기 | `oax/application/extract.py`(LLM 구조화 · 저장) + `oax/domain/evidence.py`(근거 검사, D12) + `oax/domain/requirement.py`(요구 종류 · 남길 것과 버릴 것). 세부는 ADR-030 | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
 | 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18). 사실의 키 · 검증 규칙 · 내보내기 모양은 ADR-031 | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
 | 사실 초안 생성기 | `oax facts draft`: facts.md → yaml 초안(항목마다 출처 줄, 근거 검사, `reviewed: false`). 출처 줄을 찾는 법 · id · 이미 있는 사실 그래프 · 기록과 종료 코드는 ADR-032 | A-R5.2. 손으로 처음부터 쓰지 않게 하되 검수는 사람이 한다 | B3 |
