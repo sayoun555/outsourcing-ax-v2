@@ -208,14 +208,14 @@
       "passedAt": "2026-11-22T05:09:27Z",
       "scope": null,
       "verifiedFiles": {
-        ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
+        ".env.example": "f387c10401d7474c2b05ffe8b480981a0a4f5f7b",
         ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
+        "pyproject.toml": "cb426b0a7c6a6732c496525089a432ec3a1cc79f",
         "src/oax/__init__.py": "bbcfbc7f7962e4c4b29724de071e93fac94caade",
-        "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
+        "src/oax/settings.py": "0ee8281e3763557bb4dfc127174a2ff1cd73c7e5",
         "tests/test_smoke.py": "138c5cd5d874d20de9ab4c8fe8ac27c9f0a51939",
-        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
+        "uv.lock": "d1bf81e5939eaa6722f7ec51675f764466bb08d9"
       }
     },
     {
@@ -434,7 +434,7 @@
       "scope": null,
       "verifiedFiles": {
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
+        "pyproject.toml": "cb426b0a7c6a6732c496525089a432ec3a1cc79f",
         "src/oax/infrastructure/__init__.py": "776929a02f8eaf8cb1d1e8c9865ba366e929302f",
         "src/oax/infrastructure/db/__init__.py": "07ba37781d5b62f25750a132b4ec6c09dd9ffea3",
         "src/oax/infrastructure/db/engine.py": "f35cf3324de3f93bf75025b1a2ea72d211bf5d6d",
@@ -444,7 +444,7 @@
         "src/oax/infrastructure/db/migrations/versions/1f8c619f2258_initial_schema.py": "334879ceb321bd66edbf2b033166fe6fb6a87c33",
         "src/oax/infrastructure/db/models.py": "9ff6f3883ab7b19fb00fe0ae1107f9b6dae2ccd9",
         "tests/test_db.py": "cac3597e2d030a8a8825e8fc214e5e8b7123f1a3",
-        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
+        "uv.lock": "d1bf81e5939eaa6722f7ec51675f764466bb08d9"
       }
     },
     {
@@ -889,7 +889,7 @@
       "passedAt": "2026-11-22T06:10:36Z",
       "scope": null,
       "verifiedFiles": {
-        ".env.example": "c3d9abb2d0efc0a341c28cd3ead6ccf1e13e3cc5",
+        ".env.example": "f387c10401d7474c2b05ffe8b480981a0a4f5f7b",
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
         "scripts/check_llm_isolation.sh": "6d58f2a0eebe321bd44f0299a216d71b7b4162ed",
         "src/oax/infrastructure/llm/__init__.py": "94862fa5ae80463c4a1dcb1709b5859380f11c30",
@@ -899,7 +899,7 @@
         "src/oax/infrastructure/llm/fake.py": "f8289c9d9b059ade69698f481f68101c45c34cd6",
         "src/oax/infrastructure/llm/isolation_probe.py": "9767238b6373e021e60ef0d3f642c814960eb324",
         "src/oax/infrastructure/llm/run_log.py": "58dadca2fe7b8790bf5d794d420539f5a5414b26",
-        "src/oax/settings.py": "a6a883b6b2f731c34c35ae067c634f45356d7c2c",
+        "src/oax/settings.py": "0ee8281e3763557bb4dfc127174a2ff1cd73c7e5",
         "tests/test_llm_adapter.py": "06f9ad21427008b6ac95235fdb6f0d74198c0a44"
       }
     },
@@ -1128,10 +1128,10 @@
       "scope": null,
       "verifiedFiles": {
         "docs/DECISIONS.md": "e31e4131879886ebcf519fe41e5393c97cfdec01",
-        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
+        "pyproject.toml": "cb426b0a7c6a6732c496525089a432ec3a1cc79f",
         "src/oax/application/__init__.py": "37bf3fad937e80db344ffa2ce2dbaad29ae60d08",
         "src/oax/application/intake.py": "a31cb6df1bf87fd8b1b553935d575714b5c500bb",
-        "src/oax/cli.py": "57ba92856d28682c8679a7b539c7f259488f8815",
+        "src/oax/cli.py": "215024591c612c2b3b638074ec9eacc450d556e3",
         "src/oax/domain/registration.py": "00ab0fc8389850bd8121ca1b6630967d21377ecd",
         "src/oax/infrastructure/db/migrate.py": "e65dbab90c5214ce0edb2516756c070fd0547844",
         "src/oax/infrastructure/db/migrations/versions/db42de3e88d6_attachment_content.py": "3cc8d6be47e70040d254d5db977d86674ab8e171",
@@ -1729,14 +1729,14 @@
       "passedAt": "2026-11-23T08:59:22Z",
       "scope": null,
       "verifiedFiles": {
-        "pyproject.toml": "0ee7705eca115e38fc74bd98b28ae141eca6dcb0",
+        "pyproject.toml": "cb426b0a7c6a6732c496525089a432ec3a1cc79f",
         "src/oax/infrastructure/parsing/__init__.py": "8c18521d2e58465f32d3d43fc61a21f971c1a960",
         "src/oax/infrastructure/parsing/extraction.py": "d857b5c81c86cfcbdd9a23b7e4bf1ba0dde69acc",
         "src/oax/infrastructure/parsing/hwp.py": "4c31ddf24577185ed1bcc1642b52a4d592abcf87",
         "src/oax/infrastructure/parsing/hwp_body.py": "6243a8da1bec54ff3ab2403cefcd9ef31c925442",
         "tests/fixtures/attachments/msit-nuri-press-release.hwp": "cb86d4f935cb2a70264114533b9ac2358d2c4b4e",
         "tests/test_hwp_parse.py": "b9eb59bd56b4cc2c97147795caf3d7672b5c8b6e",
-        "uv.lock": "bfc83b9277141dc668f51cc9c05dc1adc90a6fc6"
+        "uv.lock": "d1bf81e5939eaa6722f7ec51675f764466bb08d9"
       }
     },
     {
@@ -1957,7 +1957,7 @@
       "id": "fact-graph",
       "description": "`data/facts.yaml` 형식·검증·reviewed와 `oax export-facts`(D18 스키마)",
       "acceptance": "uv run pytest -q tests/test_fact_graph.py",
-      "status": "pending",
+      "status": "passing",
       "attempts": 0,
       "repeats": 0,
       "designDoc": "docs/design/a-v2-core.md",
@@ -2006,7 +2006,175 @@
           "question": "D19 제안서의 AI 생성물 표시(COMMON §6)",
           "answer": "권고대로(2026-11-22) — (b), ADR-013"
         }
-      ]
+      ],
+      "implementedUnder": null,
+      "lastFailure": "",
+      "lastFailureDetail": "",
+      "lastFailureFingerprint": "",
+      "verifiedChange": "38ae53413a094fe391cbc87c79e4cba519f1f5c3",
+      "lastReview": {
+        "checks": [
+          {
+            "id": "REQ",
+            "result": "kept",
+            "note": "A-R5.1 · D8 · D18 · D23과 검증 계획(출처 줄 필수, id 유일, reviewed, 내보낸 JSON이 schemas/facts-export.v1.json 통과)을 모두 구현하고 시험함. 값 규칙은 facts.py:69-80, id 유일은 facts.py:89-96, 검수한 사실만 내보내기는 facts_export.py:42-47, schema_version은 const 1, 기본 위치는 settings.py:22의 data/facts.yaml. 설계에 없던 세부는 ADR-031로 남기고 D18 · 구성 요소 행에 번호를 적음. COMMON §5 수정은 사용자에게 먼저 묻는다고 미뤄 둠(CLAUDE.md 규칙)"
+          },
+          {
+            "id": "REG",
+            "result": "kept",
+            "note": "_refuse 시그니처 변경의 호출처(cli.py:92-96)를 모두 고침. add 하위 명령의 설명은 add.description으로 옮겼고 `oax add --help` 출력이 그대로임. 전체 시험 725개 통과, test_smoke의 .env.example 키 일치 검사도 통과"
+          },
+          {
+            "id": "Q1",
+            "result": "kept",
+            "note": "증상만 피하는 분기 없음. 같은 키 덮어쓰기는 SafeLoader.construct_mapping을 넓혀 YAML을 읽는 자리에서 막고(facts.py:107-118), bool/int 혼동은 isinstance 대신 형 일치로 막음(facts.py:158-162)"
+          },
+          {
+            "id": "Q2",
+            "result": "na",
+            "note": "상태 전이를 가진 대상이 없음. reviewed는 독립된 on/off 불리언 하나"
+          },
+          {
+            "id": "Q3",
+            "result": "na",
+            "note": "공유 상태 · 동시성 없음. 파일 하나를 읽고 하나를 쓰는 단일 실행"
+          },
+          {
+            "id": "Q4",
+            "result": "kept",
+            "note": "도메인 값은 frozen dataclass와 __post_init__ 검증, 오류는 ValueError 하위 InvalidFactsError로 registration.py의 InvalidRegistrationError와 같은 방식. 'N번째 항목' 오류 문구는 extract.py의 _claim_from과 같음. CLI 거부는 _refuse를 넓혀 add와 함께 쓰고, 설정 경로는 db_path와 같은 방식(ADR-019). 시험의 설정 격리 고정물도 기존 시험과 같은 모양"
+          },
+          {
+            "id": "Q5",
+            "result": "kept",
+            "note": "facts.py 170줄(facts.yaml의 형식 · 검증), facts_export.py 42줄(내보내기 모양 · 쓰기)로 책임이 나뉨. 게이트 경고 없음. YAML 읽기를 도메인에 둔 것은 설계 구성 요소가 '형식·검증·reviewed'를 oax/domain/facts.py에 둔 것과 같음"
+          },
+          {
+            "id": "Q6",
+            "result": "kept",
+            "note": "형식 위반은 모두 InvalidFactsError로 파일 전체를 거부하고 기본값을 채우지 않음. 사실별 오류는 원인 사슬을 남기고 다시 던짐(facts.py:146-148). CLI는 형식 · UTF-8 · 읽기/쓰기 실패를 종료 코드 1과 이유로 알림(cli.py:141-149). 쓰는 도중 실패로 반쪽 파일이 남는 경우는 ADR-031에 이유를 적음"
+          },
+          {
+            "id": "Q7",
+            "result": "kept",
+            "note": "새 인터페이스 · 전략 · 팩토리 없음. 설정 키 facts_path는 D23 위치를 ADR-019 방식으로 읽는 것이고, 적합도 · 제안서도 같은 값을 씀. jsonschema는 개발 의존성으로만 둠. 개념 · 종류 키는 쓰는 곳이 없어 넣지 않음"
+          },
+          {
+            "id": "Q8",
+            "result": "kept",
+            "note": "Fact · FactGraph · reviewed_facts · parse_facts_yaml · facts_export_document · write_facts_export · _UniqueKeyLoader · _EXPORT_REFUSED 이름이 의도를 드러냄. 불리언 reviewed는 설계 D8이 정한 YAML 키 이름을 따름"
+          },
+          {
+            "id": "Q9",
+            "result": "kept",
+            "note": "함수가 짧고 들여쓰기는 2단계 이내이며 삼항이 없음. _fact_from은 필드 검사(_check_fields)와 오류 위치 붙이기(_fact_label)를 따로 뽑음"
+          },
+          {
+            "id": "B1",
+            "result": "kept",
+            "note": "PyYAML SafeLoader 하위 클래스에서 construct_mapping을 재정의(중복 키 거부의 일반적인 방식), argparse 하위 명령, JSON Schema 2020-12와 jsonschema Draft202012Validator로 계약을 시험함"
+          },
+          {
+            "id": "B2",
+            "result": "kept",
+            "note": "domain/facts.py는 글만 받고 파일 · DB · LLM · 웹에 기대지 않음(PyYAML은 직렬화 라이브러리). application/facts_export.py는 domain만 import하고, 파일 열기는 cli.py가 함. cli → application → domain 방향 유지"
+          },
+          {
+            "id": "B3",
+            "result": "kept",
+            "note": "값 규칙(Fact.__post_init__), id 유일(FactGraph.__post_init__), 검수한 사실 고르기(FactGraph.reviewed_facts)가 도메인에 있고, application은 모양만 바꿈. 규칙마다 도메인 단위 시험이 있음(test_fact_graph.py:93-271)"
+          },
+          {
+            "id": "B4",
+            "result": "kept",
+            "note": "쓰기는 내보내기 파일 하나이고 DB 쓰기는 없음. 검증이 파일을 열기 전에 끝나 거부하면 이전 파일이 남고(시험함, test_fact_graph.py:393-408), 바로 덮어쓰는 결정과 쓰기 도중 실패의 결과를 ADR-031에 적음"
+          },
+          {
+            "id": "B5",
+            "result": "na",
+            "note": "비동기 처리 · 메시지 브로커 없음"
+          },
+          {
+            "id": "B6",
+            "result": "kept",
+            "note": "B와의 계약을 schemas/facts-export.v1.json으로 고정. schema_version const와 FACTS_EXPORT_SCHEMA_VERSION · 파일 이름 번호가 같은지, 내보낸 문서 · CLI가 쓴 파일이 스키마를 통과하는지, 약속 밖 모양을 거부하는지 시험함. 읽는 쪽(B)은 이 저장소에 없음"
+          },
+          {
+            "id": "B7",
+            "result": "kept",
+            "note": "영속 데이터는 사람이 고치는 작은 YAML 파일(D23)이고 그래프 전체를 한 번 읽는 접근 패턴에 맞음. 목록 API · 캐시 · DB 조회가 없어 페이지네이션 · N+1은 생기지 않음"
+          },
+          {
+            "id": "B8",
+            "result": "kept",
+            "note": ".env.example에는 경로(OAX_FACTS_PATH)만 있고 비밀값이 없음. 시험은 지어낸 사실만 쓰고 사용자 사실 은행을 읽지 않음"
+          },
+          {
+            "id": "B9",
+            "result": "kept",
+            "note": "불변 값은 frozen dataclass, 사실 묶음은 tuple. 이 저장소의 Python 관례(registration.py · requirement.py)와 같음"
+          },
+          {
+            "id": "F1",
+            "result": "na",
+            "note": "화면 코드 없음(CLI · 도메인 · 응용만)"
+          },
+          {
+            "id": "F2",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F3",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F4",
+            "result": "na",
+            "note": "화면 코드 없음"
+          },
+          {
+            "id": "F5",
+            "result": "na",
+            "note": "사용자에게 보이는 화면 없음"
+          }
+        ],
+        "summary": "fact-graph: facts.yaml 엄격 검증(빠진 키 · 모르는 키 · 두 번 나온 키, 형, id 모양 · 유일)과 검수한 사실만 담는 export-facts가 D8 · D18 · D23 · 검증 계획과 맞고, 회귀 없음(전체 시험 725개 통과)",
+        "followUps": [
+          {
+            "area": "사실 그래프 · YAML 해석",
+            "note": "PyYAML(YAML 1.1)은 `reviewed: yes/on/off`를 불리언으로 읽어 통과시킨다(facts.py:161). ADR-031과 오류 문구에는 '따옴표 없는 true · false'만 적혀 있다. 병합 키(`<<: *앵커`)로 reviewed를 다른 사실에서 물려받는 것도 통과한다. 실행해 보니 잘못 읽는 경우는 없었다. 문서를 동작에 맞출지, 로더의 bool 해석과 병합 키를 좁힐지 정할 것"
+          },
+          {
+            "area": "적합도 온톨로지 · 정책 설정",
+            "note": "data/ontology.yaml · config/policy.yaml을 읽을 때도 중복 키를 거부해야 한다. facts.py의 _UniqueKeyLoader를 복사하지 말고 공용 자리로 옮겨 함께 쓸 것(Q4)"
+          },
+          {
+            "area": "COMMON §5 · B와의 계약",
+            "note": "내보내기 키 네 개와 '검수한 사실만'은 에이전트 결정(ADR-031)이다. B와 공유하는 공개 형식이므로 사용자 확인을 받은 뒤 ../COMMON.md §5에 반영할 것(ADR-012 고칠 곳)"
+          },
+          {
+            "area": "시험 정리",
+            "note": "OAX_ 환경 변수를 지우고 빈 폴더로 옮기는 고정물이 test_intake · test_llm_adapter · test_smoke · test_fact_graph에 복사되어 있다. conftest.py 한 곳으로 모을 것"
+          }
+        ]
+      },
+      "reviewNote": "fact-graph: facts.yaml 엄격 검증(빠진 키 · 모르는 키 · 두 번 나온 키, 형, id 모양 · 유일)과 검수한 사실만 담는 export-facts가 D8 · D18 · D23 · 검증 계획과 맞고, 회귀 없음(전체 시험 725개 통과)",
+      "reviewedChange": "38ae53413a094fe391cbc87c79e4cba519f1f5c3",
+      "passedAt": "2026-11-23T13:04:53Z",
+      "scope": null,
+      "verifiedFiles": {
+        ".env.example": "f387c10401d7474c2b05ffe8b480981a0a4f5f7b",
+        "pyproject.toml": "cb426b0a7c6a6732c496525089a432ec3a1cc79f",
+        "schemas/facts-export.v1.json": "7a83f12aa65d688a79865e613951e412a873c997",
+        "src/oax/application/facts_export.py": "7585e0d6d253038744afdb96dae85879180cbc22",
+        "src/oax/cli.py": "215024591c612c2b3b638074ec9eacc450d556e3",
+        "src/oax/domain/facts.py": "2ec62e6fc8a108c61b569ce0657197ff8ed4c6b0",
+        "src/oax/settings.py": "0ee8281e3763557bb4dfc127174a2ff1cd73c7e5",
+        "tests/test_fact_graph.py": "fe6633497b070e51b71e72d050a4729cfa343d0c",
+        "uv.lock": "d1bf81e5939eaa6722f7ec51675f764466bb08d9"
+      }
     },
     {
       "id": "fact-draft",

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
 
     db_path: Path = Path("data/oax.db")
 
+    facts_path: Path = Path("data/facts.yaml")
+    """사실 그래프 파일(D23). 사실 초안 생성기가 만들고 사람이 검수한다(D8)."""
+
     llm_model: str = "sonnet"
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
     llm_effort: LlmEffort = "medium"

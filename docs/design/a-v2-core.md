@@ -91,7 +91,7 @@
 | D15 | 쓰기 일관성 | 공고·제안서·감사 로그: 강한 일관성(트랜잭션 + version 낙관적 락). LLM 호출·첨부 추출은 트랜잭션 밖에서 하고 결과만 짧은 트랜잭션으로 저장한다. SQLite는 WAL 모드 + busy_timeout(웹과 파이프라인이 동시에 쓴다). `llm_runs`: 불필요 등급(기록 실패가 흐름을 멈추지 않음) | B4 | 결정됨 |
 | D16 | 비동기·실행 | 메시지 브로커 없음. `oax run`은 사람이 실행하거나 launchd로 주기 실행한다. 한 번에 한 실행만 돈다(파일 잠금, 시험함) | B5, C3 | 결정됨 |
 | D17 | 비밀값 | 이 범위에는 외부 계정이 없다. 설정(DB 경로·LLM 모델 등)은 환경 변수와 `.env.example`로만 두고 `.env`는 커밋하지 않는다 설정 읽기 방식은 ADR-019 | B8 | 결정됨 |
-| D18 | 사실 그래프 내보내기 형식(B와의 계약) | `schemas/facts-export.v1.json`(JSON Schema)으로 고정하고 `schema_version` 필드를 둔다. 형식을 바꾸면 버전을 올린다 | C2, B6 | 사람 결정: 권고대로(2026-11-22) — (a), ADR-012 |
+| D18 | 사실 그래프 내보내기 형식(B와의 계약) | `schemas/facts-export.v1.json`(JSON Schema)으로 고정하고 `schema_version` 필드를 둔다. 형식을 바꾸면 버전을 올린다. 담는 사실(검수한 것만)과 키는 ADR-031 | C2, B6 | 사람 결정: 권고대로(2026-11-22) — (a), ADR-012 |
 | D19 | 제안서의 AI 생성물 표시(COMMON §6) | 본문에는 표시하지 않고, 승인 전에 "AI 초안을 직접 검토·수정함" 확인 체크를 둔다. 체크 없이는 APPLY로 넘어가지 않고, 체크는 감사 로그에 남는다 | C2 | 사람 결정: 권고대로(2026-11-22) — (b), ADR-013 |
 | D20 | 로컬 웹 보호 | 인증은 없지만(D7) Host 허용 목록(127.0.0.1·localhost)과 상태를 바꾸는 POST의 Origin 검사를 둔다(다른 사이트의 CSRF·DNS 리바인딩 방지). 진입점은 `oax web`이고 호스트는 127.0.0.1로 고정 | B1, C2 | 결정됨 |
 | D21 | HWP 추출 | olefile + zlib로 BodyText 섹션의 문단 텍스트 레코드를 직접 읽는다(라이선스·의존성을 줄이려고 pyhwp를 쓰지 않음). 시험 고정본은 공개 HWP 문서 하나(출처 URL 기록). 세부는 ADR-029 | B1, C3 | 결정됨 |
@@ -109,7 +109,7 @@
 | 등록 | `oax/application/intake.py` + CLI `oax add`: URL(저장만)·본문·첨부로 공고 등록, 외부 id 규칙 | A-R2.1. 수집 없이 공고를 넣는 유일한 길이다 | C3 |
 | 첨부 파서 | `oax/infrastructure/parsing`: PDF 텍스트 층·HWPX(zip XML, 해제 크기 상한)·HWP(D21), 쪽·문단 위치. 결과 모양(위치·실패 이유 세 가지)과 HWP 세부(olefile 엄격 모드와 경계, 보호된 본문 거부, 문단 세는 법, 제어 문자, 본문 해제 상한 64 MiB)는 ADR-029 | A-R3.1·A-R3.2. 요구 추출의 입력이다 | B1 |
 | 요구 추출기 | `oax/application/extract.py`(LLM 구조화 · 저장) + `oax/domain/evidence.py`(근거 검사, D12) + `oax/domain/requirement.py`(요구 종류 · 남길 것과 버릴 것). 세부는 ADR-030 | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
-| 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18) | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
+| 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18). 사실의 키 · 검증 규칙 · 내보내기 모양은 ADR-031 | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
 | 사실 초안 생성기 | `oax facts draft`: facts.md → yaml 초안(항목마다 출처 줄, 근거 검사, `reviewed: false`) | A-R5.2. 손으로 처음부터 쓰지 않게 하되 검수는 사람이 한다 | B3 |
 | 적합도 | `oax/domain/fit.py` + `data/ontology.yaml`(D13): 경로 탐색·점수·근거 경로 | A-R6. v1의 근거 없는 점수를 대신한다 | B3 |
 | v1식 점수 | `oax/application/fit_baseline.py`: v1 방식 단일 LLM 점수(실패 시 기본값 없음) | A-R7. 두 방식 일치율 비교에 필요하다 | C3 |

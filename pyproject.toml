@@ -7,6 +7,7 @@ dependencies = [
     "alembic>=1.20.1",
     "olefile>=0.47",
     "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.4",
     "sqlalchemy>=2.1.9",
 ]
 
@@ -19,6 +20,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.26.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
