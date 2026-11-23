@@ -1,0 +1,338 @@
+# 적합도 온톨로지(설계 D13 · D23, ADR-038). 형식은 src/oax/domain/ontology.py 머리말에 있다.
+#
+# 첫 개념은 사실 은행(~/.claude/skills/cover-letter/facts.md)에 그대로 나오는 기술 · 도메인 · 산출물만
+# 넣었다. 개념의 이름(label)이 사실 은행에 그대로 있다. 동의어는 공고가 같은 것을 부르는 다른 이름이고,
+# 경험을 넓히는 말(상위 · 하위 개념)은 동의어로 넣지 않는다. 개념은 경험의 주장이 아니다. 경로는 검수된
+# 사실(data/facts.yaml, reviewed: true)의 문장이 개념의 말을 담을 때만 생긴다.
+#
+# 개념을 더할 때: 그 경험을 말하는 검수된 사실이 있는지 먼저 본다. 한 글자 한글 말 · 다른 낱말의 앞머리가
+# 되는 한글 말(예: "배치"는 "화면 배치")은 동의어로 넣지 않는다.
+
+concepts:
+  # 언어 · 백엔드
+  - id: java
+    label: Java
+    synonyms: [자바]
+    broader: []
+  - id: kotlin
+    label: Kotlin
+    synonyms: [코틀린]
+    broader: []
+  - id: c-language
+    label: C
+    synonyms: []
+    broader: []
+  - id: backend
+    label: 백엔드
+    synonyms: [backend, back-end, 서버 개발]
+    broader: []
+  - id: api
+    label: API
+    synonyms: []
+    broader: [backend]
+  - id: rest
+    label: REST
+    synonyms: [RESTful]
+    broader: [api]
+  - id: spring
+    label: Spring
+    synonyms: [스프링]
+    broader: [backend]
+  - id: spring-boot
+    label: Spring Boot
+    synonyms: [스프링 부트, 스프링부트, SpringBoot]
+    broader: [spring]
+  - id: jpa
+    label: JPA
+    synonyms: []
+    broader: []
+  - id: mybatis
+    label: MyBatis
+    synonyms: [마이바티스]
+    broader: []
+  - id: nestjs
+    label: NestJS
+    synonyms: [Nest.js]
+    broader: [backend]
+  - id: prisma
+    label: Prisma
+    synonyms: []
+    broader: []
+  - id: fastapi
+    label: FastAPI
+    synonyms: []
+    broader: [backend]
+  - id: batch-program
+    label: 배치 프로그램
+    synonyms: [배치 작업, 배치 처리, batch job]
+    broader: []
+  - id: tmax
+    label: 티맥스
+    synonyms: [Tmax, TmaxSoft]
+    broader: []
+
+  # 데이터베이스
+  - id: database
+    label: DB
+    synonyms: [데이터베이스, database]
+    broader: []
+  - id: postgresql
+    label: PostgreSQL
+    synonyms: [Postgres, 포스트그레스]
+    broader: [database]
+  - id: mysql
+    label: MySQL
+    synonyms: []
+    broader: [database]
+  - id: oracle-database
+    label: Oracle
+    synonyms: [오라클]
+    broader: [database]
+  - id: redis
+    label: Redis
+    synonyms: [레디스]
+    broader: [database]
+  - id: supabase
+    label: Supabase
+    synonyms: []
+    broader: [database]
+
+  # 프런트 · 웹
+  - id: frontend
+    label: 프론트
+    synonyms: [frontend, front-end]
+    broader: []
+  - id: react
+    label: React
+    synonyms: [ReactJS, 리액트]
+    broader: [frontend]
+  - id: nextjs
+    label: Next.js
+    synonyms: [NextJS]
+    broader: [react]
+  - id: web-app
+    label: 웹앱
+    synonyms: [웹 애플리케이션, web app]
+    broader: []
+  - id: admin-page
+    label: 관리자 화면
+    synonyms: [관리자 페이지, 어드민, admin, 백오피스]
+    broader: []
+  - id: cafe24
+    label: 카페24
+    synonyms: [Cafe24]
+    broader: [shopping-mall]
+  - id: seo
+    label: SEO
+    synonyms: [검색 엔진 최적화, 검색엔진 최적화]
+    broader: []
+  - id: figma
+    label: Figma
+    synonyms: [피그마]
+    broader: []
+
+  # 모바일
+  - id: mobile-app
+    label: 모바일 앱
+    synonyms: [모바일 애플리케이션, 모바일앱, mobile app]
+    broader: []
+  - id: android
+    label: Android
+    synonyms: [안드로이드]
+    broader: [mobile-app]
+  - id: ios
+    label: iOS
+    synonyms: []
+    broader: [mobile-app]
+  - id: capacitor
+    label: Capacitor
+    synonyms: []
+    broader: [mobile-app]
+  - id: apps-in-toss
+    label: 앱인토스
+    synonyms: [Apps in Toss]
+    broader: [mobile-app]
+  - id: google-play
+    label: Google Play
+    synonyms: [구글 플레이, 구글플레이, Play Store, 플레이 스토어, 플레이스토어]
+    broader: [android]
+  - id: app-store
+    label: App Store
+    synonyms: [앱스토어, 앱 스토어]
+    broader: [ios]
+  - id: apple-login
+    label: Apple 로그인
+    synonyms: [애플 로그인, Sign in with Apple]
+    broader: [ios]
+
+  # 임베디드 · 통신
+  - id: firmware
+    label: 펌웨어
+    synonyms: [firmware]
+    broader: []
+  - id: can-fd
+    label: CAN FD
+    synonyms: [CAN-FD, CANFD]
+    broader: []
+  - id: uart
+    label: UART
+    synonyms: []
+    broader: []
+  - id: ble
+    label: BLE
+    synonyms: [Bluetooth Low Energy]
+    broader: []
+  - id: esp32
+    label: ESP32
+    synonyms: []
+    broader: []
+  - id: linux
+    label: 리눅스
+    synonyms: [Linux]
+    broader: []
+  - id: pthread
+    label: pthread
+    synonyms: [멀티스레드, multithread, multithreading]
+    broader: []
+
+  # 배포 · 운영
+  - id: deployment
+    label: 배포
+    synonyms: [deployment]
+    broader: []
+  - id: docker
+    label: Docker
+    synonyms: [도커]
+    broader: []
+  - id: jenkins
+    label: Jenkins
+    synonyms: [젠킨스]
+    broader: [deployment]
+  - id: aws
+    label: AWS
+    synonyms: [Amazon Web Services, 아마존 웹 서비스]
+    broader: []
+
+  # AI · 자동화
+  - id: ai
+    label: AI
+    synonyms: [인공지능, 생성형 모델]
+    broader: []
+  - id: gemini
+    label: Gemini
+    synonyms: [제미나이]
+    broader: [ai]
+  - id: claude-code
+    label: Claude Code
+    synonyms: []
+    broader: [ai]
+  - id: automation
+    label: 자동화
+    synonyms: [automation]
+    broader: []
+  - id: n8n
+    label: n8n
+    synonyms: []
+    broader: [automation]
+  - id: playwright
+    label: Playwright
+    synonyms: []
+    broader: [automation]
+  - id: crawler
+    label: 크롤러
+    synonyms: [크롤링, 스크래핑, crawler, crawling, scraping]
+    broader: []
+  - id: discord
+    label: Discord
+    synonyms: [디스코드]
+    broader: []
+  - id: sns-marketing
+    label: SNS 마케팅
+    synonyms: [소셜 미디어 마케팅, 소셜 마케팅]
+    broader: []
+
+  # 시험 · 품질
+  - id: testing
+    label: 테스트
+    synonyms: [test, testing]
+    broader: []
+  - id: load-testing
+    label: 부하 측정
+    synonyms: [부하 테스트, load test, load testing]
+    broader: [testing]
+  - id: k6
+    label: k6
+    synonyms: []
+    broader: [load-testing]
+  - id: qa
+    label: QA
+    synonyms: [품질 보증]
+    broader: []
+  - id: checklist
+    label: 점검표
+    synonyms: [체크리스트, checklist]
+    broader: [qa]
+
+  # 문서 산출물
+  - id: documentation
+    label: 문서화
+    synonyms: [documentation, 문서 작성]
+    broader: []
+  - id: operation-manual
+    label: 운영 매뉴얼
+    synonyms: [운영 문서]
+    broader: [documentation]
+  - id: design-document
+    label: 설계 문서
+    synonyms: [설계서, design document]
+    broader: [documentation]
+  - id: requirements-document
+    label: 요구사항 문서
+    synonyms: [요구사항 정의서, 요구사항 명세서, SRS]
+    broader: [documentation]
+
+  # 도메인
+  - id: insurance
+    label: 보험
+    synonyms: [insurance]
+    broader: []
+  - id: shopping-mall
+    label: 쇼핑몰
+    synonyms: [커머스, e-commerce, ecommerce]
+    broader: []
+  - id: payment
+    label: 결제
+    synonyms: [payment]
+    broader: []
+  - id: restaurant
+    label: 맛집
+    synonyms: [음식점, 식당, 레스토랑]
+    broader: []
+  - id: event
+    label: 행사
+    synonyms: []
+    broader: []
+  - id: filming-location
+    label: 촬영지
+    synonyms: []
+    broader: []
+  - id: recruiting
+    label: 채용
+    synonyms: [구인구직, recruiting]
+    broader: []
+  - id: shipping
+    label: 해운
+    synonyms: [선박, maritime]
+    broader: []
+  - id: vehicle
+    label: 차량
+    synonyms: [자동차, automotive]
+    broader: []
+
+# 개념이 아닌데 개념의 말을 품은 이름. 이 말이 있는 자리에서는 개념을 찾지 않는다.
+stop_terms:
+  - 자바스크립트
+  - React Native
+  - ReactNative
+  - 리액트 네이티브
+  - Objective-C

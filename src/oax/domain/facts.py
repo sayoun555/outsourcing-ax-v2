@@ -26,7 +26,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 import yaml
-from yaml.constructor import ConstructorError
+
+from oax.domain.strict_yaml import load_strict_yaml
 
 FACT_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 """사실 id: 영문 소문자 · 숫자 덩어리를 하이픈으로 이은 것. 제안서의 fact_ids와 프로젝트 B가
@@ -107,25 +108,11 @@ class FactGraph:
 # YAML 읽기
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """SafeLoader와 같되, 한 묶음에 같은 키가 두 번 나오면 거부한다. SafeLoader는 뒤의 값으로 조용히
-    덮어써서, `reviewed`를 두 번 적으면 어느 값이 남았는지 파일만 봐서는 알 수 없다."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
-        keys = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
-        repeated_keys = sorted({key for key in keys if keys.count(key) > 1})
-        if repeated_keys:
-            raise ConstructorError(
-                None, None, f"같은 키가 두 번 나온다: {', '.join(repeated_keys)}", node.start_mark
-            )
-        return super().construct_mapping(node, deep=deep)
-
-
 def parse_facts_yaml(yaml_text: str) -> FactGraph:
     """사실 그래프 파일의 글을 읽고 검증한다. 형식에 맞지 않으면 InvalidFactsError로 파일 전체를
     거부한다. 사실이 하나도 없는 파일은 `facts: []`로 적는다."""
     try:
-        document = yaml.load(yaml_text, Loader=_UniqueKeyLoader)
+        document = load_strict_yaml(yaml_text)
     except yaml.YAMLError as error:
         raise InvalidFactsError(f"YAML로 읽을 수 없다: {error}") from error
     return _fact_graph_from(document)

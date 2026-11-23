@@ -111,7 +111,7 @@
 | 요구 추출기 | `oax/application/extract.py`(LLM 구조화 · 저장) + `oax/domain/evidence.py`(근거 검사, D12) + `oax/domain/requirement.py`(요구 종류 · 남길 것과 버릴 것). 세부는 ADR-030 | A-R4.1. v1에 없던 문서 AI 층이다 | B3 |
 | 사실 그래프 | `data/facts.yaml` + `oax/domain/facts.py`(형식·검증·reviewed) + `oax export-facts`(D18). 사실의 키 · 검증 규칙 · 내보내기 모양은 ADR-031 | A-R5.1. 적합도와 제안서의 근거다 | B3, B7 |
 | 사실 초안 생성기 | `oax facts draft`: facts.md → yaml 초안(항목마다 출처 줄, 근거 검사, `reviewed: false`). 출처 줄을 찾는 법 · id · 이미 있는 사실 그래프 · 기록과 종료 코드는 ADR-032 | A-R5.2. 손으로 처음부터 쓰지 않게 하되 검수는 사람이 한다 | B3 |
-| 적합도 | `oax/domain/fit.py` + `data/ontology.yaml`(D13): 경로 탐색·점수·근거 경로 | A-R6. v1의 근거 없는 점수를 대신한다 | B3 |
+| 적합도 | `oax/domain/fit.py` + `data/ontology.yaml`(D13): 경로 탐색·점수·근거 경로. 개념과 사실을 잇는 법·경로 방향·가중치·점수 모으기·파일 형식은 ADR-038 | A-R6. v1의 근거 없는 점수를 대신한다 | B3 |
 | v1식 점수 | `oax/application/fit_baseline.py`: v1 방식 단일 LLM 점수(실패 시 기본값 없음) | A-R7. 두 방식 일치율 비교에 필요하다 | C3 |
 | 정책·감사 | `oax/domain/policy.py`(D9·D9b 규칙 → 분류) + 감사 로그 기록 | A-R8.1. 사람 결재가 필요한 것만 걸러 올린다 | B3, B4 |
 | 검색 | `oax/infrastructure/retrieval`: FTS5 + 임베딩 + RRF(D22) | A-R9.1. 제안서 근거 인용의 출처다 | B7 |
