@@ -162,11 +162,13 @@ def test_nothing_is_scheduled_while_collection_is_off(
     assert "OAX_COLLECT_ENABLED" in capsys.readouterr().err
 
 
-def test_enabled_collection_schedules_only_automated_sites(
+def test_enabled_collection_schedules_only_listed_sites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """목록에서 뺀 사이트(위시켓)는 일을 만들지 않는다(ADR-074 · ADR-075)."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
+    monkeypatch.setenv("OAX_AUTOMATION_SITES", "freemoa")
 
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 
@@ -176,10 +178,12 @@ def test_enabled_collection_schedules_only_automated_sites(
     ]
 
 
-def test_listed_sites_are_all_scheduled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_both_sites_are_scheduled_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
-    monkeypatch.setenv("OAX_AUTOMATION_SITES", "wishket,freemoa")
+    monkeypatch.delenv("OAX_AUTOMATION_SITES", raising=False)
 
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 

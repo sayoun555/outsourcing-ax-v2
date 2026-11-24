@@ -279,7 +279,7 @@ def _run_collect(args: argparse.Namespace) -> int:
     if not settings.automates(args.site):
         return _refuse(
             _COLLECT_REFUSED,
-            f"{args.site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). "
+            f"{args.site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES). "
             "공고는 `oax add`나 웹 '새 공고'로 넣는다",
         )
     try:

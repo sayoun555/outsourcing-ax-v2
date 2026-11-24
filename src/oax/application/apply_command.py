@@ -24,7 +24,7 @@ from oax.settings import Settings
 
 def site_refusal(site: str) -> str:
     return (
-        f"{site}는 자동 지원하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). 사이트에서 직접 "
+        f"{site}는 자동 지원하지 않는 사이트다(OAX_AUTOMATION_SITES). 사이트에서 직접 "
         "지원하고 '사이트에서 직접 지원했음'으로 기록한다"
     )
 

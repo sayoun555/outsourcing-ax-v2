@@ -47,7 +47,7 @@ class SiteNotAllowedError(CollectError):
 def check_site_allowed(settings: Settings, site: Site) -> None:
     if not settings.automates(site):
         raise SiteNotAllowedError(
-            f"{site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). 공고는 손으로 "
+            f"{site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES). 공고는 손으로 "
             "등록하고 사이트에서 직접 지원한다"
         )
 

@@ -652,13 +652,13 @@ def test_long_description_mentioning_login_is_not_blurred() -> None:
 # 자동화하는 사이트 · 페이지 간격(ADR-074)
 
 
-def test_wishket_collection_is_refused_by_default_even_when_enabled(
+def test_collection_of_a_site_outside_the_list_is_refused_even_when_enabled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    않는다."""
+    """목록에서 뺀 사이트는 수집이 켜져 있어도 열지 않는다(ADR-074 · ADR-075)."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
-    monkeypatch.delenv("OAX_AUTOMATION_SITES", raising=False)
+    monkeypatch.setenv("OAX_AUTOMATION_SITES", "freemoa")
 
     assert main(["collect", "wishket"]) == EXIT_INPUT_REFUSED
 
@@ -690,6 +690,8 @@ def test_unknown_site_name_in_the_list_is_rejected() -> None:
 
     with pytest.raises(ValidationError, match="모르는 사이트"):
         Settings(automation_sites="freemoa,kmong")
+    default = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert default.automates("wishket") and default.automates("freemoa")  # 사람 결정, ADR-075
     assert Settings(automation_sites=" freemoa , wishket ").automates("wishket")
 
 

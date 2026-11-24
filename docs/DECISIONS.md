@@ -2471,3 +2471,25 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 간격을 프리모아는 0으로: 정한 값이 없을 뿐이다. 같은 간격이 단순하고 예의 바르다. 한 실행이 3분쯤 늘 뿐이다.
 
 **고칠 곳**: `src/oax/settings.py`(`automation_sites` · `automates`) · `.env.example`, `src/oax/infrastructure/collectors/sites.py`(`SiteNotAllowedError` · `check_site_allowed` · `PAGE_INTERVAL_SECONDS`) · `browser.py`(`min_interval_seconds`), `src/oax/infrastructure/appliers/sites.py`, `src/oax/application/apply_command.py`(`site_refusal`) · `schedule_tasks.py`, `src/oax/web/apply_routes.py` · `inbox_routes.py`, `src/oax/cli.py`(`oax collect`), `docs/research/site-rules-2026-11-24.md`(새), `CLAUDE.md`(사람 작업), 설계 문서 두 곳의 "일괄 검증 반영" 절, 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
+
+
+
+**결정**
+- `OAX_AUTOMATION_SITES`의 기본값을 `wishket,freemoa`로 바꾼다. 위시켓도 수집 · 마감 확인 · 자동 지원을 한다.
+- ADR-074의 나머지는 그대로다.
+  - 사이트 목록 설정과, 목록에 없는 사이트는 브라우저를 열지 않는 장치
+  - 페이지 사이 5초(위시켓 robots.txt의 Crawl-delay)
+  - 실행당 30건 · 6시간마다, 마감 확인 50건 · 1시간마다
+- 위시켓을 다시 빼려면 `.env`에 `OAX_AUTOMATION_SITES=freemoa`만 적는다. 코드는 고치지 않는다.
+- 수집 · 자동 지원은 여전히 기본 꺼짐이다(`OAX_COLLECT_ENABLED` · `OAX_APPLY_ENABLED`). 비밀번호 교체 뒤 사용자가 켠다.
+
+**누가**: 사람 결정. 사용자: "위시켓도 해". ADR-074의 위시켓 제외("Keep Wishket off")를 대체한다.
+
+**이유**: 위시켓은 사용자의 주 수주 채널이고, v1도 위시켓을 자동화했다. 위험(계정 제재)은 사용자 본인의 계정에 대한 것이고, 사용자가 조항과 대가를 들은 뒤 정했다.
+
+**버린 선택지**
+- 위시켓 제외 유지(ADR-074): 약관 위험은 없지만 주 채널의 공고를 모두 손으로 넣어야 한다(사용자가 고르지 않음).
+
+
+**고칠 곳**: `src/oax/settings.py`(`automation_sites` 기본값) · `.env.example`, 거부 문구(`cli.py` · `apply_command.py` · `collectors/sites.py`), `CLAUDE.md`, 설계 문서 두 곳의 "일괄 검증 반영" 절, `docs/research/site-rules-2026-11-24.md`(결정 참조), 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
+

@@ -399,7 +399,6 @@ def test_non_bmp_characters_are_removed() -> None:
 def web_client(
     engine: Engine, tmp_path: Path, *, enabled: bool, automation_sites: str = "wishket,freemoa"
 ) -> TestClient:
-    """위시켓 지원기 시험이라 위시켓도 자동화 목록에 넣는다(기본은 프리모아뿐, ADR-074)."""
     from oax.settings import Settings
     from oax.web.app import create_app
 
@@ -654,8 +653,10 @@ def test_site_found_self_record_is_by_the_pipeline(
 # 자동화하지 않는 사이트(ADR-074)
 
 
-def test_wishket_is_not_automated_by_default(engine: Engine, tmp_path: Path) -> None:
-    거부한다."""
+def test_site_outside_the_list_gets_no_button_and_is_refused(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """목록에서 위시켓을 빼면 단추도 없고 요청도 거부한다(ADR-074 · ADR-075)."""
     job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
     client = web_client(engine, tmp_path, enabled=True, automation_sites="freemoa")
     client.app.state.apply_runner = lambda *args, **kwargs: pytest.fail("돌면 안 된다")  # type: ignore[attr-defined]

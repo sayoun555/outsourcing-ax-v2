@@ -83,9 +83,9 @@ class Settings(BaseSettings):
 
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
-    automation_sites: str = "freemoa"
-    """브라우저로 수집 · 마감 확인 · 자동 지원을 하는 사이트(쉼표로 나눔). 기본은 프리모아뿐이다.
-    ADR-074). 여기 없는 사이트의 공고는 손으로 등록하고 사이트에서 직접 지원한다."""
+    automation_sites: str = "wishket,freemoa"
+    """브라우저로 수집 · 마감 확인 · 자동 지원을 하는 사이트(쉼표로 나눔). 기본은 두 사이트 모두다
+    없는 사이트의 공고는 손으로 등록하고 사이트에서 직접 지원한다."""
     apply_enabled: bool = False
     """자동 지원을 켤지(E4). 약관 확인과 비밀번호 교체 뒤 사람이 켠다."""
     apply_submit_mode: SubmitMode = "auto"
