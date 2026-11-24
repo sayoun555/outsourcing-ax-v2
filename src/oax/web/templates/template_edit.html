@@ -19,7 +19,7 @@
   </form>
   {% else %}
   <form class="card form" method="post" action="/templates">
-    <label class="field">이름(영문 소문자 · 숫자 · 한글 · 하이픈 · 밑줄) <input type="text" name="name" value="{{ name or '' }}" required></label>
+    <label class="field">이름(한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄) <input type="text" name="name" value="{{ name or '' }}" required></label>
     <label class="field">글 <textarea name="text" rows="24">{{ text or '' }}</textarea></label>
     <div class="button-row"><button class="button primary" type="submit">만들기</button></div>
   </form>

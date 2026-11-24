@@ -32,7 +32,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 @pytest.fixture
 def client(engine: Engine, tmp_path: Path) -> TestClient:
     store = TemplateStore(tmp_path / "templates")
-    store.write(ProposalTemplate("default", "기본"), create=True)
+    store.write(ProposalTemplate("기본", "기본 글"), create=True)
     store.write(ProposalTemplate("short", "짧게"), create=True)
     settings = Settings(
         templates_dir=tmp_path / "templates",
@@ -132,7 +132,7 @@ def test_unknown_template_is_refused(engine: Engine, client: TestClient) -> None
 def test_double_submit_is_applied_once(engine: Engine, client: TestClient) -> None:
     """같은 화면에서 두 번 누르면 두 번째는 version이 달라 거부된다(S1 · S2)."""
     job_id = add_job(engine, "NEEDS_APPROVAL")
-    form = {"version": 1, "template": "default"}
+    form = {"version": 1, "template": "기본"}
 
     first = client.post(f"/jobs/{job_id}/draft-request", data=form, headers=ORIGIN)
     second = client.post(f"/jobs/{job_id}/draft-request", data=form, headers=ORIGIN)
@@ -147,7 +147,7 @@ def test_transition_not_allowed_now_is_refused(engine: Engine, client: TestClien
     job_id = add_job(engine, "PARSED")
 
     response = client.post(
-        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "default"}, headers=ORIGIN
+        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "기본"}, headers=ORIGIN
     )
 
     assert response.status_code == 409

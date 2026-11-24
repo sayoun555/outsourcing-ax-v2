@@ -4,8 +4,9 @@
 구성과 말투를 따르고, 경력 내용은 사실 그래프에서만 가져온다. 웹 관리 화면(templates-web)도 이
 저장소를 쓴다.
 
-이름은 화면 · 명령줄에서 오는 입력이라 경로로 쓰기 전에 검사한다(S5). 영문 소문자 · 숫자 · 한글 ·
-하이픈 · 밑줄만, 1~60자다. 그래서 "../" · 절대 경로 · 숨김 파일이 들 자리가 없다.
+이름은 화면 · 명령줄에서 오는 입력이라 경로로 쓰기 전에 검사한다(S5). 한글 · 영문 소문자 · 숫자 ·
+하이픈 · 밑줄만, 1~60자다(한글 이름이 기본이다, ADR-062). 그래서 "../" · 절대 경로 · 숨김 파일이
+들 자리가 없다.
 """
 
 import hashlib
@@ -43,7 +44,7 @@ class TemplateChangedError(TemplateError):
 def check_template_name(name: str) -> str:
     if TEMPLATE_NAME_PATTERN.fullmatch(name) is None:
         raise TemplateError(
-            "템플릿 이름은 영문 소문자 · 숫자 · 한글 · 하이픈 · 밑줄로 1~60자다"
+            "템플릿 이름은 한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄로 1~60자다"
             f"(첫 글자는 하이픈 · 밑줄이 아니다): {name!r}"
         )
     return name

@@ -91,29 +91,31 @@ def client(tmp_path: Path) -> TestClient:
 
 
 def test_empty_list_then_create_view_edit_delete(client: TestClient, tmp_path: Path) -> None:
+    """한글 이름(기본 템플릿 이름 "기본", ADR-062)으로 만들고 고치고 지운다."""
     assert "템플릿이 없다" in client.get("/templates").text
 
     created = client.post(
-        "/templates", data={"name": "default", "text": "안녕하세요.\n[경험]"}, headers=ORIGIN
+        "/templates", data={"name": "기본", "text": "안녕하세요.\n[경험]"}, headers=ORIGIN
     )
     assert created.status_code == 303
-    assert created.headers["location"] == "/templates/default"
+    assert created.headers["location"] == "/templates/%EA%B8%B0%EB%B3%B8"
     listing = client.get("/templates").text
-    assert "default" in listing and "안녕하세요." in listing and "기본" in listing
+    assert 'href="/templates/기본"' in listing and "안녕하세요." in listing
+    assert '<span class="tag">기본</span>' in listing  # 기본 템플릿 표시
 
-    page = client.get("/templates/default").text
-    base_hash = TemplateStore(tmp_path / "templates").read("default").content_hash
+    page = client.get("/templates/기본").text
+    base_hash = TemplateStore(tmp_path / "templates").read("기본").content_hash
     assert f'value="{base_hash}"' in page
 
     saved = client.post(
-        "/templates/default", data={"text": "고친 글", "base_hash": base_hash}, headers=ORIGIN
+        "/templates/기본", data={"text": "고친 글", "base_hash": base_hash}, headers=ORIGIN
     )
     assert saved.status_code == 303
-    assert (tmp_path / "templates" / "default.md").read_text(encoding="utf-8") == "고친 글"
+    assert (tmp_path / "templates" / "기본.md").read_text(encoding="utf-8") == "고친 글"
 
-    deleted = client.post("/templates/default/delete", headers=ORIGIN)
+    deleted = client.post("/templates/기본/delete", headers=ORIGIN)
     assert deleted.status_code == 303
-    assert not (tmp_path / "templates" / "default.md").exists()
+    assert not (tmp_path / "templates" / "기본.md").exists()
 
 
 def test_bad_name_is_shown_back_with_the_input(client: TestClient) -> None:

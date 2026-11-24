@@ -1934,3 +1934,23 @@
 - 지우기 전에 휴지통 폴더로 옮기기: 파일이 쌓이고 목록 규칙이 늘어난다. 확인 창이면 충분하다.
 
 **고칠 곳**: 설계 E12(이 ADR 번호), `src/oax/application/templates.py`(`content_hash` · `TemplateChangedError`), `src/oax/web/template_routes.py` · `app.py`, `src/oax/web/templates/`(templates · template_edit · base), `tests/test_templates_web.py`
+
+### ADR-062 템플릿 이름은 한글이 기본이다: 기본 템플릿 이름을 `default`에서 "기본"으로 바꾼다 — 2026-11-24 확정
+
+**배경**: 템플릿 저장소(ADR-050)는 처음부터 한글 이름을 받았다. 그런데 기본 템플릿 이름(`OAX_DEFAULT_TEMPLATE`)을 `default`로 두었고, 안내문도 "영문 소문자 · 숫자 · 한글 …" 순서였다. 사용자가 "템플릿 영어로 적을 필요가 있어?"라고 물었다.
+
+**결정**
+- 기본 템플릿 이름의 기본값을 "기본"으로 바꾼다. 파일은 `data/templates/기본.md`다.
+- 이름 안내문 · 거부 문구 · `.env.example`의 순서를 "한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄"로 바꾼다.
+- 이름 규칙 자체(1~60자, 경로 조작 불가)는 그대로다.
+- 한글 이름이 주소(`/templates/기본`) · 이동(퍼센트 인코딩) · 고치기 · 지우기 · 파이프라인의 기본 템플릿까지 쓰이는 것을 시험에 넣었다.
+
+**누가**: 사람 결정(질문의 뜻: 영어를 쓰지 않아도 되게). 바꿀 곳은 에이전트가 정했다.
+
+**이유**: 사용자 한 명이 한국어로 쓰는 도구다. 기본값이 영어면 첫 파일부터 영어 이름을 쓰게 된다.
+
+**버린 선택지**
+- `default` 유지 + 한글도 된다고 안내만: 기본 파일 이름이 여전히 영어다.
+- 이름을 화면용 한글 이름과 파일용 영문 이름으로 나누기: 이름이 둘이 되어 헷갈린다.
+
+**고칠 곳**: ADR-050(기본 템플릿 이름), `src/oax/settings.py`, `.env.example`, `src/oax/application/templates.py`, `src/oax/web/templates/template_edit.html`, `tests/test_templates_web.py` · `tests/test_pipeline.py` · `tests/test_web_actions.py`

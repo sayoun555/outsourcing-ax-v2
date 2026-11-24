@@ -85,7 +85,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 @pytest.fixture
 def templates(tmp_path: Path) -> TemplateStore:
     store = TemplateStore(tmp_path / "templates")
-    store.write(ProposalTemplate("default", "안녕하세요.\n[경험]\n[계획]"), create=True)
+    store.write(ProposalTemplate("기본", "안녕하세요.\n[경험]\n[계획]"), create=True)
     store.write(ProposalTemplate("short", "짧게 씁니다."), create=True)
     return store
 
@@ -106,7 +106,7 @@ def context_for(
         policy=POLICY,
         catalog=PortfolioCatalog(),
         templates=templates,
-        default_template="default",
+        default_template="기본",
         search=search or no_hits,
         today=TODAY,
     )
