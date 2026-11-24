@@ -1,0 +1,97 @@
+"""사실을 인용한 글(ADR-018 · ADR-048): 제안서 · 커스텀 질문 답변의 문장 규칙.
+
+LLM은 글을 문장 단위 `{text, kind, fact_ids}`로 낸다. kind는 경력 주장(claim)이거나 일반 문장
+(general)이다. 코드가 다음을 판정한다(COMMON §1: LLM이 낸 글은 SUSPECTED, 통과한 것만 쓴다).
+
+- 문장이 비면 안 된다.
+- claim은 사실을 하나 이상 인용해야 하고, 인용한 사실은 사실 그래프에 있고 검수됐어야 한다(D8).
+- general이 사실을 인용하면 그 사실도 같은 규칙을 지켜야 한다.
+- general인데 경력을 말하는 말("개발했", "납품했", "경험이 있" …)이 있으면 거부한다. LLM이 경력
+  주장을 general로 적어 인용 검사를 피하는 길을 막는다(ADR-018 배경의 지적).
+
+거부 이유에는 문장 글을 넣지 않는다. 몇 번째 문장인지와 사실 id만 적는다.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from oax.domain.facts import FactGraph
+
+EXPERIENCE_MARKERS = (
+    "경험이 있",
+    "경험을 쌓",
+    "경험했",
+    "개발했",
+    "개발한 경험",
+    "구축했",
+    "구현했",
+    "만들었",
+    "만든 경험",
+    "납품했",
+    "납품한",
+    "운영했",
+    "운영한 경험",
+    "진행했",
+    "참여했",
+    "담당했",
+    "수행했",
+)
+"""지난 경력을 말하는 말. general 문장에 있으면 인용 없는 경력 주장으로 본다. 앞으로 할 일
+("개발하겠습니다")과 공고 설명("개발해야 합니다")은 걸리지 않는다."""
+
+
+class SentenceKind(StrEnum):
+    CLAIM = "claim"
+    """경력 주장: 사실 인용이 필요하다."""
+    GENERAL = "general"
+    """인사 · 공고 이해 · 계획 같은 일반 문장."""
+
+
+class CitationRejectedError(ValueError):
+    """문장 규칙을 어겼다. 메시지는 사람에게 보이는 이유이고 문장 글은 없다."""
+
+
+@dataclass(frozen=True)
+class CitedSentence:
+    text: str
+    kind: SentenceKind
+    fact_ids: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, Any]:
+        return {"text": self.text, "kind": str(self.kind), "fact_ids": list(self.fact_ids)}
+
+
+def check_citations(
+    sentences: Iterable[CitedSentence], facts: FactGraph, *, label: str = "글"
+) -> tuple[CitedSentence, ...]:
+    """문장 규칙을 모두 지키면 문장들을 그대로 돌려주고, 하나라도 어기면 CitationRejectedError다.
+    label은 이유 앞에 붙는 말이다(예: "질문 2 답변")."""
+    reviewed = {fact.id for fact in facts.reviewed_facts}
+    known = {fact.id for fact in facts.facts}
+    checked = tuple(sentences)
+    for number, sentence in enumerate(checked, start=1):
+        where = f"{label}의 {number}번째 문장"
+        if not sentence.text.strip():
+            raise CitationRejectedError(f"{where}이 비었다")
+        if sentence.kind is SentenceKind.CLAIM and not sentence.fact_ids:
+            raise CitationRejectedError(f"{where}은 경력 주장인데 인용한 사실이 없다")
+        if sentence.kind is SentenceKind.GENERAL and _mentions_experience(sentence.text):
+            raise CitationRejectedError(
+                f"{where}은 경력을 말하는데 일반 문장으로 왔다(경력 주장은 사실을 인용한다)"
+            )
+        unknown = [fact_id for fact_id in sentence.fact_ids if fact_id not in known]
+        if unknown:
+            raise CitationRejectedError(f"{where}이 없는 사실을 인용했다: {', '.join(unknown)}")
+        unreviewed = [fact_id for fact_id in sentence.fact_ids if fact_id not in reviewed]
+        if unreviewed:
+            raise CitationRejectedError(
+                f"{where}이 검수 안 된 사실을 인용했다: {', '.join(unreviewed)}"
+            )
+    return checked
+
+
+def _mentions_experience(text: str) -> bool:
+    compact = text.replace(" ", "")
+    return any(marker.replace(" ", "") in compact for marker in EXPERIENCE_MARKERS)

@@ -125,6 +125,9 @@ class Proposal(Base):
     job_id: Mapped[JobReference]
     sentences: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     version: Mapped[int] = mapped_column()
+    custom_answers: Mapped[list[dict[str, Any]] | None] = mapped_column(NULLABLE_JSON)
+    """지원 폼 추가 질문의 답변 초안(ADR-048). 질문마다 {field_name, label, sentences}. 질문이 없는
+    공고는 비어 있다. 제안서와 같은 행에 두어 함께 고치고 함께 낡는다(version)."""
     created_at: Mapped[CreatedAt]
 
     __mapper_args__ = {"version_id_col": version}

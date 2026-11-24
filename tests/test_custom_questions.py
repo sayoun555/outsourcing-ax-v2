@@ -1,0 +1,255 @@
+"""커스텀 질문 답변기 시험(설계 E8 · A-R20, ADR-018 · ADR-048). LLM은 가짜 어댑터로만 부른다."""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from oax.application.custom_questions import (
+    CUSTOM_ANSWERS_PURPOSE,
+    AnswerInput,
+    draft_custom_answers,
+    questions_of,
+    record_custom_answers,
+)
+from oax.domain.cited_text import (
+    CitationRejectedError,
+    CitedSentence,
+    SentenceKind,
+    check_citations,
+)
+from oax.domain.facts import Fact, FactGraph
+from oax.domain.listing import CustomQuestion
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import FIRST_VERSION, Job, Proposal
+from oax.infrastructure.llm.adapter import MalformedLlmOutputError
+from oax.infrastructure.llm.fake import FakeLlmAdapter
+
+FACTS = FactGraph(
+    (
+        Fact(
+            "booking-api-spring", "Spring Boot로 예약 API를 만들어 납품했다", 24, "예약 API", True
+        ),
+        Fact("ble-android-app", "Android BLE 앱을 만들었다", 30, "BLE 앱", False),
+    )
+)
+EXPERIENCE = CustomQuestion("비슷한 예약 시스템을 만들어 본 경험이 있나요?", "question_1", True)
+MAINTENANCE = CustomQuestion("유지보수 가능 기간 (선택)", "question_2", False)
+INPUT = AnswerInput("예약 관리 웹", "병원 예약 웹을 만든다.", (EXPERIENCE, MAINTENANCE))
+
+
+def sentence(text: str, kind: str = "general", fact_ids: list[str] | None = None) -> dict[str, Any]:
+    return {"text": text, "kind": kind, "fact_ids": fact_ids or []}
+
+
+GOOD_OUTPUT = {
+    "answers": [
+        {
+            "field_name": "question_1",
+            "sentences": [
+                sentence("네, 있습니다.", "general"),
+                sentence(
+                    "Spring Boot로 예약 API를 만들어 납품했습니다.",
+                    "claim",
+                    ["booking-api-spring"],
+                ),
+            ],
+        },
+        {
+            "field_name": "question_2",
+            "sentences": [sentence("납품 후 3개월 동안 유지보수를 맡을 수 있습니다.")],
+        },
+    ]
+}
+
+
+# 문장 규칙(코드 판정)
+
+
+def test_claim_with_reviewed_fact_passes() -> None:
+    sentences = (
+        CitedSentence("안녕하세요.", SentenceKind.GENERAL),
+        CitedSentence("예약 API를 납품했습니다.", SentenceKind.CLAIM, ("booking-api-spring",)),
+    )
+
+    assert check_citations(sentences, FACTS) == sentences
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        (CitedSentence("예약 API를 납품했습니다.", SentenceKind.CLAIM), "인용한 사실이 없다"),
+        (
+            CitedSentence("BLE 앱을 만들었습니다.", SentenceKind.CLAIM, ("ble-android-app",)),
+            "검수 안 된 사실",
+        ),
+        (
+            CitedSentence("결제를 붙였습니다.", SentenceKind.CLAIM, ("payment-module",)),
+            "없는 사실을 인용했다: payment-module",
+        ),
+        (
+            CitedSentence("비슷한 시스템을 구축했습니다.", SentenceKind.GENERAL),
+            "일반 문장으로 왔다",
+        ),
+        (CitedSentence("관련 경험이 있습니다.", SentenceKind.GENERAL), "일반 문장으로 왔다"),
+        (CitedSentence("  ", SentenceKind.GENERAL), "비었다"),
+    ],
+)
+def test_rule_breaking_sentence_rejects(bad: CitedSentence, message: str) -> None:
+    with pytest.raises(CitationRejectedError, match=message) as caught:
+        check_citations((CitedSentence("안녕하세요.", SentenceKind.GENERAL), bad), FACTS)
+
+    assert "2번째 문장" in str(caught.value)
+    if bad.text.strip():
+        assert bad.text not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["요청하신 기능을 개발하겠습니다.", "공고는 관리자 화면을 개발해야 한다고 합니다."],
+)
+def test_future_plans_and_job_description_are_not_experience(text: str) -> None:
+    assert check_citations((CitedSentence(text, SentenceKind.GENERAL),), FACTS)
+
+
+# 답변기
+
+
+def test_answers_each_question_with_checked_sentences() -> None:
+    adapter = FakeLlmAdapter([GOOD_OUTPUT])
+
+    answers = draft_custom_answers(adapter, INPUT, FACTS)
+
+    assert [answer.question for answer in answers] == [EXPERIENCE, MAINTENANCE]
+    assert answers[0].text == "네, 있습니다. Spring Boot로 예약 API를 만들어 납품했습니다."
+    (request,) = adapter.requests
+    assert request.purpose == CUSTOM_ANSWERS_PURPOSE
+    assert "booking-api-spring: Spring Boot로 예약 API를 만들어 납품했다" in request.user_input
+    # 검수 안 된 사실은 LLM에도 주지 않는다.
+    assert "ble-android-app" not in request.user_input
+    assert "field_name question_1 (필수)" in request.user_input
+
+
+def test_no_questions_means_no_llm_call() -> None:
+    adapter = FakeLlmAdapter([])
+
+    assert draft_custom_answers(adapter, AnswerInput(None, "본문", ()), FACTS) == ()
+    assert adapter.requests == []
+
+
+def with_answers(*answers: dict[str, Any]) -> dict[str, Any]:
+    return {"answers": list(answers)}
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        (with_answers(GOOD_OUTPUT["answers"][0]), r"질문 2\(question_2\)에 답이 없다"),
+        (
+            with_answers(*GOOD_OUTPUT["answers"], {"field_name": "question_9", "sentences": []}),
+            "묻지 않은 질문",
+        ),
+        (
+            with_answers({"field_name": "question_1", "sentences": []}, GOOD_OUTPUT["answers"][1]),
+            "필수 질문 1",
+        ),
+        (
+            with_answers(GOOD_OUTPUT["answers"][0], GOOD_OUTPUT["answers"][0]),
+            "두 번",
+        ),
+        (
+            with_answers(
+                {
+                    "field_name": "question_1",
+                    "sentences": [sentence("BLE 앱을 만들었습니다.", "claim", ["ble-android-app"])],
+                },
+                GOOD_OUTPUT["answers"][1],
+            ),
+            "질문 1 답변의 1번째 문장이 검수 안 된 사실",
+        ),
+    ],
+)
+def test_any_broken_answer_rejects_all_answers(output: dict[str, Any], message: str) -> None:
+    with pytest.raises(CitationRejectedError, match=message):
+        draft_custom_answers(FakeLlmAdapter([output]), INPUT, FACTS)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {},
+        {"answers": [{"sentences": []}]},
+        {"answers": [{"field_name": "question_1", "sentences": "글"}]},
+        {"answers": [{"field_name": "question_1", "sentences": [{"text": "x"}]}]},
+        {"answers": [{"field_name": "question_1", "sentences": [sentence("x", "opinion")]}]},
+    ],
+)
+def test_broken_output_is_a_format_failure(output: dict[str, Any]) -> None:
+    with pytest.raises(MalformedLlmOutputError):
+        draft_custom_answers(FakeLlmAdapter([output]), INPUT, FACTS)
+
+
+# 저장
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+def test_questions_come_from_collected_meta_and_answers_go_to_the_proposal(
+    engine: Engine,
+) -> None:
+    with Session(engine) as session, session.begin():
+        job = Job(
+            site="wishket",
+            external_id="150001",
+            body="병원 예약 웹을 만든다.",
+            status="DRAFT_REQUESTED",
+            version=FIRST_VERSION,
+            source_meta={
+                "version": 1,
+                "custom_questions": [EXPERIENCE.as_json(), MAINTENANCE.as_json()],
+            },
+        )
+        session.add(job)
+        session.flush()
+        proposal = Proposal(job_id=job.id, sentences=[], version=FIRST_VERSION)
+        session.add(proposal)
+        session.flush()
+        job_id, proposal_id = job.id, proposal.id
+
+    with Session(engine) as session:
+        questions = questions_of(session.get_one(Job, job_id))
+    answers = draft_custom_answers(
+        FakeLlmAdapter([GOOD_OUTPUT]), AnswerInput(None, "본문", questions), FACTS
+    )
+    with Session(engine) as session, session.begin():
+        record_custom_answers(session, proposal_id, answers)
+
+    with Session(engine) as session:
+        stored = session.get_one(Proposal, proposal_id)
+        assert stored.version == FIRST_VERSION + 1
+        assert stored.custom_answers is not None
+        assert [answer["field_name"] for answer in stored.custom_answers] == [
+            "question_1",
+            "question_2",
+        ]
+        assert stored.custom_answers[0]["sentences"][1] == {
+            "text": "Spring Boot로 예약 API를 만들어 납품했습니다.",
+            "kind": "claim",
+            "fact_ids": ["booking-api-spring"],
+        }
+
+
+def test_manual_job_has_no_questions(engine: Engine) -> None:
+    job = Job(site="wishket", external_id="1", body="b", status="NEW", version=FIRST_VERSION)
+
+    assert questions_of(job) == ()
