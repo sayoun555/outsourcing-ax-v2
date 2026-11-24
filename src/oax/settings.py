@@ -12,10 +12,10 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
+"""`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 SubmitMode = Literal["auto", "manual"]
 """자동 지원의 마지막 제출(설계 E3, ADR-037): auto는 끝까지 자동, manual은 채운 창을 띄우고 사람이
 제출한다."""
-"""`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 
 
 class Settings(BaseSettings):

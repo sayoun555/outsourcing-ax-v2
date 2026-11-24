@@ -2388,3 +2388,52 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **남은 한계**: 셀렉터 · 성공 판정은 v1 구조의 고정본으로만 시험했다. 실제 사이트 확인은 사람 작업(CLAUDE.md "사람 작업" 3)이다. 스케줄러를 다시 시작하면 다음 실행 시각이 비어 곧바로 한 번씩 돈다. 사이트당 로그인 2번이라 그대로 둔다.
 
 **고칠 곳**: `src/oax/infrastructure/appliers/freemoa.py` · `wishket.py`, `src/oax/infrastructure/collectors/base.py`(`PageGoneError`) · `browser.py` · `wishket.py` · `wishket_html.py` · `freemoa_html.py` · `sites.py`(`browser_lock_path`), `src/oax/infrastructure/appliers/sites.py`, `src/oax/application/auto_apply.py`(`record_attempt` · `record_result`) · `applications.py`(`actor`) · `apply_command.py` · `closed_check.py` · `scheduler.py`(`group`) · `schedule_tasks.py`, `src/oax/cli.py`(`oax collect` 잠금 · 종료 코드 설명), 시험 `tests/test_apply_wishket.py` · `test_apply_freemoa.py` · `test_collect_wishket.py` · `test_scheduler.py`
+
+### ADR-073 일괄 검증 ④ 데이터 · 설정 · 평가 검토: 이관은 DDL까지 한 트랜잭션, 평가 상한은 실제 호출만 세고, 설정 오류 · 알림은 값과 본문을 내보내지 않는다 — 2026-11-24 확정
+
+**배경**: 일괄 검증(ADR-033 · ADR-041)의 데이터 · 설정 · 평가 · 스케줄러 검토가 높음 1 · 중간 6 · 낮음 여럿을 냈다. 스케줄러 로그인 반복 · 잠금 빈틈은 ADR-072에서 고쳤다. 나머지를 재현해 보고 고쳤다. 이관 시험 둘은 옛 코드에서 실패하고 새 코드에서 통과하는 것을 확인했다.
+
+**결정**
+1. **이관은 한 트랜잭션**
+   - 이관 전용 엔진을 따로 연다. 드라이버의 자동 트랜잭션을 끄고 `BEGIN IMMEDIATE`를 직접 보낸다(SQLAlchemy 문서의 pysqlite 방법). DDL도 트랜잭션 안에서 돌아, 중간에 실패하면 더한 열까지 모두 되돌아간다.
+   - 외래 키 검사는 이관 동안 끄고(트랜잭션 밖에서), 확정 전에 `PRAGMA foreign_key_check`로 본다. 깨진 곳이 있으면 되돌린다. 감사 로그가 공고를 가리키는 실제 DB에서도 jobs를 batch로 다시 만드는 이관 · 되돌리기가 돈다.
+   - 두 명령이 동시에 이관하지 않게 `<db>.migrate.lock`을 기다려 쥔다.
+   - c3e8 되돌리기는 점수 없는 적합도가 있으면 스키마를 건드리기 전에 이유를 들어 멈춘다.
+   - 앱이 쓰는 엔진(WAL · busy_timeout · 외래 키 켬)은 그대로다.
+2. **평가 호출 상한은 실제 호출만**: `CachingAdapter(LlmBudget(CLI))` 순서로 감싸 캐시에서 읽은 것은 세지 않는다. 상한에 닿아도 멈추지 않는다. 캐시로 끝나는 공고는 계속 보고, 나머지는 "상한" 이유로 남긴다. 정답셋의 모든 공고가 결과나 이유를 남긴다. `--max-llm-calls`는 1 이상이다.
+3. **코드 검사에서 깨진 출력은 캐시에서 지운다**: CLI는 받았지만 해석(요구 · 점수 출력, 심판 판정 차례)에서 깨진 것은 그 공고 몫의 캐시를 지워 다음 실행이 다시 부른다. 캐시 파일은 임시 파일에 쓰고 바꿔 끼운다. 깨진 캐시 파일은 없는 것으로 보고 지운다.
+4. **정답셋 틀의 요구는 확인 전**: 내보낸 틀은 요구를 DB 값으로 미리 채우되 `"requirements_checked": false`를 붙인다. 사람이 고치고 true로 바꾸기 전에는 요구 정답을 "판정 전"(null)으로 본다. 키가 없는 줄은 사람이 직접 쓴 줄로 본다(형식 ADR-067에 선택 키 하나를 더함).
+5. **설정 오류는 키 이름과 종류만**: pydantic 검증 오류를 명령 입구에서 잡아 `키(오류 종류)`만 알린다. 오류 문구의 input_value에 비밀번호가 찍히던 길(`.env` 키 오타)을 막는다. 종료 코드 1이다.
+6. **알림은 본문을 보내지 않는다**
+   - 제목이 없는 공고(손으로 등록)는 본문 첫 줄 대신 "공고 #번호"다. 디스코드에 나간 글은 지울 수 없다.
+   - 제목의 대괄호는 전각으로 바꿔 링크 꼴이 되지 않게 한다.
+   - `http.client.HTTPException` · DB 오류도 "보내지 못함"(False)으로 끝난다. 수집 · 실행 결과는 그대로다.
+7. **잡지 않던 예외**
+   - 포트폴리오 링크를 urlsplit이 못 읽으면(`http://[::1`) 형식 오류로 알린다.
+   - 기준선 파일이 깨졌으면 ValueError로 이유를 알린다.
+   - 검색어의 제어 문자(NUL 등)는 지우고 찾는다. 두 글자 낱말 검색은 대소문자를 가리지 않는다.
+8. **되풀이하지 않는 것 · 덮지 않는 것**
+   - 공고 주소 거부 문구는 `//아이디:비밀번호@` 부분을 지우고 보인다.
+   - `oax export-facts`는 사실 그래프 파일 자체에 쓰지 않는다.
+   - git 무시에 `.env.*`(`.env.example`은 남김) · `*.migrate.lock` · `data/*.lock` · `facts-export.json`을 더했다.
+9. **파일 권한**: 명령이 여는 DB 파일(와 -wal · -shm)과 지원 실패 화면은 0600이다. 공고 본문 · 제안서가 들어 있다.
+10. **문서**: 종료 코드 설명의 자리(ADR-072에서 함께 고침) · `LlmEffort` 설명의 자리를 바로잡았다.
+
+**누가**: 에이전트 결정(검토 결과 재현, COMMON §1 · §4, S9, ADR-024 · ADR-066 · ADR-067 · ADR-069).
+
+**이유**
+- 1: 모든 명령이 `migrated_engine`을 거친다. 반쪽 이관이 남으면 손으로 SQL을 고치기 전까지 `oax` 전체가 멈춘다. 잠금 시간 초과 · Ctrl+C · 동시 시작이 실제 계기다.
+- 2 · 3: COMMON §4의 "평가셋 전체를 다시 돌린다"가 상한 때문에 몰래 부분 표본이 되면, 기준선 비교가 거짓말을 한다. 깨진 출력이 캐시에 남으면 프롬프트를 고치지 않는 한 같은 실패를 되풀이한다.
+- 4: 시스템 출력이 그대로 정답이 되는 것은 판정 경계(COMMON §1)를 거꾸로 넘는 것이다.
+- 5 · 6 · 8 · 9: 비밀값 · 공고 글이 로그 · 외부 서비스 · 다른 계정으로 나가는 길(S9)이다. 디스코드 · launchd 로그는 지울 수 없거나 오래 남는다.
+
+**버린 선택지**
+- 1을 "앱 엔진 전체를 transactional DDL로": 모든 쓰기의 트랜잭션 시작 방식이 바뀐다. 이관만 따로 연결을 연다.
+- 1에서 외래 키 검사를 켠 채 두기: 실제 데이터(감사 로그 있음)에서 batch 이관이 실패한다. 끈 대신 끝에 검사한다.
+- 2를 "상한에 닿으면 멈춤"(이전 구현): 남은 공고가 결과도 이유도 없이 빠진다.
+- 4를 "요구는 비워서 내보냄": 사람이 처음부터 다 적어야 한다. 미리 채우되 확인 표시를 따로 둔다.
+- 캐시 열쇠에 실제 모델 id 넣기: 열쇠는 부르기 전에 정해야 하는데, 별칭(`sonnet`)이 가리키는 모델은 부른 뒤에야 안다. 정확히 고정하려면 `OAX_LLM_MODEL`에 전체 모델 id를 넣는다(남은 한계).
+
+**남은 한계**: 캐시 열쇠의 모델은 설정 값(별칭이면 별칭)이다. 별칭이 가리키는 모델이 바뀌면 옛 결과를 읽는다.
+
+**고칠 곳**: `src/oax/infrastructure/db/migrate.py`(`migration_engine` · `check_foreign_keys` · 이관 잠금 · 파일 권한) · `engine.py`(`apply_connection_pragmas` 공개) · `migrations/env.py` · `migrations/versions/c3e8f1a2b9d4_*.py`, `src/oax/eval/run.py` · `gold.py` · `metrics.py`, `src/oax/cli.py`(설정 오류 · 평가 상한 · 사실 내보내기), `src/oax/settings.py`, `src/oax/application/notify.py`, `src/oax/infrastructure/notify/discord.py`, `src/oax/infrastructure/retrieval/index.py`, `src/oax/domain/portfolio.py` · `registration.py`, `src/oax/infrastructure/appliers/common.py`, `.gitignore`, 설계 문서 두 곳의 "일괄 검증" 절, 시험 `tests/test_db.py` · `test_eval_run.py` · `test_notify.py` · `test_retrieval.py` · `test_portfolio_catalog.py` · `test_intake.py` · `test_cli_settings.py`(새)

@@ -8,6 +8,7 @@
 - 멘션(@everyone 등)은 `allowed_mentions`로 끈다. 공고 제목에 든 글이 사람을 부르지 않게 한다.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -58,5 +59,12 @@ class DiscordNotifier:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                 return 200 <= response.status < 300
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ):
+            # HTTPException(BadStatusLine 등)은 OSError가 아니다(ADR-073).
             return False

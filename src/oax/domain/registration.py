@@ -131,15 +131,25 @@ _LISTING_URL_RULES: Mapping[Site, _ListingUrlRule] = {
 }
 
 
+_USERINFO = re.compile(r"//[^/?#]*@")
+
+
+def _without_userinfo(url: str) -> str:
+    """거부 문구에 되풀이할 주소. "//아이디:비밀번호@" 부분은 지운다(S9, ADR-073)."""
+    return _USERINFO.sub("//", url)
+
+
 def _split_web_url(url: str) -> SplitResult:
     """http(s) 전체 주소를 나눈다. 다른 모양이면 거부한다."""
+    shown = _without_userinfo(url)
     try:
         parts = urlsplit(url)
+        hostname = parts.hostname
     except ValueError as error:
-        raise InvalidRegistrationError(f"공고 주소를 읽을 수 없다: {url!r} ({error})") from error
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise InvalidRegistrationError(f"공고 주소를 읽을 수 없다: {shown!r} ({error})") from error
+    if parts.scheme not in ("http", "https") or not hostname:
         raise InvalidRegistrationError(
-            f"공고 주소는 http:// 또는 https://로 시작하는 전체 주소여야 한다: {url!r}"
+            f"공고 주소는 http:// 또는 https://로 시작하는 전체 주소여야 한다: {shown!r}"
         )
     if parts.username is not None or parts.password is not None:
         # 계정 정보가 든 주소는 저장하면 화면 · 자동 지원에 그대로 쓰인다. 거부 문구에 주소를

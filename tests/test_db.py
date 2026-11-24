@@ -15,7 +15,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from oax.infrastructure.db.engine import BUSY_TIMEOUT_MS, create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
-from oax.infrastructure.db.models import Attachment, AuditLogEntry, Base, Job, Proposal
+from oax.infrastructure.db.models import Attachment, AuditLogEntry, Base, FitResult, Job, Proposal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_TABLES = {
@@ -109,6 +109,66 @@ def test_first_migration_downgrades_and_reapplies(
     assert table_names(cli_engine) == {"alembic_version"}
 
     command.upgrade(developer_cli_config, "head")
+    assert table_names(cli_engine) == SCHEMA_TABLES | {"alembic_version"}
+    cli_engine.dispose()
+
+
+def test_failed_migration_leaves_no_half_applied_schema(
+    developer_cli_config: Config, tmp_path: Path
+) -> None:
+    """c3e8은 jobs에 열 셋을 더한 뒤 fit_results를 batch로 바꾼다. batch가 실패해도 더한 열이
+    남지 않아, 막은 것을 치우면 그대로 다시 올라간다(ADR-073)."""
+    command.upgrade(developer_cli_config, "7a3b9d0e5c62")
+    cli_engine = create_db_engine(tmp_path / "cli.db")
+    with cli_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE _alembic_tmp_fit_results (x INTEGER)"))
+
+    with pytest.raises(Exception, match="already exists"):
+        command.upgrade(developer_cli_config, "head")
+
+    columns = {column["name"] for column in inspect(cli_engine).get_columns("jobs")}
+    with cli_engine.connect() as connection:
+        version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    assert "failure_stage" not in columns
+    assert version == "7a3b9d0e5c62"
+
+    with cli_engine.begin() as connection:
+        connection.execute(text("DROP TABLE _alembic_tmp_fit_results"))
+    command.upgrade(developer_cli_config, "head")
+    assert table_names(cli_engine) == SCHEMA_TABLES | {"alembic_version"}
+    cli_engine.dispose()
+
+
+def test_downgrade_and_upgrade_work_with_audited_jobs(
+    developer_cli_config: Config, tmp_path: Path
+) -> None:
+    """감사 로그가 공고를 가리키는 실제 DB에서도 jobs를 batch로 다시 만드는 이관이 돈다."""
+    command.upgrade(developer_cli_config, "head")
+    cli_engine = create_db_engine(tmp_path / "cli.db")
+    add_audit_entry(cli_engine)
+
+    command.downgrade(developer_cli_config, "5b7e2c41a9d3-1")
+    command.upgrade(developer_cli_config, "head")
+
+    with Session(cli_engine) as session:
+        assert session.scalars(select(AuditLogEntry)).one().job_id == 1
+        assert session.scalars(select(Job)).one().body == "앱 개발 의뢰"
+    cli_engine.dispose()
+
+
+def test_downgrade_refuses_when_scores_are_missing(
+    developer_cli_config: Config, tmp_path: Path
+) -> None:
+    command.upgrade(developer_cli_config, "head")
+    cli_engine = create_db_engine(tmp_path / "cli.db")
+    with Session(cli_engine) as session:
+        job = add_job(session)
+        session.add(FitResult(job_id=job.id, method="ontology", score=None))
+        session.commit()
+
+    with pytest.raises(RuntimeError, match="score NOT NULL"):
+        command.downgrade(developer_cli_config, "c3e8f1a2b9d4-1")
+
     assert table_names(cli_engine) == SCHEMA_TABLES | {"alembic_version"}
     cli_engine.dispose()
 
@@ -297,3 +357,13 @@ def test_attachment_without_extraction_stores_sql_null(engine: Engine) -> None:
         stored = connection.execute(text("SELECT extracted_segments FROM attachments")).scalar()
 
     assert stored is None
+
+
+def test_command_database_files_are_private(tmp_path: Path) -> None:
+    """DB에는 공고 본문 · 제안서가 있어 나만 읽는다(ADR-073)."""
+    from oax.infrastructure.db.migrate import migrated_engine
+
+    with migrated_engine(tmp_path / "data" / "oax.db"):
+        pass
+
+    assert (tmp_path / "data" / "oax.db").stat().st_mode & 0o777 == 0o600

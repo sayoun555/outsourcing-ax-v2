@@ -556,3 +556,12 @@ def test_url_with_credentials_is_refused_without_echoing_them(url: str) -> None:
 
     assert "계정 정보" in str(caught.value)
     assert "pw" not in str(caught.value) and "user" not in str(caught.value)
+
+
+@pytest.mark.parametrize("url", ["https://user:secret-pw@", "ftp://user:secret-pw@example.com/1"])
+def test_refusal_never_repeats_the_account_in_the_url(url: str) -> None:
+    """http가 아니거나 호스트가 없어 거부할 때도 계정 정보를 되풀이하지 않는다(ADR-073)."""
+    with pytest.raises(InvalidRegistrationError) as caught:
+        JobRegistration(site=Site.WISHKET, url=url, body="본문")
+
+    assert "secret-pw" not in str(caught.value)

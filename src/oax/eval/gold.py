@@ -11,6 +11,10 @@
 
 - job: 공고 키(사이트:외부 id). DB가 바뀌어도 같은 공고를 가리킨다.
 - requirements: 공고가 실제로 요구하는 것(종류 · 값). 요구 추출 정확도의 정답이다.
+- requirements_checked(선택): 내보낸 틀은 요구를 DB 값(시스템이 뽑은 것)으로 미리 채우고 false를
+  붙인다. 사람이 고치고 true로 바꾸기 전에는 requirements를 "판정 전"(null)으로 본다. 그러지 않으면
+  시스템 출력이 그대로 정답이 되어 F1이 저절로 1.0이 된다(COMMON §1, ADR-073). 키가 없는 줄은 사람이
+  직접 쓴 줄로 본다.
 - fit: 지원할 만했는가. 적합도 일치율의 정답이다. 내보낼 때 결재 기록(지원 → true, 거절 → false)으로
   미리 채운다(ADR-013).
 - sentences: 제안서의 경력 주장 문장이 인용한 사실과 어긋나는지(fact_error). 제안서 사실 오류율과
@@ -28,6 +32,7 @@ from oax.domain.requirement import RequirementKind
 
 QUALITY_RANGE = range(1, 6)
 _KEYS = {"job", "requirements", "fit", "sentences", "quality"}
+_OPTIONAL_KEYS = {"requirements_checked"}
 
 
 class InvalidGoldError(ValueError):
@@ -71,14 +76,19 @@ def parse_gold_line(line: str, where: str) -> GoldCase:
         item = json.loads(line)
     except json.JSONDecodeError as error:
         raise InvalidGoldError(f"{where}: JSON이 아니다({error.msg})") from error
-    if not isinstance(item, dict) or set(item) != _KEYS:
-        raise InvalidGoldError(f"{where}: 키는 {', '.join(sorted(_KEYS))} 다섯 개여야 한다")
+    if not isinstance(item, dict) or not _KEYS <= set(item) <= _KEYS | _OPTIONAL_KEYS:
+        raise InvalidGoldError(
+            f"{where}: 키는 {', '.join(sorted(_KEYS))} 다섯 개(와 requirements_checked)여야 한다"
+        )
+    checked = item.get("requirements_checked", True)
+    if type(checked) is not bool:
+        raise InvalidGoldError(f"{where}: requirements_checked는 true · false다")
     job = item["job"]
     if not isinstance(job, str) or ":" not in job:
         raise InvalidGoldError(f"{where}: job은 '사이트:외부 id' 꼴이다")
     return GoldCase(
         job=job,
-        requirements=_requirements(item["requirements"], where),
+        requirements=_requirements(item["requirements"], where) if checked else None,
         fit=_optional_bool(item["fit"], "fit", where),
         sentences=_sentences(item["sentences"], where),
         quality=_quality(item["quality"], where),

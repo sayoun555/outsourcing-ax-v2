@@ -37,6 +37,8 @@ def failed(
         path = screenshots_dir / f"{label}-{datetime.now():%Y%m%d-%H%M%S}.png"
         try:
             page.screenshot(path=str(path), full_page=True)
+            # 화면에는 공고 본문 · 제안서가 찍힌다. 나만 읽는다(S9, ADR-073).
+            path.chmod(0o600)
             screenshot = path
         except PlaywrightError:
             screenshot = None

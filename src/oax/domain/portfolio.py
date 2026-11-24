@@ -90,12 +90,14 @@ class Portfolio:
 def _check_link(link: str) -> None:
     """링크는 http(s) 전체 주소만 받는다(S5). 지원서에 그대로 들어가므로 javascript: 같은 것을
     막는다."""
-    parts = urlsplit(link)
-    if (
-        parts.scheme not in ("http", "https")
-        or not parts.hostname
-        or any(c.isspace() for c in link)
-    ):
+    try:
+        parts = urlsplit(link)
+        hostname = parts.hostname
+    except ValueError as error:
+        # "http://[::1" 같은 주소는 urlsplit이 ValueError를 낸다. 목록 읽기가 트레이스백으로 멈추지
+        # 않게 형식 오류로 알린다(ADR-073).
+        raise InvalidPortfolioError(f"link를 주소로 읽을 수 없다: {link!r}") from error
+    if parts.scheme not in ("http", "https") or not hostname or any(c.isspace() for c in link):
         raise InvalidPortfolioError(f"link는 http:// 또는 https:// 전체 주소다: {link!r}")
 
 

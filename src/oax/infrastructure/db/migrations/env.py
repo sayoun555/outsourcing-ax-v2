@@ -1,13 +1,14 @@
 """Alembic 실행 환경.
 
 `upgrade_to_head`가 넘긴 연결이 있으면 그것을 쓰고, 없으면(개발자가 `uv run alembic ...`을 실행)
-oax 설정의 DB 경로(`OAX_DB_PATH`)를 같은 엔진 설정(WAL·busy_timeout)으로 연다.
+oax 설정의 DB 경로(`OAX_DB_PATH`)를 이관 전용 엔진(DDL도 한 트랜잭션, 외래 키 검사 끔)으로 연다.
+어느 쪽이든 끝나기 전에 외래 키를 확인한다(ADR-073).
 """
 
 from alembic import context
 from sqlalchemy import Connection
 
-from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import check_foreign_keys, migration_engine
 from oax.infrastructure.db.models import Base
 from oax.settings import Settings
 
@@ -17,12 +18,13 @@ def run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=Base.metadata, render_as_batch=True)
     with context.begin_transaction():
         context.run_migrations()
+        check_foreign_keys(connection)
 
 
 def run_migrations_on_configured_database() -> None:
-    engine = create_db_engine(Settings().db_path)
+    engine = migration_engine(str(Settings().db_path))
     try:
-        with engine.connect() as connection:
+        with engine.begin() as connection:
             run_migrations(connection)
     finally:
         engine.dispose()

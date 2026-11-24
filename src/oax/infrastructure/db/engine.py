@@ -17,11 +17,11 @@ BUSY_TIMEOUT_MS = 5000
 
 def create_db_engine(db_path: Path) -> Engine:
     engine = create_engine(URL.create("sqlite", database=str(db_path)))
-    event.listen(engine, "connect", _apply_connection_pragmas)
+    event.listen(engine, "connect", apply_connection_pragmas)
     return engine
 
 
-def _apply_connection_pragmas(
+def apply_connection_pragmas(
     dbapi_connection: SQLiteConnection, _connection_record: ConnectionPoolEntry
 ) -> None:
     # WAL로 바꾸는 일도 잠금이 필요하니 기다리는 시간을 먼저 정한다.

@@ -29,6 +29,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # 점수 없는 적합도(맞춰 볼 요구 없음)가 있으면 NOT NULL로 되돌릴 수 없다. 스키마를 건드리기 전에
+    # 이유를 들어 멈춘다(ADR-073).
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM fit_results WHERE score IS NULL").first():
+        raise RuntimeError("점수가 없는 적합도 결과가 있어 score NOT NULL로 되돌릴 수 없다")
     with op.batch_alter_table("fit_results") as batch_op:
         batch_op.alter_column("score", existing_type=sa.Float(), nullable=False)
     with op.batch_alter_table("jobs") as batch_op:

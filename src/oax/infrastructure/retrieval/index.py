@@ -172,7 +172,9 @@ class SearchIndex:
         }
 
     def _keyword_ranking(self, query: str, allowed: set[str]) -> list[str]:
-        words = list(dict.fromkeys(query.split()))
+        # 제어 문자(NUL 등)는 FTS5 식을 깨뜨려 초안 단계가 실패한다. 지우고 찾는다(ADR-073).
+        printable = "".join(c if c.isprintable() else " " for c in query)
+        words = list(dict.fromkeys(printable.split()))
         long_words = [word for word in words if len(word) >= _FTS_MIN_CHARS]
         short_words = [word for word in words if len(word) < _FTS_MIN_CHARS]
         ranked: list[str] = []
@@ -185,10 +187,13 @@ class SearchIndex:
             )
             ranked = [key for (key,) in rows if key in allowed]
         if short_words:
+            # 두 글자 이하 낱말도 대소문자를 가리지 않는다("ai"로 "AI"를 찾는다, trigram FTS처럼).
+            lowered = [word.lower() for word in short_words]
             counts = []
             for key, text in self._db.execute("SELECT key, text FROM documents"):
                 if key in allowed and key not in ranked:
-                    found = sum(1 for word in short_words if word in text)
+                    folded = text.lower()
+                    found = sum(1 for word in lowered if word in folded)
                     if found:
                         counts.append((-found, key))
             ranked.extend(key for _, key in sorted(counts))

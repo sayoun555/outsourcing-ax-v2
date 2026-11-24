@@ -5,12 +5,18 @@
   정답셋에 있는 공고는 빼서, 고쳐 둔 판정을 덮지 않는다.
 - 평가 실행(`oax eval run`): 정답셋 공고마다 요구 추출 · v1식 점수 · 심판을 실제 CLI로 다시 돌린다.
   결과는 "모델 · effort · 목적 · 프롬프트 · 입력 · 스키마"의 지문(SHA-256)을 열쇠로 캐시한다. 같은
-  열쇠면 캐시에서 읽고 구독을 쓰지 않는다. 형식이 깨진 출력은 캐시하지 않는다.
+  열쇠면 캐시에서 읽고 구독을 쓰지 않는다. 형식이 깨진 출력은 캐시하지 않는다. CLI 쪽에서 깨진
+  것뿐 아니라, 캐시에 쓴 뒤 코드 검사(요구 · 점수 · 심판 출력 해석)에서 깨진 것도 지운다
+  (ADR-073).
+- 호출 상한은 실제로 CLI를 부른 수(캐시에 없던 것)만 센다. 부르는 쪽이
+  `CachingAdapter(LlmBudget(…))`로 감싼다. 상한에 닿아도 멈추지 않고, 캐시로 끝나는 공고는 계속
+  보고 나머지는 "상한"으로 남긴다.
 - 온톨로지 점수는 다시 뽑은 요구로 코드가 다시 계산한다(LLM 없음).
 """
 
 import hashlib
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +28,7 @@ from sqlalchemy.orm import Session
 from oax.application.decisions import DECISION_ACTION
 from oax.application.extract import AttachmentText, JobText, extract_requirements
 from oax.application.fit_baseline import EmptyProfileError, score_like_v1
-from oax.application.pipeline_steps import LlmBudget, segment_from
+from oax.application.pipeline_steps import segment_from
 from oax.domain.facts import FactGraph
 from oax.domain.fit import FitMethod, FitRequirement, fit_by_ontology
 from oax.domain.ontology import Ontology
@@ -30,7 +36,13 @@ from oax.eval.gold import GoldCase, gold_line
 from oax.eval.judge import JudgeFailure, JudgeInput, Judgment, judge
 from oax.eval.metrics import Observation
 from oax.infrastructure.db.models import Attachment, AuditLogEntry, Job, Proposal, Requirement
-from oax.infrastructure.llm.adapter import LlmAdapter, LlmCallError, LlmRequest, StructuredOutput
+from oax.infrastructure.llm.adapter import (
+    LlmAdapter,
+    LlmCallError,
+    LlmRequest,
+    MalformedLlmOutputError,
+    StructuredOutput,
+)
 
 # 결과 캐시
 
@@ -44,6 +56,8 @@ class CachingAdapter:
     model_key: str
     hits: int = 0
     misses: int = 0
+    written: list[Path] = field(default_factory=list)
+    """이번 실행에서 캐시에 쓴 파일. 코드 검사에서 깨진 것으로 드러나면 지운다."""
 
     def key(self, request: LlmRequest) -> str:
         material = json.dumps(
@@ -61,17 +75,42 @@ class CachingAdapter:
 
     def run(self, request: LlmRequest) -> StructuredOutput:
         path = self.cache_dir / f"{self.key(request)}.json"
-        if path.is_file():
+        cached = _read_cached(path)
+        if cached is not None:
             self.hits += 1
-            return json.loads(path.read_text(encoding="utf-8"))["output"]
+            return cached
         output = self.inner.run(request)
         self.misses += 1
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(
+        # 쓰다 멈춰도 반쪽 파일이 남지 않게 임시 파일에 쓰고 바꿔 끼운다.
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(
             json.dumps({"purpose": request.purpose, "output": output}, ensure_ascii=False),
             encoding="utf-8",
         )
+        os.replace(temporary, path)
+        self.written.append(path)
         return output
+
+    def forget_since(self, mark: int) -> None:
+        """mark(그때까지 쓴 수) 뒤에 쓴 캐시를 지운다. 다음 실행이 다시 부른다."""
+        for path in self.written[mark:]:
+            path.unlink(missing_ok=True)
+        del self.written[mark:]
+
+
+def _read_cached(path: Path) -> StructuredOutput | None:
+    """캐시 파일의 결과. 없거나 깨졌으면(손상 · 옛 형식) None이고, 깨진 파일은 지운다."""
+    if not path.is_file():
+        return None
+    try:
+        output = json.loads(path.read_text(encoding="utf-8"))["output"]
+    except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError):
+        output = None
+    if not isinstance(output, dict):
+        path.unlink(missing_ok=True)
+        return None
+    return output
 
 
 # 정답셋 틀 내보내기
@@ -108,6 +147,8 @@ def export_template(session: Session, *, exclude: set[str]) -> list[str]:
                     "job": key,
                     "requirements": [{"kind": kind, "value": value} for kind, value in requirements]
                     or None,
+                    # 시스템이 뽑은 값이다. 사람이 고치고 true로 바꿔야 정답이 된다(ADR-073).
+                    "requirements_checked": False,
                     "fit": fit,
                     "sentences": sentences or None,
                     "quality": None,
@@ -146,9 +187,10 @@ def run_eval(
     *,
     facts: FactGraph,
     ontology: Ontology,
-    max_llm_calls: int,
 ) -> EvalRun:
-    budget = LlmBudget(adapter, max_llm_calls)
+    """호출 상한은 adapter가 건다(`CachingAdapter(LlmBudget(…))`). 상한에 닿아도 끝까지 돌아, 캐시로
+    끝나는 공고는 보고 나머지는 이유와 함께 건너뛴다. 정답셋의 모든 공고가 결과나 이유를 남긴다."""
+    cache = adapter if isinstance(adapter, CachingAdapter) else None
     run = EvalRun()
     for case in cases:
         loaded = _load_case(engine, case)
@@ -156,14 +198,24 @@ def run_eval(
             run.skipped.append((case.job, "DB에 없는 공고"))
             continue
         job_text, judge_input = loaded
+        mark = len(cache.written) if cache else 0
         try:
-            run.observations.append(_observe(budget, case.job, job_text, facts, ontology))
-            if judge_input is not None:
-                run.judgments.extend(judge(budget, [with_cited_facts(judge_input, facts)]))
+            observation = _observe(adapter, case.job, job_text, facts, ontology)
         except LlmCallError as error:
+            if cache is not None and isinstance(error, MalformedLlmOutputError):
+                cache.forget_since(mark)
             run.skipped.append((case.job, str(error)))
-            if budget.remaining <= 0:
-                break
+            continue
+        run.observations.append(observation)
+        if judge_input is None:
+            continue
+        mark = len(cache.written) if cache else 0
+        results = judge(adapter, [with_cited_facts(judge_input, facts)])
+        if cache is not None and any(
+            isinstance(result, JudgeFailure) and result.is_format for result in results
+        ):
+            cache.forget_since(mark)
+        run.judgments.extend(results)
     return run
 
 

@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from sqlalchemy import Engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from oax.application.inbox import display_title
 from oax.domain.fit import FitMethod
 from oax.domain.text import contains_contact
 from oax.infrastructure.db.models import FitResult, Job
@@ -43,10 +43,13 @@ class JobLine:
     score: float | None
 
 
-def _safe_title(job_id: int, title: str) -> str:
-    if contains_contact(title):
+def _safe_title(job_id: int, title: str | None) -> str:
+    """사이트 제목만 보낸다. 손으로 넣은 공고(제목 없음)는 본문 첫 줄 대신 "공고 #번호"다.
+    디스코드에 나간 글은 지울 수 없다(E10 · ADR-066 · ADR-073). 대괄호는 링크 꼴이 되지 않게
+    막는다."""
+    if not title or contains_contact(title):
         return f"공고 #{job_id}"
-    title = " ".join(title.split())
+    title = " ".join(title.split()).replace("[", "［").replace("]", "］")
     return title if len(title) <= MAX_TITLE_CHARS else title[: MAX_TITLE_CHARS - 1] + "…"
 
 
@@ -64,7 +67,7 @@ def load_job_lines(engine: Engine, job_ids: Iterable[int]) -> list[JobLine]:
             ).all()
         )
         return [
-            JobLine(job.id, job.site, _safe_title(job.id, display_title(job)), scores.get(job.id))
+            JobLine(job.id, job.site, _safe_title(job.id, job.title), scores.get(job.id))
             for job in jobs
         ]
 
@@ -95,7 +98,11 @@ def notify_jobs(
     """보냈으면 True, 실패면 False, 보낼 것이 없거나 알림이 꺼져 있으면 None이다."""
     if notifier is None:
         return None
-    content = compose(heading, load_job_lines(engine, job_ids), base_url)
+    try:
+        content = compose(heading, load_job_lines(engine, job_ids), base_url)
+    except SQLAlchemyError:
+        # 알림은 곁가지다. DB를 못 읽어도 수집 · 실행 결과는 그대로 둔다(E10, ADR-073).
+        return False
     if content is None:
         return None
     return notifier.send(content)

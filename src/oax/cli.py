@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -38,6 +39,7 @@ from oax.application.notify import (
     web_base_url,
 )
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, RunReport, run_pipeline
+from oax.application.pipeline_steps import LlmBudget
 from oax.application.portfolio_catalog import (
     add_portfolio,
     load_catalog,
@@ -100,7 +102,17 @@ _EVAL_REFUSED = "평가하지 않았다"
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except ValidationError as error:
+        # pydantic 오류 문구에는 입력값(input_value)이 들어 있다. `.env` 키 이름을 틀리면 비밀번호가
+        # 그대로 찍히므로, 키 이름과 오류 종류만 알린다(S9, ADR-073).
+        problems = ", ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}({item['type']})"
+            for item in error.errors()
+        )
+        print(f"설정(.env · 환경 변수)이 잘못됐다: {problems}", file=sys.stderr)
+        return EXIT_INPUT_REFUSED
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -633,6 +645,8 @@ def _run_eval_export(args: argparse.Namespace) -> int:
 
 def _run_eval_run(args: argparse.Namespace) -> int:
     settings = Settings()
+    if args.max_llm_calls < 1:
+        return _refuse(_EVAL_REFUSED, f"--max-llm-calls는 1 이상이다: {args.max_llm_calls}")
     try:
         cases = load_gold(settings.eval_gold_dir.glob("*.jsonl"))
         if not cases:
@@ -645,10 +659,10 @@ def _run_eval_run(args: argparse.Namespace) -> int:
     with migrated_engine(settings.db_path) as engine:
         model_key = f"{settings.llm_model}/{settings.llm_effort}"
         inner = ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine))
-        adapter = CachingAdapter(inner, settings.eval_cache_dir, model_key)
-        run = run_eval(
-            engine, adapter, cases, facts=facts, ontology=ontology, max_llm_calls=args.max_llm_calls
-        )
+        # 상한은 캐시에 없어 실제로 부른 것만 센다(ADR-073).
+        budget = LlmBudget(inner, args.max_llm_calls)
+        adapter = CachingAdapter(budget, settings.eval_cache_dir, model_key)
+        run = run_eval(engine, adapter, cases, facts=facts, ontology=ontology)
     metrics = compute_metrics(cases, run.observations)
     agreement_result = agreement(cases, run.judgments)
     print(_describe_metrics(metrics))
@@ -809,6 +823,9 @@ def _describe_draft(draft: FactDraft, facts_path: Path) -> str:
 
 def _run_export_facts(args: argparse.Namespace) -> int:
     facts_path = Settings().facts_path
+    if args.output.resolve() == facts_path.resolve():
+        # 검수한 사실 그래프(YAML)를 내보내기 JSON으로 덮지 않는다(ADR-073).
+        return _refuse(_EXPORT_REFUSED, f"사실 그래프 파일에는 내보내지 않는다: {facts_path}")
     try:
         graph = parse_facts_yaml(facts_path.read_text(encoding="utf-8"))
         write_facts_export(graph, args.output)

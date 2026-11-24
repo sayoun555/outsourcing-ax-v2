@@ -85,6 +85,11 @@ def test_yaml_round_trip_keeps_every_field() -> None:
             "link는",
         ),
         ("{id: a, title: t, link: 'www.x.com', site_numbers: {}, fact_ids: [x]}", "link는"),
+        # urlsplit이 ValueError를 내는 주소도 형식 오류다(ADR-073).
+        (
+            "{id: a, title: t, link: 'http://[::1', site_numbers: {}, fact_ids: [x]}",
+            "주소로 읽을 수 없다",
+        ),
         (
             "{id: a, title: t, link: null, site_numbers: {kmong: '1'}, fact_ids: [x]}",
             "모르는 사이트",

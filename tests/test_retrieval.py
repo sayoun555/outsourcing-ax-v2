@@ -169,3 +169,11 @@ def test_real_model_finds_korean_meaning(tmp_path: Path) -> None:
         hits = opened.search("의료 기관 일정 관리")
 
     assert keys(hits)[0] == "fact:clinic"
+
+
+def test_control_characters_and_short_word_case_do_not_break_search(index: SearchIndex) -> None:
+    """NUL이 든 검색어로 FTS 식이 깨지지 않고, 두 글자 낱말은 대소문자를 가리지 않는다(ADR-073)."""
+    index.add(doc("ai", "AI 상담 챗봇을 만들었다"))
+
+    assert index.search("병원\x00예약")
+    assert "fact:ai" in keys(index.search("ai"))

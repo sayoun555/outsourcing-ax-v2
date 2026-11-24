@@ -168,11 +168,15 @@ class Regression:
 def load_baseline(path: Path) -> Baseline | None:
     if not path.is_file():
         return None
-    document = json.loads(path.read_text(encoding="utf-8"))
-    return Baseline(
-        {name: float(value) for name, value in document["metrics"].items()},
-        float(document.get("tolerance", 0.0)),
-    )
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        return Baseline(
+            {name: float(value) for name, value in document["metrics"].items()},
+            float(document.get("tolerance", 0.0)),
+        )
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError, ValueError) as error:
+        # 손으로 고치다 깨진 기준선을 트레이스백 대신 이유로 알린다(ADR-073).
+        raise ValueError(f"기준선 파일 형식이 깨졌다({path}): {type(error).__name__}") from error
 
 
 def baseline_json(metrics: Mapping[str, Metric], tolerance: float = 0.0) -> str:

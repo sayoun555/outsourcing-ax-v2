@@ -203,3 +203,37 @@ def test_pipeline_run_notifies_jobs_that_need_approval(
 
     content = str(_FakeWebhook.received[0]["content"])
     assert "결재할 공고" in content and "거절된 공고" not in content
+
+
+# 일괄 검증 ④(ADR-073)
+
+
+def test_job_without_a_title_sends_no_body_text(engine: Engine, webhook: str) -> None:
+    """손으로 넣은 공고는 제목이 없다. 본문 첫 줄 대신 번호만 보낸다."""
+    job_id = add_job(engine, 3, None)
+
+    notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, [job_id], BASE)
+
+    content = str(_FakeWebhook.received[0]["content"])
+    assert f"공고 #{job_id}" in content
+    assert CONTACT_BODY.splitlines()[0].strip()[:10] not in content
+
+
+def test_link_shaped_title_is_not_a_link(engine: Engine, webhook: str) -> None:
+    job_id = add_job(engine, 5, "[여기를 누르세요](https://evil.example)")
+
+    notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, [job_id], BASE)
+
+    assert "[여기를 누르세요](" not in str(_FakeWebhook.received[0]["content"])
+
+
+def test_http_protocol_error_is_a_failed_send(monkeypatch: pytest.MonkeyPatch) -> None:
+    import http.client
+    import urllib.request
+
+    def broken(*args: object, **kwargs: object) -> object:
+        raise http.client.BadStatusLine("x")
+
+    monkeypatch.setattr(urllib.request, "urlopen", broken)
+
+    assert DiscordNotifier("https://discord.com/api/webhooks/1/abc").send("안녕") is False

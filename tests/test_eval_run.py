@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from oax.application.pipeline_steps import LlmBudget
 from oax.cli import EXIT_INPUT_REFUSED, EXIT_OK, main
 from oax.domain.facts import Fact, FactGraph
 from oax.domain.ontology import parse_ontology_yaml
@@ -199,7 +200,7 @@ def test_run_reproduces_steps_and_second_run_uses_only_the_cache(
         FakeLlmAdapter([EXTRACTION, BASELINE, JUDGE]), tmp_path / "cache", "sonnet/medium"
     )
 
-    first = run_eval(engine, first_adapter, cases, facts=FACTS, ontology=ONTOLOGY, max_llm_calls=10)
+    first = run_eval(engine, first_adapter, cases, facts=FACTS, ontology=ONTOLOGY)
 
     (observation,) = first.observations
     assert observation.evidence_confirmed == 1 and observation.evidence_discarded == 1
@@ -212,9 +213,7 @@ def test_run_reproduces_steps_and_second_run_uses_only_the_cache(
     # 같은 모델 · 같은 입력: 가짜 어댑터에 남은 결과가 없어도 캐시만으로 끝난다(호출 0회).
     empty = FakeLlmAdapter([])
     second_adapter = CachingAdapter(empty, tmp_path / "cache", "sonnet/medium")
-    second = run_eval(
-        engine, second_adapter, cases, facts=FACTS, ontology=ONTOLOGY, max_llm_calls=10
-    )
+    second = run_eval(engine, second_adapter, cases, facts=FACTS, ontology=ONTOLOGY)
 
     assert empty.requests == []
     assert (second_adapter.hits, second_adapter.misses) == (3, 0)
@@ -225,7 +224,7 @@ def test_judge_sees_the_cited_fact_text(engine: Engine, tmp_path: Path) -> None:
     seed(engine)
     fake = FakeLlmAdapter([EXTRACTION, BASELINE, JUDGE])
 
-    run_eval(engine, fake, gold_cases()[:1], facts=FACTS, ontology=ONTOLOGY, max_llm_calls=10)
+    run_eval(engine, fake, gold_cases()[:1], facts=FACTS, ontology=ONTOLOGY)
 
     assert (
         "- booking-api: Spring Boot로 병원 예약 API를 만들어 납품했다"
@@ -237,10 +236,56 @@ def test_call_cap_stops_the_run(engine: Engine, tmp_path: Path) -> None:
     seed(engine)
     fake = FakeLlmAdapter([EXTRACTION])
 
-    run = run_eval(engine, fake, gold_cases()[:1], facts=FACTS, ontology=ONTOLOGY, max_llm_calls=1)
+    run = run_eval(engine, LlmBudget(fake, 1), gold_cases()[:1], facts=FACTS, ontology=ONTOLOGY)
 
     assert run.observations == []
     assert "상한" in run.skipped[0][1]
+
+
+def test_cap_counts_only_real_calls_and_cached_jobs_still_run(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """캐시에서 읽은 것은 상한에 세지 않는다. 상한에 닿아도 캐시로 끝나는 공고는 본다(ADR-073)."""
+    seed(engine)
+    cases = gold_cases()[:1]
+    warm = CachingAdapter(FakeLlmAdapter([EXTRACTION, BASELINE, JUDGE]), tmp_path, "m")
+    run_eval(engine, warm, cases, facts=FACTS, ontology=ONTOLOGY)
+
+    empty = FakeLlmAdapter([])
+    capped = CachingAdapter(LlmBudget(empty, 1), tmp_path, "m")
+    run = run_eval(engine, capped, cases, facts=FACTS, ontology=ONTOLOGY)
+
+    assert len(run.observations) == 1 and run.skipped == []
+    assert (capped.hits, capped.misses, empty.requests) == (3, 0, [])
+
+
+def test_output_broken_by_the_code_check_is_removed_from_the_cache(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """CLI는 받았지만 해석에서 깨진 출력(판정 차례가 어긋난 심판)은 다음 실행에서 다시 부른다."""
+    seed(engine)
+    cases = gold_cases()[:1]
+    wrong_index = {"quality": 4, "sentences": [{"index": 0, "fact_error": False}]}
+    first = CachingAdapter(FakeLlmAdapter([EXTRACTION, BASELINE, wrong_index]), tmp_path, "m")
+
+    run = run_eval(engine, first, cases, facts=FACTS, ontology=ONTOLOGY)
+
+    assert run.judgments[0].is_format  # type: ignore[union-attr]
+    assert len(list(tmp_path.glob("*.json"))) == 2  # 요구 · 점수만 남는다
+    second_inner = FakeLlmAdapter([JUDGE])
+    second = CachingAdapter(second_inner, tmp_path, "m")
+    rerun = run_eval(engine, second, cases, facts=FACTS, ontology=ONTOLOGY)
+    assert len(second_inner.requests) == 1
+    assert rerun.judgments[0].quality == 4  # type: ignore[union-attr]
+
+
+def test_broken_cache_file_is_a_miss_not_a_crash(tmp_path: Path) -> None:
+    inner = FakeLlmAdapter([{"answer": 2}])
+    cached = CachingAdapter(inner, tmp_path, "m")
+    (tmp_path / f"{cached.key(request())}.json").write_text("{깨짐", encoding="utf-8")
+
+    assert cached.run(request()) == {"answer": 2}
+    assert len(inner.requests) == 1
 
 
 # 명령줄
@@ -272,3 +317,37 @@ def test_run_command_refuses_without_gold(
 
     assert main(["eval", "run"]) == EXIT_INPUT_REFUSED
     assert "정답셋이 없다" in capsys.readouterr().err
+
+
+# 정답셋 틀 · 기준선 · 명령줄(ADR-073)
+
+
+def test_prefilled_requirements_are_not_gold_until_checked(engine: Engine) -> None:
+    """시스템이 뽑은 요구를 그대로 정답으로 쓰면 F1이 저절로 1.0이 된다."""
+    seed(engine)
+    with Session(engine) as session:
+        line = export_template(session, exclude=set())[0]
+
+    assert json.loads(line)["requirements_checked"] is False
+    assert parse_gold_line(line, "x").requirements is None
+    checked = line.replace('"requirements_checked": false', '"requirements_checked": true')
+    assert parse_gold_line(checked, "x").requirements is not None
+
+
+def test_broken_baseline_is_a_reason_not_a_traceback(tmp_path: Path) -> None:
+    from oax.eval.metrics import load_baseline
+
+    path = tmp_path / "baseline.json"
+    path.write_text('{"tolerance": 0}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="기준선 파일 형식이 깨졌다"):
+        load_baseline(path)
+
+
+def test_run_command_refuses_a_cap_below_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["eval", "run", "--max-llm-calls", "0"]) == EXIT_INPUT_REFUSED
+    assert "1 이상" in capsys.readouterr().err
