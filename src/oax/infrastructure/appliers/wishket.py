@@ -1,0 +1,143 @@
+"""위시켓 지원기(설계 E3 · A-R22.1 · S3, ADR-063). v1 `services/wishket/apply.py`의 순서와 셀렉터를
+따른다.
+
+1. 지원 폼(`<공고 주소>/proposal/apply/`)을 연다. 공고 상세로 돌려보내지거나 "지원 취소" · "제안서
+   수정"이 보이면 이미 지원한 공고다.
+2. 금액(원, 쉼표) · 기간(일) · 본문 · 추가 질문 답을 넣는다.
+3. 포트폴리오: 번호가 있으면 "예"를 고르고 모달에서 번호마다 고른 뒤 확인한다. 고를 번호가 화면에
+   없으면 제출하지 않고 실패로 둔다(엉뚱한 포트폴리오로 지원하지 않는다). 번호가 없으면 "아니요"다.
+4. 약관 동의를 체크한다.
+5. 제출(auto): "프로젝트 지원" → 확인 모달의 "제출하기". 지원 페이지를 벗어나면 제출된 것이다.
+   manual: 버튼을 누르지 않고 사람이 제출하기를 기다린다(지원 페이지를 벗어날 때까지).
+
+어느 단계든 실패하면 화면을 남기고 실패로 돌려준다. 다시 시도하지 않는다(두 번 제출 위험, S3).
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
+
+from oax.application.auto_apply import ApplyForm, ApplyOutcome, OutcomeKind
+from oax.infrastructure.appliers.common import (
+    attribute_selector,
+    failed,
+    wait_to_leave,
+    won_text,
+)
+from oax.infrastructure.collectors.base import CollectError, PageFetchError
+from oax.infrastructure.collectors.browser import BrowserSession
+from oax.infrastructure.collectors.wishket import WishketPages
+
+APPLY_PATH = "/proposal/apply/"
+_ALREADY_APPLIED = (
+    "button:has-text('지원 취소'), button:has-text('제안서 수정'), a:has-text('제안서 수정'), "
+    ":text('이미 지원한')"
+)
+_FORM_READY_MS = 10_000
+_MODAL_MS = 5_000
+_LEAVE_AFTER_SUBMIT_MS = 15_000
+
+
+@dataclass(frozen=True)
+class WishketApplier:
+    session: BrowserSession
+    pages: WishketPages
+    screenshots_dir: Path
+    human_wait_ms: int
+
+    def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
+        label = "wishket-" + form.job_url.rstrip("/").rsplit("/", 1)[-1]
+        try:
+            self.pages.ensure_logged_in()
+            page = self.session.goto(form.job_url.rstrip("/") + APPLY_PATH)
+        except (CollectError, PageFetchError) as error:
+            return failed(None, self.screenshots_dir, label, str(error))
+        page.on("dialog", lambda dialog: dialog.accept())
+        if APPLY_PATH not in page.url or page.locator(_ALREADY_APPLIED).count() > 0:
+            return ApplyOutcome(OutcomeKind.ALREADY_APPLIED, "사이트에 이미 지원돼 있다")
+        try:
+            page.wait_for_selector('input[name="budget"]', timeout=_FORM_READY_MS)
+        except PlaywrightError:
+            return failed(page, self.screenshots_dir, label, "지원 폼을 찾지 못했다(셀렉터 확인)")
+        try:
+            problem = _fill(page, form)
+        except PlaywrightError as error:
+            problem = f"폼을 채우지 못했다({type(error).__name__})"
+        if problem is not None:
+            return failed(page, self.screenshots_dir, label, problem)
+        if not submit:
+            if wait_to_leave(page, APPLY_PATH, self.human_wait_ms):
+                return ApplyOutcome(OutcomeKind.SUBMITTED, "사람이 제출했다")
+            return ApplyOutcome(OutcomeKind.NOT_SUBMITTED, "기다리는 동안 제출하지 않았다")
+        return _submit(page, self.screenshots_dir, label)
+
+
+def _fill(page: Page, form: ApplyForm) -> str | None:
+    """폼을 채운다. 제출하면 안 되는 문제가 있으면 그 이유를 돌려준다."""
+    page.locator('input[name="budget"]').first.fill(won_text(form.price_won))
+    term = page.locator('input[name="term"]')
+    if term.count() == 0:
+        return "기간 칸을 찾지 못했다"
+    term.first.fill(str(form.period_days))
+    body = page.locator("#apply_body")
+    if body.count() == 0:
+        return "제안서 본문 칸을 찾지 못했다"
+    body.first.fill(form.body)
+    for field_name, answer in form.custom_answers.items():
+        target = page.locator(
+            f"{attribute_selector('name', field_name)}, {attribute_selector('id', field_name)}"
+        )
+        if target.count() == 0:
+            return f"추가 질문 칸을 찾지 못했다: {field_name}"
+        target.first.fill(answer)
+    problem = _choose_portfolios(page, form.portfolio_numbers)
+    if problem is not None:
+        return problem
+    agreement = page.locator('input[name="apply_checkbox"]')
+    if agreement.count() > 0 and not agreement.first.is_checked():
+        agreement.first.evaluate("element => element.click()")
+    return None
+
+
+def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
+    answer = "True" if numbers else "False"
+    radio = page.locator(f'input[name="has_related_portfolio"][value="{answer}"]')
+    if radio.count() > 0:
+        radio.first.evaluate("element => element.click()")
+    if not numbers:
+        return None
+    page.locator(".btn-select-related-portfolio").first.evaluate("element => element.click()")
+    page.wait_for_selector("#select_portfolio_btn", state="visible", timeout=_MODAL_MS)
+    for number in numbers:
+        box = page.locator(f".portfolio-box{attribute_selector('data-portfolio', number)}")
+        if box.count() == 0:
+            return f"포트폴리오 번호 {number}가 위시켓 목록에 없다"
+        box.first.evaluate("element => element.click()")
+    page.locator("#select_portfolio_btn").first.evaluate("element => element.click()")
+    page.wait_for_selector("#select_portfolio_btn", state="hidden", timeout=_MODAL_MS)
+    return None
+
+
+def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
+    try:
+        review = page.locator("#proposal_review_btn")
+        if review.count() == 0:
+            review = page.locator("button:has-text('프로젝트 지원')")
+        review.first.click()
+        page.wait_for_selector("#confirm_apply_btn", state="visible", timeout=_MODAL_MS)
+        page.locator("#confirm_apply_btn").first.click()
+    except PlaywrightError as error:
+        return failed(
+            page, screenshots_dir, label, f"제출 버튼을 누르지 못했다({type(error).__name__})"
+        )
+    if wait_to_leave(page, APPLY_PATH, _LEAVE_AFTER_SUBMIT_MS):
+        return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다")
+    errors = [
+        text.strip()
+        for text in page.locator(".form-error, .help-block-error, .text-danger").all_inner_texts()
+        if text.strip()
+    ]
+    reason = "제출 뒤에도 지원 페이지에 남았다" + (f": {errors[0][:80]}" if errors else "")
+    return failed(page, screenshots_dir, label, reason)

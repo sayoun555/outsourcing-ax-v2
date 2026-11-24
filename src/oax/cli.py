@@ -3,7 +3,8 @@
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
 한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
 `oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16),
-`oax stats`(처리 현황, A-R4.3), `oax schedule`(주기 수집 · 마감 확인, E7)이다.
+`oax stats`(처리 현황, A-R4.3), `oax schedule`(주기 수집 · 마감 확인, E7),
+`oax apply`(자동 지원 한 번, A-R22 · E3)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from oax.application.apply_command import apply_job
+from oax.application.auto_apply import ApplyOutcome, ApplyRefusedError, OutcomeKind
 from oax.application.collect import CollectReport, run_collection
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
@@ -59,7 +62,9 @@ EXIT_LLM_CALL_FAILED = 3
 기록은 `llm_runs`에 남는다. 2는 argparse가 잘못된 명령줄에 쓰므로 건너뛴다."""
 EXIT_COLLECT_FAILED = 4
 EXIT_RUN_LOCKED = 5
-"""다른 `oax run`이 돌고 있어 시작하지 않았다(D16)."""
+"""다른 `oax run`(또는 자동 지원)이 돌고 있어 시작하지 않았다(D16)."""
+EXIT_APPLY_NOT_SUBMITTED = 6
+"""자동 지원이 제출하지 못했다(실패 · 사람이 제출하지 않음). 이유와 스크린샷 경로를 알린다."""
 """수집 한 번이 통째로 실패했다(로그인 실패 · 첫 목록을 못 읽음 · 브라우저 오류). 넣은 공고는
 없다."""
 
@@ -72,6 +77,7 @@ _DRAFT_REFUSED = "초안을 만들지 않았다"
 _COLLECT_REFUSED = "수집하지 않았다"
 _PORTFOLIO_REFUSED = "포트폴리오 목록을 바꾸지 않았다"
 _RUN_REFUSED = "실행하지 않았다"
+_APPLY_REFUSED = "자동 지원하지 않았다"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -120,6 +126,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "OAX_COLLECT_ENABLED가 true일 때만 돈다. oax run과 같은 잠금을 써서 겹치지 않는다."
     )
     schedule.set_defaults(run=_run_schedule)
+    apply = commands.add_parser("apply", help="결재받은 공고 하나를 자동 지원한다")
+    apply.description = (
+        "지원 결정(결재)을 받은 공고의 지원 폼을 채운다. OAX_APPLY_SUBMIT_MODE가 auto면 제출까지, "
+        "manual이면 채운 창을 띄우고 사람이 제출하기를 기다린다. OAX_APPLY_ENABLED가 true일 때만 "
+        "돈다. 제출 단계가 실패하면 다시 시도하지 않는다."
+    )
+    apply.add_argument("job_id", type=int, metavar="공고_번호", help="결재함의 공고 번호(#)")
+    apply.set_defaults(run=_run_apply)
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
@@ -452,6 +466,38 @@ def _run_schedule(args: argparse.Namespace) -> int:
 def _describe_task(result: TaskResult) -> str:
     mark = "완료" if result.ok else "실패"
     return f"[{mark}] {result.name}: {result.line}"
+
+
+def _run_apply(args: argparse.Namespace) -> int:
+    settings = Settings()
+    try:
+        with migrated_engine(settings.db_path) as engine:
+            outcome = apply_job(engine, settings, args.job_id)
+    except ApplyRefusedError as error:
+        return _refuse(_APPLY_REFUSED, str(error))
+    except RunLockedError as error:
+        return _refuse(_APPLY_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
+    except (InvalidPortfolioError, OSError) as error:
+        return _refuse(_APPLY_REFUSED, f"포트폴리오 목록을 읽지 못했다: {error}")
+    print(_describe_apply(outcome))
+    if outcome.kind in (OutcomeKind.SUBMITTED, OutcomeKind.ALREADY_APPLIED):
+        return EXIT_OK
+    return EXIT_APPLY_NOT_SUBMITTED
+
+
+def _describe_apply(outcome: ApplyOutcome) -> str:
+    labels = {
+        OutcomeKind.SUBMITTED: "제출했다",
+        OutcomeKind.ALREADY_APPLIED: "사이트에 이미 지원돼 있다(지원 이력에 기록)",
+        OutcomeKind.NOT_SUBMITTED: "제출하지 않았다",
+        OutcomeKind.FAILED: "실패했다",
+    }
+    line = labels[outcome.kind]
+    if outcome.reason and outcome.kind is not OutcomeKind.SUBMITTED:
+        line += f": {outcome.reason}"
+    if outcome.screenshot:
+        line += f" (화면: {outcome.screenshot})"
+    return line
 
 
 WEB_HOST = "127.0.0.1"

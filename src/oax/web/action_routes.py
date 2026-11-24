@@ -80,11 +80,15 @@ def decision(
     decision: Annotated[str, Form()],
     ai_reviewed: Annotated[bool, Form()] = False,
     portfolio: Annotated[list[str] | None, Form()] = None,
+    bid_price: Annotated[str, Form()] = "",
+    bid_period: Annotated[str, Form()] = "",
 ) -> Response:
     try:
         target = JobStatus(decision)
+        price = _optional_number(bid_price)
+        period = _optional_number(bid_period)
     except ValueError:
-        return _refused(request, f"모르는 결정이다: {decision}", 400)
+        return _refused(request, "결정 · 금액 · 기간의 형식이 맞지 않다(금액과 기간은 숫자)", 400)
     return _act(
         request,
         job_id,
@@ -95,8 +99,16 @@ def decision(
             decision=target,
             ai_reviewed=ai_reviewed,
             portfolio_ids=portfolio or [],
+            bid_price_won=price,
+            bid_period_days=period,
         ),
     )
+
+
+def _optional_number(text: str) -> int | None:
+    """ "15,000,000" · "60" 같은 칸. 비었으면 None, 숫자가 아니면 ValueError다."""
+    digits = text.replace(",", "").strip()
+    return int(digits) if digits else None
 
 
 @router.post("/jobs/{job_id}/retry")

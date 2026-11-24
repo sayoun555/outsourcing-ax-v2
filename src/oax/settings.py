@@ -12,6 +12,9 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
+SubmitMode = Literal["auto", "manual"]
+"""자동 지원의 마지막 제출(설계 E3, ADR-037): auto는 끝까지 자동, manual은 채운 창을 띄우고 사람이
+제출한다."""
 """`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 
 
@@ -56,6 +59,14 @@ class Settings(BaseSettings):
 
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    apply_enabled: bool = False
+    """자동 지원을 켤지(E4). 약관 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    apply_submit_mode: SubmitMode = "auto"
+    """기본은 끝까지 자동 제출이다(사람 결정, ADR-037)."""
+    apply_human_wait_minutes: int = 15
+    """manual 방식에서 사람이 제출하기를 기다리는 시간."""
+    screenshots_dir: Path = Path("data/screenshots")
+    """자동 지원이 실패한 화면을 남기는 폴더(git 무시)."""
     cookies_dir: Path = Path("data/cookies")
     """사이트 로그인 쿠키 폴더(E5). git이 무시한다."""
     wishket_username: str | None = None

@@ -1,11 +1,13 @@
 """결재 화면 읽기 경로(A-R10.2, ADR-056): 결재함 탭 목록과 공고 상세."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Request, Response
 from sqlalchemy.orm import Session
 
 from oax.application.applications import RESULTS, SUBMIT_MODES
+from oax.application.auto_apply import APPLY_ATTEMPT_ACTION
 from oax.application.inbox import (
     DEFAULT_TAB,
     KIND_LABELS,
@@ -18,9 +20,12 @@ from oax.application.inbox import (
 from oax.application.portfolio_catalog import load_catalog
 from oax.application.portfolio_pick import recommend_portfolios
 from oax.application.templates import TemplateStore
+from oax.domain.budget import budget_ceiling_won
 from oax.domain.facts import Fact, FactGraph, InvalidFactsError, parse_facts_yaml
+from oax.domain.market import period_days
 from oax.domain.ontology import InvalidOntologyError, Ontology, parse_ontology_yaml
 from oax.domain.portfolio import InvalidPortfolioError, PortfolioCatalog
+from oax.infrastructure.db.models import AuditLogEntry
 from oax.settings import Settings
 from oax.web.render import templates
 
@@ -58,6 +63,25 @@ def load_knowledge(settings: Settings) -> Knowledge:
     except (OSError, InvalidPortfolioError, UnicodeDecodeError):
         notes.append(f"포트폴리오 목록을 읽지 못했다({settings.portfolios_path})")
     return Knowledge(facts, ontology, catalog, tuple(notes))
+
+
+def last_apply_attempt(timeline: Sequence[AuditLogEntry]) -> dict[str, object] | None:
+    """마지막 자동 지원 결과(감사 로그). 없으면 None이다."""
+    for entry in reversed(timeline):
+        if entry.action == APPLY_ATTEMPT_ACTION:
+            return dict(entry.detail or {})
+    return None
+
+
+def bid_defaults(meta: dict[str, object] | None) -> dict[str, int | None]:
+    """지원 금액 · 기간 칸의 처음 값: 사이트가 보여 준 예산(큰 쪽) · 기간. 못 읽으면 비워 둔다."""
+    meta = meta or {}
+    price_text = meta.get("price_text")
+    period_text = meta.get("period_text")
+    return {
+        "price": budget_ceiling_won([price_text]) if isinstance(price_text, str) else None,
+        "period": period_days(period_text) if isinstance(period_text, str) else None,
+    }
 
 
 @router.get("/inbox")
@@ -115,6 +139,12 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "default_template": settings.default_template,
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
+                "bid_defaults": bid_defaults(detail.job.source_meta),
+                "apply_enabled": settings.apply_enabled,
+                "apply_mode": settings.apply_submit_mode,
+                "applying": job_id in request.app.state.apply_jobs.running,
+                "apply_note": request.app.state.apply_jobs.notes.get(job_id),
+                "last_attempt": last_apply_attempt(detail.timeline),
             },
         )
     return response

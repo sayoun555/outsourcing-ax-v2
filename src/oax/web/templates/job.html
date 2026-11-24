@@ -56,6 +56,10 @@
         {% for pick in picks %}<label class="check"><input type="checkbox" name="portfolio" value="{{ pick.portfolio.id }}" checked> {{ pick.portfolio.title }}</label>{% endfor %}
       </fieldset>
       {% endif %}
+      <div class="button-row">
+        <label class="field">지원 금액(원) <input type="text" name="bid_price" inputmode="numeric" value="{{ '{:,}'.format(bid_defaults.price) if bid_defaults.price else '' }}"></label>
+        <label class="field">기간(일) <input type="text" name="bid_period" inputmode="numeric" value="{{ bid_defaults.period or '' }}"></label>
+      </div>
       {% if detail.proposal %}
       <label class="check"><input type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
       {% endif %}
@@ -86,9 +90,23 @@
     <label class="field">메모 <textarea name="memo" rows="2">{{ application.memo or '' }}</textarea></label>
   </form>
   {% else %}
-  <form class="button-row" method="post" action="/jobs/{{ job.id }}/application">
-    <button class="button primary" type="submit">사이트에서 직접 지원했음</button>
-  </form>
+  <div class="stack">
+    {% if applying %}<p class="notice">자동 지원 진행 중{% if apply_mode == 'manual' %} — 열린 브라우저 창에서 제출 버튼을 누른다{% endif %}. 끝나면 새로고침한다.</p>{% endif %}
+    {% if apply_note %}<p class="notice warn">{{ apply_note }}</p>{% endif %}
+    {% if last_attempt and last_attempt.outcome in ['failed', 'not_submitted'] %}
+    <p class="notice warn">마지막 자동 지원: {{ last_attempt.reason }}{% if last_attempt.screenshot %} · 화면 {{ last_attempt.screenshot }}{% endif %}</p>
+    {% endif %}
+    <div class="button-row">
+      {% if apply_enabled and not applying %}
+      <form method="post" action="/jobs/{{ job.id }}/auto-apply">
+        <button class="button primary" type="submit">자동 지원({{ '끝까지 자동' if apply_mode == 'auto' else '채우고 직접 제출' }})</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/jobs/{{ job.id }}/application">
+        <button class="button" type="submit">사이트에서 직접 지원했음</button>
+      </form>
+    </div>
+  </div>
   {% endif %}
 </section>
 {% endif %}

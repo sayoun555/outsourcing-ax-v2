@@ -1,0 +1,86 @@
+"""웹에서 자동 지원 시작(설계 E3, ADR-063).
+
+시작 확인(설정 · 상태 · 제출 기록 · 금액)은 요청 안에서 바로 해서 거부 이유를 곧바로 보인다.
+브라우저 일은 30초~몇 분 걸려서(manual은 사람이 제출할 때까지) 뒤에서 도는 스레드에 맡긴다. 결과는
+감사 로그와 지원 이력에 남고, 공고 상세가 진행 중 · 마지막 결과를 보인다.
+"""
+
+import threading
+from collections.abc import Callable
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from oax.application.auto_apply import ApplyRefusedError, prepare_apply
+from oax.application.portfolio_catalog import load_catalog
+from oax.domain.portfolio import InvalidPortfolioError
+from oax.infrastructure.run_lock import RunLockedError
+from oax.settings import Settings
+from oax.web.render import templates
+
+router = APIRouter()
+
+
+class ApplyJobs:
+    """지금 뒤에서 도는 자동 지원과 마지막 알림(프로세스 하나 안에서만)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.running: set[int] = set()
+        self.notes: dict[int, str] = {}
+
+    def start(self, job_id: int) -> bool:
+        with self._lock:
+            if job_id in self.running:
+                return False
+            self.running.add(job_id)
+            self.notes.pop(job_id, None)
+            return True
+
+    def finish(self, job_id: int, note: str | None) -> None:
+        with self._lock:
+            self.running.discard(job_id)
+            if note:
+                self.notes[job_id] = note
+
+
+def start_in_thread(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, daemon=True).start()
+
+
+@router.post("/jobs/{job_id}/auto-apply")
+def auto_apply(request: Request, job_id: int) -> Response:
+    settings: Settings = request.app.state.settings
+    engine = request.app.state.engine
+    jobs: ApplyJobs = request.app.state.apply_jobs
+    try:
+        with Session(engine) as session:
+            prepare_apply(
+                session,
+                job_id,
+                enabled=settings.apply_enabled,
+                catalog=load_catalog(settings.portfolios_path),
+            )
+    except (ApplyRefusedError, InvalidPortfolioError) as error:
+        return templates.TemplateResponse(
+            request, "error.html", {"message": str(error)}, status_code=409
+        )
+    if not jobs.start(job_id):
+        return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    runner = request.app.state.apply_runner
+
+    def work() -> None:
+        note = None
+        try:
+            runner(engine, settings, job_id)
+        except (ApplyRefusedError, RunLockedError) as error:
+            note = str(error)
+        except Exception as error:
+            # 결과는 감사 로그에 남지 않았을 수 있다. 종류만 알린다(글이 들 수 있다).
+            note = f"자동 지원 중 예상하지 못한 오류({type(error).__name__})"
+        finally:
+            jobs.finish(job_id, note)
+
+    request.app.state.start_background(work)
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)

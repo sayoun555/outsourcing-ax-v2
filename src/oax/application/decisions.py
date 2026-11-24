@@ -102,7 +102,11 @@ def decide(
     decision: JobStatus,
     ai_reviewed: bool,
     portfolio_ids: Sequence[str] = (),
+    bid_price_won: int | None = None,
+    bid_period_days: int | None = None,
 ) -> None:
+    """결정을 기록한다. 지원이면 지원 폼에 넣을 금액(원) · 기간(일)을 함께 받는다. 자동 지원이 이
+    값을 쓰고, 사람이 직접 지원하면 비워 둘 수 있다(ADR-063)."""
     if decision not in DECISIONS:
         raise ActionRefusedError(f"결정은 지원 · 거절 · 보류 가운데 하나다: {decision}")
     job = _job_at(session, job_id, version)
@@ -113,10 +117,15 @@ def decide(
             raise ActionRefusedError(
                 '지원하려면 "AI 초안을 직접 검토 · 수정함"을 확인한다(AI 생성물 표시, D19)'
             )
+        for name, value in (("지원 금액", bid_price_won), ("기간", bid_period_days)):
+            if value is not None and value <= 0:
+                raise ActionRefusedError(f"{name}은 0보다 커야 한다: {value}")
         detail |= {
             "ai_reviewed": ai_reviewed,
             "proposal_id": proposal.id if proposal else None,
             "portfolio_ids": list(dict.fromkeys(portfolio_ids)),
+            "bid_price_won": bid_price_won,
+            "bid_period_days": bid_period_days,
         }
     _move(session, job, decision, DECISION_ACTION, detail)
 

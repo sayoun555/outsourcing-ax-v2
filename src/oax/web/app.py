@@ -18,12 +18,15 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from oax.application.apply_command import apply_job
 from oax.application.market import DEFAULT_PERIOD_DAYS, PERIOD_CHOICES, load_market
 from oax.domain.job import Site
 from oax.settings import Settings
 from oax.web import charts
 from oax.web.action_routes import router as action_router
 from oax.web.application_routes import router as application_router
+from oax.web.apply_routes import ApplyJobs, start_in_thread
+from oax.web.apply_routes import router as apply_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
 from oax.web.template_routes import router as template_router
@@ -48,6 +51,10 @@ def create_app(
     app.state.engine = engine
     app.state.today = today
     app.state.settings = settings or Settings()
+    # 자동 지원은 뒤에서 돈다. 시험은 실행기와 시작 방법을 바꿔 끼운다.
+    app.state.apply_jobs = ApplyJobs()
+    app.state.apply_runner = apply_job
+    app.state.start_background = start_in_thread
     app.middleware("http")(_check_origin)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
@@ -57,6 +64,7 @@ def create_app(
     app.include_router(inbox_router)
     app.include_router(template_router)
     app.include_router(application_router)
+    app.include_router(apply_router)
 
     @app.get("/")
     def home() -> RedirectResponse:

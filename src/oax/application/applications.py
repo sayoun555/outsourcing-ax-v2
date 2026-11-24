@@ -61,6 +61,8 @@ class ApplyChoice:
 
     proposal_id: int | None
     portfolio_ids: tuple[str, ...]
+    bid_price_won: int | None = None
+    bid_period_days: int | None = None
 
 
 def apply_choice(session: Session, job_id: int) -> ApplyChoice | None:
@@ -75,9 +77,12 @@ def apply_choice(session: Session, job_id: int) -> ApplyChoice | None:
         if detail.get("decision") == str(JobStatus.APPLY):
             proposal_id = detail.get("proposal_id")
             portfolios = detail.get("portfolio_ids") or []
+            price, period = detail.get("bid_price_won"), detail.get("bid_period_days")
             return ApplyChoice(
                 proposal_id if isinstance(proposal_id, int) else None,
                 tuple(str(item) for item in portfolios),
+                price if isinstance(price, int) else None,
+                period if isinstance(period, int) else None,
             )
     return None
 

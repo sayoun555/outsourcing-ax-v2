@@ -1,0 +1,455 @@
+"""위시켓 자동 지원 시험(설계 E3 · A-R22.1 · S2 · S3, ADR-037 · ADR-063).
+
+v1 셀렉터 구조로 만든 지원 폼(tests/fixtures/wishket/apply_page.html)을 로컬 서버에 올리고, 실제
+브라우저(Playwright)로 채우고 제출한다. 서버는 받은 폼 값을 적어 둔다. 실제 위시켓 확인은 사람
+작업이다.
+"""
+
+import re
+import threading
+from collections.abc import Iterator
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from oax.application.auto_apply import (
+    APPLY_ATTEMPT_ACTION,
+    ApplyForm,
+    ApplyOutcome,
+    ApplyRefusedError,
+    OutcomeKind,
+    run_auto_apply,
+    strip_non_bmp,
+)
+from oax.domain.job import Site
+from oax.domain.portfolio import Portfolio, PortfolioCatalog
+from oax.infrastructure.appliers.wishket import WishketApplier
+from oax.infrastructure.collectors.browser import BrowserSession
+from oax.infrastructure.collectors.wishket import WishketPages, WishketUrls
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import FIRST_VERSION, Application, AuditLogEntry, Job, Proposal
+
+FIXTURES = Path(__file__).parent / "fixtures" / "wishket"
+NOW = datetime(2026, 11, 24, 10, 0)
+CATALOG = PortfolioCatalog(
+    (
+        Portfolio("booking-web", "예약 웹", None, {Site.WISHKET: "111"}, ("a",)),
+        Portfolio("ghost", "사이트에 없는 번호", None, {Site.WISHKET: "999"}, ("a",)),
+        Portfolio("freemoa-only", "프리모아 전용", None, {Site.FREEMOA: "7"}, ("a",)),
+    )
+)
+HUMAN_CLICKS_SUBMIT = """<script>
+setTimeout(() => {
+  document.getElementById('proposal_review_btn').click();
+  setTimeout(() => document.getElementById('confirm_apply_btn').click(), 200);
+}, 600);
+</script></body>"""
+
+
+class _FakeWishket(BaseHTTPRequestHandler):
+    posts: list[tuple[str, dict[str, list[str]]]] = []
+    human_submits = False
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _send(self, status: int, body: str = "", location: str | None = None) -> None:
+        payload = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        if location:
+            self.send_header("Location", location)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _apply_page(self) -> str:
+        page = (FIXTURES / "apply_page.html").read_text(encoding="utf-8")
+        if type(self).human_submits:
+            page = page.replace("</body>", HUMAN_CLICKS_SUBMIT)
+        return page
+
+    def do_GET(self) -> None:
+        path = self.path.split("?")[0]
+        if path == "/":
+            self._send(200, '<html><body><img class="user-profile-img"></body></html>')
+        elif path in ("/project/1/proposal/apply/", "/project/4/proposal/apply/"):
+            self._send(200, self._apply_page())
+        elif path == "/project/2/proposal/apply/":
+            self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
+        elif path == "/project/3/proposal/apply/":
+            self._send(
+                200, "<html><body><img class='user-profile-img'><p>점검 중</p></body></html>"
+            )
+        elif path.startswith("/project/"):
+            self._send(200, "<html><body><p>공고 상세</p></body></html>")
+        else:
+            self._send(404, "없음")
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        form = parse_qs(self.rfile.read(length).decode("utf-8"))
+        type(self).posts.append((self.path, form))
+        if self.path.startswith("/project/4/"):
+            error = '<p class="form-error">필수 항목을 입력해 주세요</p></body>'
+            self._send(200, self._apply_page().replace("</body>", error))
+            return
+        number = self.path.split("/")[2]
+        self._send(303, location=f"/project/{number}/")
+
+
+@pytest.fixture
+def site() -> Iterator[str]:
+    _FakeWishket.posts = []
+    _FakeWishket.human_submits = False
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWishket)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+def approved_job(
+    engine: Engine,
+    url: str,
+    *,
+    portfolio_ids: tuple[str, ...] = ("booking-web",),
+    price: int | None = 15_000_000,
+    with_proposal: bool = True,
+    status: str = "APPLY",
+) -> int:
+    with Session(engine) as session, session.begin():
+        job = Job(site="wishket", external_id=url, url=url, body="본문", status=status, version=1)
+        session.add(job)
+        session.flush()
+        proposal_id = None
+        if with_proposal:
+            proposal = Proposal(
+                job_id=job.id,
+                version=FIRST_VERSION,
+                sentences=[
+                    {"text": "안녕하세요 🙂", "kind": "general", "fact_ids": []},
+                    {"text": "예약 API를 납품했습니다.", "kind": "claim", "fact_ids": ["a"]},
+                ],
+                custom_answers=[
+                    {
+                        "field_name": "question_1",
+                        "label": "경험이 있나요?",
+                        "required": True,
+                        "sentences": [{"text": "네, 있습니다.", "kind": "general", "fact_ids": []}],
+                    }
+                ],
+            )
+            session.add(proposal)
+            session.flush()
+            proposal_id = proposal.id
+        session.add(
+            AuditLogEntry(
+                job_id=job.id,
+                actor="human",
+                action="DECISION",
+                from_status="DRAFTED",
+                to_status="APPLY",
+                detail={
+                    "decision": "APPLY",
+                    "ai_reviewed": True,
+                    "proposal_id": proposal_id,
+                    "portfolio_ids": list(portfolio_ids),
+                    "bid_price_won": price,
+                    "bid_period_days": 60,
+                },
+            )
+        )
+        return job.id
+
+
+def apply_with_browser(
+    engine: Engine, site: str, job_id: int, tmp_path: Path, *, mode: str, wait_ms: int = 1_500
+) -> ApplyOutcome:
+    urls = WishketUrls(home=f"{site}/", project_list=f"{site}/project/", login=f"{site}/login")
+    with BrowserSession(tmp_path / "cookies.json") as session:
+        applier = WishketApplier(
+            session, WishketPages(session, None, urls), tmp_path / "shots", wait_ms
+        )
+        return run_auto_apply(
+            engine, job_id, applier, enabled=True, mode=mode, catalog=CATALOG, now=NOW
+        )
+
+
+def application_of(engine: Engine, job_id: int) -> Application | None:
+    with Session(engine) as session:
+        application = session.scalars(
+            select(Application).where(Application.job_id == job_id)
+        ).first()
+        if application is not None:
+            session.expunge(application)
+        return application
+
+
+def attempts(engine: Engine, job_id: int) -> list[dict[str, object]]:
+    with Session(engine) as session:
+        entries = session.scalars(
+            select(AuditLogEntry).where(
+                AuditLogEntry.job_id == job_id, AuditLogEntry.action == APPLY_ATTEMPT_ACTION
+            )
+        ).all()
+        return [dict(entry.detail or {}) for entry in entries]
+
+
+# 자동 제출(auto, 기본)
+
+
+def test_auto_mode_fills_every_field_and_submits_once(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/1/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.SUBMITTED
+    ((path, form),) = _FakeWishket.posts
+    assert path == "/project/1/proposal/apply/"
+    assert form["budget"] == ["15,000,000"]
+    assert form["term"] == ["60"]
+    assert form["body"] == ["안녕하세요  예약 API를 납품했습니다."]  # 이모지는 뺀다
+    assert form["question_1"] == ["네, 있습니다."]
+    assert form["has_related_portfolio"] == ["True"]
+    assert form["portfolios"] == ["111"]  # 위시켓 번호가 있는 포트폴리오만
+    assert form["apply_checkbox"] == ["on"]
+    application = application_of(engine, job_id)
+    assert application is not None and application.submit_mode == "auto"
+    assert attempts(engine, job_id)[-1]["outcome"] == "submitted"
+
+
+def test_no_portfolio_answers_no(engine: Engine, site: str, tmp_path: Path) -> None:
+    job_id = approved_job(engine, f"{site}/project/1/", portfolio_ids=("freemoa-only",))
+
+    apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    ((_, form),) = _FakeWishket.posts
+    assert form["has_related_portfolio"] == ["False"]
+    assert form.get("portfolios", [""]) == [""]
+
+
+# 사람이 제출(manual)
+
+
+def test_manual_mode_never_clicks_submit_and_records_nothing_if_human_does_not(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/1/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="manual", wait_ms=1_200)
+
+    assert outcome.kind is OutcomeKind.NOT_SUBMITTED
+    assert _FakeWishket.posts == []
+    assert application_of(engine, job_id) is None
+    assert attempts(engine, job_id)[-1]["outcome"] == "not_submitted"
+
+
+def test_manual_mode_records_when_the_human_submits(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    _FakeWishket.human_submits = True
+    job_id = approved_job(engine, f"{site}/project/1/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="manual", wait_ms=8_000)
+
+    assert outcome.kind is OutcomeKind.SUBMITTED
+    assert len(_FakeWishket.posts) == 1
+    application = application_of(engine, job_id)
+    assert application is not None and application.submit_mode == "manual"
+
+
+# 이미 지원 · 실패
+
+
+def test_already_applied_on_site_is_recorded_as_self(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/2/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.ALREADY_APPLIED
+    assert _FakeWishket.posts == []
+    application = application_of(engine, job_id)
+    assert application is not None and application.submit_mode == "self"
+
+
+def test_missing_form_fails_with_screenshot(engine: Engine, site: str, tmp_path: Path) -> None:
+    job_id = approved_job(engine, f"{site}/project/3/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.reason == "지원 폼을 찾지 못했다(셀렉터 확인)"
+    assert outcome.screenshot is not None and outcome.screenshot.is_file()
+    assert application_of(engine, job_id) is None
+    assert attempts(engine, job_id)[-1]["screenshot"] == str(outcome.screenshot)
+
+
+def test_site_rejection_after_submit_is_not_retried(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """제출 단계 실패는 다시 누르지 않는다(두 번 제출 위험, S3)."""
+    job_id = approved_job(engine, f"{site}/project/4/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.reason == "제출 뒤에도 지원 페이지에 남았다: 필수 항목을 입력해 주세요"
+    assert len(_FakeWishket.posts) == 1
+    assert application_of(engine, job_id) is None
+
+
+def test_portfolio_missing_on_site_stops_before_submit(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/1/", portfolio_ids=("ghost",))
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.reason == "포트폴리오 번호 999가 위시켓 목록에 없다"
+    assert _FakeWishket.posts == []
+
+
+# 시작 전 거부(브라우저를 열지 않음)
+
+
+class NeverCalled:
+    def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
+        raise AssertionError("거부되어야 하는데 지원기를 불렀다")
+
+
+@pytest.mark.parametrize(
+    ("enabled", "values", "message"),
+    [
+        (False, {}, "자동 지원이 꺼져 있다"),
+        (True, {"status": "DRAFTED"}, "지원 결정(결재)을 받은 공고만"),
+        (True, {"price": None}, "지원 금액 · 기간이 없다"),
+        (True, {"with_proposal": False}, "제안서 없이 결정한 공고"),
+    ],
+)
+def test_refusals_happen_before_any_browser_work(
+    engine: Engine, enabled: bool, values: dict[str, object], message: str
+) -> None:
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/", **values)  # type: ignore[arg-type]
+
+    with pytest.raises(ApplyRefusedError, match=re.escape(message)):
+        run_auto_apply(
+            engine, job_id, NeverCalled(), enabled=enabled, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+
+def test_second_run_after_submission_is_refused(engine: Engine, site: str, tmp_path: Path) -> None:
+    job_id = approved_job(engine, f"{site}/project/1/")
+    apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    with pytest.raises(ApplyRefusedError, match="두 번 제출하지 않는다"):
+        run_auto_apply(
+            engine, job_id, NeverCalled(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+    assert len(_FakeWishket.posts) == 1
+
+
+def test_non_bmp_characters_are_removed() -> None:
+    assert strip_non_bmp("완료 ✅🎉 했습니다") == "완료 ✅ 했습니다"
+
+
+# 웹에서 시작 · 명령줄
+
+
+def web_client(engine: Engine, tmp_path: Path, *, enabled: bool) -> TestClient:
+    from oax.settings import Settings
+    from oax.web.app import create_app
+
+    settings = Settings(
+        apply_enabled=enabled,
+        templates_dir=tmp_path / "t",
+        facts_path=tmp_path / "f.yaml",
+        portfolios_path=tmp_path / "p.yaml",
+    )
+    app = create_app(engine, settings=settings)
+    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+
+
+def test_web_button_starts_the_runner_in_the_background(engine: Engine, tmp_path: Path) -> None:
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    client = web_client(engine, tmp_path, enabled=True)
+    started: list[object] = []
+    calls: list[int] = []
+    client.app.state.start_background = started.append  # type: ignore[attr-defined]
+    client.app.state.apply_runner = lambda engine, settings, job: calls.append(job)  # type: ignore[attr-defined]
+
+    page = client.get(f"/jobs/{job_id}").text
+    response = client.post(
+        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"}
+    )
+    running = client.get(f"/jobs/{job_id}").text
+    (work,) = started
+    work()  # type: ignore[operator]
+    done = client.get(f"/jobs/{job_id}").text
+
+    assert "자동 지원(끝까지 자동)" in page
+    assert response.status_code == 303
+    assert "자동 지원 진행 중" in running and "자동 지원(" not in running
+    assert calls == [job_id]
+    assert "자동 지원 진행 중" not in done
+
+
+def test_web_button_is_absent_and_refused_while_disabled(engine: Engine, tmp_path: Path) -> None:
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    client = web_client(engine, tmp_path, enabled=False)
+
+    page = client.get(f"/jobs/{job_id}").text
+    response = client.post(
+        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"}
+    )
+
+    assert "자동 지원(" not in page and "사이트에서 직접 지원했음" in page
+    assert response.status_code == 409
+    assert "자동 지원이 꺼져 있다" in response.text
+
+
+def test_last_failure_is_shown_on_the_job(engine: Engine, site: str, tmp_path: Path) -> None:
+    job_id = approved_job(engine, f"{site}/project/3/")
+    apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    page = web_client(engine, tmp_path, enabled=True).get(f"/jobs/{job_id}").text
+
+    assert "마지막 자동 지원: 지원 폼을 찾지 못했다" in page
+
+
+def test_cli_refuses_while_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from oax.cli import EXIT_INPUT_REFUSED, main
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OAX_APPLY_ENABLED", raising=False)
+    monkeypatch.delenv("OAX_DB_PATH", raising=False)
+    (tmp_path / "data").mkdir()
+    engine = create_db_engine(tmp_path / "data" / "oax.db")
+    upgrade_to_head(engine)
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    engine.dispose()
+
+    assert main(["apply", str(job_id)]) == EXIT_INPUT_REFUSED
+    assert "자동 지원이 꺼져 있다" in capsys.readouterr().err
