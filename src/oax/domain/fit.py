@@ -37,6 +37,16 @@ MATCHED_REQUIREMENT_KINDS = frozenset(
 """개념과 맞춰 보는 요구 종류(D13: 기술 · 도메인 · 산출물 개념)."""
 
 
+class FitMethod(StrEnum):
+    """적합도를 매긴 방식. 값은 `fit_results.method`에 그대로 쓴다(D10). 같은 공고에 두 방식을
+    나란히 남겨 사람 판정과 어느 쪽이 더 맞는지 잰다(A-R7 · A-R12.1)."""
+
+    ONTOLOGY = "ontology"
+    """근거 경로로 매긴 점수(이 모듈)."""
+    LLM_V1 = "llm_v1"
+    """v1처럼 LLM 한 번으로 매긴 점수(`oax.application.fit_baseline`)."""
+
+
 class PathKind(StrEnum):
     """근거 경로의 종류. 값은 근거 경로 JSON에 그대로 쓴다."""
 
