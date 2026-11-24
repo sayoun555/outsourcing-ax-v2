@@ -89,7 +89,7 @@
 | D13 | 적합도 온톨로지 | `data/ontology.yaml`: 기술·도메인·산출물 개념, 동의어, 상위 개념. 요구 → 개념 → 검수된 사실 항목 경로를 찾고, 경로 종류(정확·동의어·상위 개념)별 가중치로 점수를 매긴다. 초기 개념은 사실 은행에 나오는 기술·도메인으로 채운다 | B3, C3 | 결정됨 |
 | D14 | 상태 기계 | 처리: NEW → PARSED → EXTRACTED → SCORED → (POLICY_REJECTED \| NEEDS_APPROVAL \| AUTO_DRAFT). 초안: NEEDS_APPROVAL·POLICY_REJECTED·PENDING → DRAFT_REQUESTED(사람) → DRAFTED. 결정: NEEDS_APPROVAL·DRAFTED·PENDING → APPLY \| REJECT \| PENDING(사람). 실패: 처리 단계가 실패하면 FAILED(단계·횟수·이유) → 사람의 "다시 시도"로만 이전 단계로 돌아간다(자동 재실행 없음 — 구독 한도). 마감이 지나면 끝나지 않은 상태 → OVER. 허용되지 않은 전이는 도메인이 거부한다 세부 전이표와 누가(Actor) 규칙은 ADR-021이 우선한다 | B3, B4 | 결정됨 |
 | D15 | 쓰기 일관성 | 공고·제안서·감사 로그: 강한 일관성(트랜잭션 + version 낙관적 락). LLM 호출·첨부 추출은 트랜잭션 밖에서 하고 결과만 짧은 트랜잭션으로 저장한다. SQLite는 WAL 모드 + busy_timeout(웹과 파이프라인이 동시에 쓴다). `llm_runs`: 불필요 등급(기록 실패가 흐름을 멈추지 않음) | B4 | 결정됨 |
-| D16 | 비동기·실행 | 메시지 브로커 없음. `oax run`은 사람이 실행하거나 launchd로 주기 실행한다. 한 번에 한 실행만 돈다(파일 잠금, 시험함) | B5, C3 | 결정됨 |
+| D16 | 비동기·실행 | 메시지 브로커 없음. `oax serve` 한 프로세스(웹 · 수집 · 마감 확인 · 처리 30분)를 맥 launchd · 리눅스 systemd 서비스로 돌린다(`oax service install`, ADR-077). `oax run`은 직접 칠 수도 있다. 한 번에 한 실행만 돈다(파일 잠금, 시험함) | B5, C3 | 결정됨 |
 | D17 | 비밀값 | 이 범위에는 외부 계정이 없다. 설정(DB 경로·LLM 모델 등)은 환경 변수와 `.env.example`로만 두고 `.env`는 커밋하지 않는다 설정 읽기 방식은 ADR-019 | B8 | 결정됨 |
 | D18 | 사실 그래프 내보내기 형식(B와의 계약) | `schemas/facts-export.v1.json`(JSON Schema)으로 고정하고 `schema_version` 필드를 둔다. 형식을 바꾸면 버전을 올린다. 담는 사실(검수한 것만)과 키는 ADR-031 | C2, B6 | 사람 결정: 권고대로(2026-11-22) — (a), ADR-012 |
 | D19 | 제안서의 AI 생성물 표시(COMMON §6) | 본문에는 표시하지 않고, 승인 전에 "AI 초안을 직접 검토·수정함" 확인 체크를 둔다. 체크 없이는 APPLY로 넘어가지 않고, 체크는 감사 로그에 남는다 | C2 | 사람 결정: 권고대로(2026-11-22) — (b), ADR-013 |

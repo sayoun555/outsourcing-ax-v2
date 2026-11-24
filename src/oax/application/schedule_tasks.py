@@ -1,35 +1,50 @@
-"""스케줄러가 도는 일(설계 E7, ADR-055): 사이트마다 수집 · 마감 확인. 일마다 브라우저를 열고
-닫는다."""
+"""스케줄러가 도는 일(설계 E7, ADR-055 · ADR-077): 사이트마다 수집 · 마감 확인, 그리고 처리.
+사이트 일은 일마다 브라우저를 열고 닫는다."""
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Engine
 
 from oax.application.closed_check import check_closed
 from oax.application.collect import CollectReport, run_collection
-from oax.application.notify import NEW_JOBS_HEADING, notifier_from, notify_jobs, web_base_url
-from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task
+from oax.application.notify import (
+    APPROVAL_HEADING,
+    NEW_JOBS_HEADING,
+    needing_approval,
+    notifier_from,
+    notify_jobs,
+    web_base_url,
+)
+from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, run_pipeline
+from oax.application.run_command import RunRefusedError, pipeline_context
+from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task, TaskFailedError
+from oax.domain.facts import InvalidFactsError
 from oax.domain.job import Site
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.settings import Settings
+
+PIPELINE_TASK_NAME = "처리"
 
 
 def scheduled_tasks(
     engine: Engine, settings: Settings, *, today: Callable[[], date] = date.today
 ) -> list[Task]:
-    """수집이 꺼져 있으면 빈 목록이다(E4). 자동화하지 않는 사이트(OAX_AUTOMATION_SITES)의 일은
-    만들지 않는다(ADR-074)."""
-    if not settings.collect_enabled:
-        return []
+    """할 일 목록. 수집이 꺼져 있으면(E4) 사이트 일이 없고, 자동화하지 않는 사이트
+    (OAX_AUTOMATION_SITES)의 일도 만들지 않는다(ADR-074). 처리는 목록 끝에 둬서 같은 틱의 수집
+    뒤에 돈다. 처리 간격이 0이면 처리는 없다(ADR-077)."""
     tasks = []
-    for site in Site:
-        if not settings.automates(site):
-            continue
-        collect = _collect(engine, settings, site, today)
-        check = _check(engine, settings, site, today)
-        tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))
-        tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
+    if settings.collect_enabled:
+        for site in Site:
+            if not settings.automates(site):
+                continue
+            collect = _collect(engine, settings, site, today)
+            check = _check(engine, settings, site, today)
+            tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))
+            tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
+    if settings.pipeline_every_minutes > 0:
+        every = timedelta(minutes=settings.pipeline_every_minutes)
+        tasks.append(Task(PIPELINE_TASK_NAME, every, _process(engine, settings, today)))
     return tasks
 
 
@@ -65,6 +80,34 @@ def _check(
         return (
             f"확인 {report.checked}, 마감으로 옮김 {len(report.closed)}, "
             f"건너뜀 {len(report.skipped)}"
+        )
+
+    return action
+
+
+def _process(engine: Engine, settings: Settings, today: Callable[[], date]) -> Callable[[], str]:
+    """`oax run`과 같은 일. 실행 잠금은 스케줄러가 이미 쥐고 있다."""
+
+    def action() -> str:
+        try:
+            with pipeline_context(engine, settings, today()) as context:
+                report = run_pipeline(engine, context, max_llm_calls=DEFAULT_MAX_LLM_CALLS)
+        except (RunRefusedError, InvalidFactsError) as error:
+            # 사실 그래프 검수 전 같은, 사람이 할 일이다. 이유를 그대로 보인다.
+            raise TaskFailedError(str(error)) from error
+        except OSError as error:
+            raise TaskFailedError(f"설정 파일을 읽지 못했다({type(error).__name__})") from error
+        notifier, _ = notifier_from(settings)
+        notify_jobs(
+            notifier,
+            engine,
+            APPROVAL_HEADING,
+            needing_approval(report.moved),
+            web_base_url(settings),
+        )
+        return (
+            f"옮긴 전이 {len(report.moved)}, 실패 {len(report.failed)}, "
+            f"LLM 호출 {report.llm_calls}번"
         )
 
     return action

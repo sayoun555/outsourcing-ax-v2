@@ -1,9 +1,11 @@
-"""스케줄러(설계 E7 · D16 · S7 · S8, A-R1.3, ADR-055): 프로세스 안에서 수집 · 마감 확인을 주기로
-돈다.
+"""스케줄러(설계 E7 · D16 · S7 · S8, A-R1.3, ADR-055 · ADR-077): 프로세스 안에서 수집 · 마감 확인 ·
+처리를 주기로 돈다.
 
 - 수집: 사이트마다 6시간에 한 번, 실행당 30건(ADR-043).
 - 마감 확인: 사이트마다 1시간에 한 번, 실행당 50건(ADR-055).
-- 설정 `OAX_COLLECT_ENABLED`가 꺼져 있으면 할 일이 없다. 두 일 모두 사이트에 로그인하기 때문이다.
+- 처리(`oax run`과 같은 일): `OAX_PIPELINE_EVERY_MINUTES`(기본 30분)마다. 같은 틱이면 수집 뒤에
+  돌아, 새 공고가 곧바로 결재함으로 간다(ADR-077).
+- 수집이 꺼져 있으면(`OAX_COLLECT_ENABLED`) 수집 · 마감 확인은 없다. 둘 다 사이트에 로그인한다.
 - 한 번에 한 실행: 일마다 `oax run`과 같은 잠금 파일을 쥔다. 잠금을 못 잡으면 그 일을 이번 틱에
   건너뛰고, 다음 틱에 다시 본다.
 - 일이 실패해도 다음 주기는 그대로 온다. 같은 실패를 곧바로 되풀이하지 않는다.
@@ -26,6 +28,10 @@ from oax.infrastructure.run_lock import RunLockedError, run_lock
 COLLECT_EVERY = timedelta(hours=6)
 CLOSED_CHECK_EVERY = timedelta(hours=1)
 TICK_SECONDS = 60
+
+
+class TaskFailedError(RuntimeError):
+    """일이 이유를 들어 멈췄다. 메시지는 공고 글 · 계정 없이 만든 것이라 결과 줄에 그대로 적는다."""
 
 
 @dataclass(frozen=True)
@@ -79,7 +85,8 @@ class Scheduler:
                 results.append(TaskResult(task.name, False, line))
             except Exception as error:
                 # 실패 이유는 각 모듈이 공고 글 · 계정 없이 만든다. 모르는 예외는 종류만 적는다.
-                line = str(error) if isinstance(error, CollectError) else type(error).__name__
+                known = isinstance(error, CollectError | TaskFailedError)
+                line = str(error) if known else type(error).__name__
                 results.append(TaskResult(task.name, False, line))
             self._next_run[task.name] = now + task.every
         return results

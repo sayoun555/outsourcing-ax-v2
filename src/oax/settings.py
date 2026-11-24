@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     discord_webhook_url: SecretStr | None = None
     """디스코드 알림 웹훅(E10). 비어 있으면 알림을 보내지 않는다. 비밀값이다."""
 
+    pipeline_every_minutes: int = 30
+    """상시 실행(`oax serve` · `oax schedule`)이 처리(`oax run`)를 도는 간격(분). 0이면 돌지 않고
+    사람이 `oax run`을 친다. 처리할 공고가 없으면 LLM을 부르지 않고, 한 번에 최대 20번 부른다
+    (ADR-077)."""
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
     automation_sites: str = "wishket,freemoa"

@@ -151,15 +151,29 @@ def test_task_is_skipped_while_another_run_holds_the_lock(tmp_path: Path) -> Non
     assert calls == [1]
 
 
-def test_nothing_is_scheduled_while_collection_is_off(
+def test_only_processing_is_scheduled_while_collection_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """수집이 꺼져 있어도 처리(웹에서 요청한 초안 · 손으로 넣은 공고)는 돈다(ADR-077)."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OAX_COLLECT_ENABLED", raising=False)
+    monkeypatch.delenv("OAX_PIPELINE_EVERY_MINUTES", raising=False)
+
+    tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
+
+    assert [(task.name, task.every) for task in tasks] == [("처리", timedelta(minutes=30))]
+
+
+def test_nothing_to_do_refuses_to_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OAX_COLLECT_ENABLED", raising=False)
+    monkeypatch.setenv("OAX_PIPELINE_EVERY_MINUTES", "0")
 
     assert scheduled_tasks(None, Settings()) == []  # type: ignore[arg-type]
     assert main(["schedule"]) == EXIT_INPUT_REFUSED
-    assert "OAX_COLLECT_ENABLED" in capsys.readouterr().err
+    assert "할 일이 없다" in capsys.readouterr().err
 
 
 def test_enabled_collection_schedules_only_listed_sites(
@@ -175,6 +189,7 @@ def test_enabled_collection_schedules_only_listed_sites(
     assert [(task.name, task.every) for task in tasks] == [
         ("freemoa 수집", timedelta(hours=6)),
         ("freemoa 마감 확인", timedelta(hours=1)),
+        ("처리", timedelta(minutes=30)),
     ]
 
 
@@ -192,7 +207,51 @@ def test_both_sites_are_scheduled_by_default(
         ("wishket 마감 확인", timedelta(hours=1)),
         ("freemoa 수집", timedelta(hours=6)),
         ("freemoa 마감 확인", timedelta(hours=1)),
+        ("처리", timedelta(minutes=30)),  # 같은 틱이면 수집 뒤에 돈다
     ]
+
+
+def test_processing_task_reports_what_a_human_must_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: Engine
+) -> None:
+    """검수한 사실 그래프가 없으면 처리하지 않고, 이유를 결과 줄에 그대로 보인다."""
+    monkeypatch.chdir(tmp_path)
+    settings = Settings(facts_path=tmp_path / "none.yaml", run_lock_path=tmp_path / "run.lock")
+    (task,) = [t for t in scheduled_tasks(engine, settings) if t.name == "처리"]
+
+    (result,) = Scheduler([task], tmp_path / "run.lock").run_due()
+
+    assert not result.ok
+    assert "사실" in result.line and result.line != "TaskFailedError"
+
+
+def test_processing_task_runs_the_pipeline_and_notifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: Engine
+) -> None:
+    from contextlib import contextmanager
+
+    import oax.application.schedule_tasks as module
+    from oax.application.pipeline import RunReport
+
+    calls: list[int] = []
+
+    @contextmanager
+    def fake_context(engine: Engine, settings: Settings, today: date):  # type: ignore[no-untyped-def]
+        yield "context"
+
+    def fake_run(engine: Engine, context: object, *, max_llm_calls: int) -> RunReport:
+        calls.append(max_llm_calls)
+        return RunReport(moved=[(1, "SCORED", "NEEDS_APPROVAL")], llm_calls=3)
+
+    monkeypatch.setattr(module, "pipeline_context", fake_context)
+    monkeypatch.setattr(module, "run_pipeline", fake_run)
+    settings = Settings(run_lock_path=tmp_path / "run.lock", discord_webhook_url=None)
+    (task,) = [t for t in scheduled_tasks(engine, settings) if t.name == "처리"]
+
+    (result,) = Scheduler([task], tmp_path / "run.lock").run_due()
+
+    assert result.ok and calls == [20]
+    assert result.line == "옮긴 전이 1, 실패 0, LLM 호출 3번"
 
 
 # 마감 확인

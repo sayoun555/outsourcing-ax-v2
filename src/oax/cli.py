@@ -152,11 +152,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     stats.set_defaults(run=_run_stats)
     schedule = commands.add_parser(
-        "schedule", help="수집(6시간) · 마감 확인(1시간)을 주기로 돈다(Ctrl+C로 끈다)"
+        "schedule", help="수집(6시간) · 마감 확인(1시간) · 처리(30분)를 주기로 돈다(Ctrl+C로 끈다)"
     )
     schedule.description = (
-        "사이트마다 수집을 6시간에 한 번(30건), 마감 확인을 1시간에 한 번(50건) 돈다. "
-        "OAX_COLLECT_ENABLED가 true일 때만 돈다. oax run과 같은 잠금을 써서 겹치지 않는다."
+        "사이트마다 수집을 6시간에 한 번(30건), 마감 확인을 1시간에 한 번(50건) 돈다"
+        "(OAX_COLLECT_ENABLED가 true일 때). 처리(oax run과 같은 일)는 OAX_PIPELINE_EVERY_MINUTES"
+        "(기본 30분)마다 수집 뒤에 돈다. oax run과 같은 잠금을 써서 겹치지 않는다."
     )
     schedule.set_defaults(run=_run_schedule)
     apply = commands.add_parser("apply", help="결재받은 공고 하나를 자동 지원한다")
@@ -179,7 +180,33 @@ def _build_parser() -> argparse.ArgumentParser:
         "8765)다. 끄려면 Ctrl+C."
     )
     web.set_defaults(run=_run_web)
+    serve = commands.add_parser(
+        "serve", help="웹 화면 · 스케줄러를 한 프로세스로 계속 돌린다(서비스가 부르는 명령)"
+    )
+    serve.description = (
+        "oax web과 oax schedule을 한 프로세스에서 함께 돌린다. 맥 · 미니 PC에 서비스로 올릴 때 쓴다"
+        "(oax service install). 웹은 127.0.0.1에만 열린다. 다른 기기에서는 SSH 터널로 연다."
+    )
+    serve.set_defaults(run=_run_serve)
+    _configure_service(
+        commands.add_parser("service", help="oax serve를 맥(launchd) · 리눅스(systemd)에 올린다")
+    )
     return parser
+
+
+def _configure_service(service: argparse.ArgumentParser) -> None:
+    service.description = (
+        "oax serve를 컴퓨터가 켜지면 시작하고 죽으면 다시 띄우는 서비스로 올린다. 맥은 launchd, "
+        "리눅스는 systemd 사용자 서비스다. 지금 쓰는 가상 환경 · 이 저장소 폴더 · 지금 PATH를 "
+        "적는다."
+    )
+    actions = service.add_subparsers(title="서비스 명령", dest="service_action", required=True)
+    for name, help_text in (
+        ("install", "서비스 파일을 쓰고 올린다(이미 있으면 바꿔 다시 올린다)"),
+        ("uninstall", "서비스를 내리고 파일을 지운다"),
+        ("show", "쓸 서비스 파일과 자리만 보인다(바꾸지 않는다)"),
+    ):
+        actions.add_parser(name, help=help_text).set_defaults(run=_run_service, action=name)
 
 
 def _configure_add(add: argparse.ArgumentParser) -> None:
@@ -512,8 +539,8 @@ def _run_schedule(args: argparse.Namespace) -> int:
         if not tasks:
             return _refuse(
                 "스케줄을 돌리지 않았다",
-                "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 약관 · robots를 확인하고 v1 "
-                "저장소에 비밀번호를 바꾼 뒤 켠다",
+                "할 일이 없다: 수집이 꺼져 있고(OAX_COLLECT_ENABLED=false) 처리 간격도 0이다"
+                "(OAX_PIPELINE_EVERY_MINUTES). 비밀번호를 바꾼 뒤 수집을 켠다",
             )
         scheduler = Scheduler(tasks, settings.run_lock_path)
         print("스케줄 시작: " + ", ".join(task.name for task in tasks) + " (Ctrl+C로 끈다)")
@@ -730,6 +757,89 @@ def _run_web(args: argparse.Namespace) -> int:
     with migrated_engine(settings.db_path) as engine:
         print(f"웹 화면: http://{WEB_HOST}:{settings.web_port}/dashboard")
         uvicorn.run(create_app(engine), host=WEB_HOST, port=settings.web_port, log_level="warning")
+    return EXIT_OK
+
+
+def _run_serve(args: argparse.Namespace) -> int:
+    """웹(앞) + 스케줄러(뒤 스레드). 웹이 끝나면(Ctrl+C · 서비스 정지) 스케줄러도 멈춘다."""
+    import threading
+
+    import uvicorn
+
+    from oax.web.app import create_app
+
+    settings = Settings()
+    with migrated_engine(settings.db_path) as engine:
+        tasks = scheduled_tasks(engine, settings)
+        stop = threading.Event()
+        if tasks:
+            scheduler = Scheduler(tasks, settings.run_lock_path)
+            report = lambda result: print(_describe_task(result), flush=True)  # noqa: E731
+            threading.Thread(
+                target=scheduler.serve, args=(stop, report), name="oax-scheduler", daemon=True
+            ).start()
+        names = ", ".join(task.name for task in tasks) or "없음(수집 · 처리 꺼짐)"
+        print(
+            f"웹 화면: http://{WEB_HOST}:{settings.web_port}/dashboard · 스케줄: {names}",
+            flush=True,
+        )
+        try:
+            uvicorn.run(
+                create_app(engine), host=WEB_HOST, port=settings.web_port, log_level="warning"
+            )
+        finally:
+            stop.set()
+    return EXIT_OK
+
+
+def _run_service(args: argparse.Namespace) -> int:
+    import os
+    import subprocess
+
+    from oax.infrastructure.service_install import (
+        ServiceSetupError,
+        install,
+        service_plan,
+        uninstall,
+    )
+
+    def run(command: Sequence[str], may_fail: bool) -> None:
+        completed = subprocess.run(list(command), capture_output=True, text=True, check=False)
+        if completed.returncode != 0 and not may_fail:
+            detail = (completed.stderr or completed.stdout).strip().splitlines()[-1:] or [""]
+            raise ServiceSetupError(f"{' '.join(command)} 실패: {detail[0][:200]}")
+
+    project_dir = Path.cwd()
+    if not (project_dir / "pyproject.toml").is_file() or not (project_dir / "src" / "oax").is_dir():
+        return _refuse(
+            "서비스를 바꾸지 않았다", f"이 저장소 폴더에서 실행한다(지금: {project_dir})"
+        )
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    try:
+        plan = service_plan(
+            sys.platform,
+            home=Path.home(),
+            project_dir=project_dir,
+            python=sys.executable,
+            path_env=os.pathsep.join(dict.fromkeys(entry for entry in entries if entry)),
+            uid=os.getuid() if hasattr(os, "getuid") else 0,
+        )
+        if args.action == "show":
+            print(f"# {plan.path}\n{plan.content}")
+            return EXIT_OK
+        if args.action == "install":
+            install(plan, run)
+            print(f"서비스를 올렸다({plan.kind}): {plan.path}\n기록 보기: {plan.logs}")
+            if plan.kind == "systemd":
+                print(
+                    "로그인하지 않아도 켜지자마자 돌게 하려면 한 번: "
+                    f"sudo loginctl enable-linger {os.environ.get('USER', '사용자')}"
+                )
+        else:
+            uninstall(plan, run)
+            print(f"서비스를 내렸다: {plan.path}")
+    except (ServiceSetupError, OSError) as error:
+        return _refuse("서비스를 바꾸지 않았다", str(error))
     return EXIT_OK
 
 
