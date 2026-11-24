@@ -2704,6 +2704,7 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
   - 자체 호스팅 앱 `oax.example.com`, 로그인은 이메일 확인 코드(One-time PIN), 정책은 "허용: 사용자가 알려 준 이메일 하나"로 둔다(기본 거부).
   - **Access를 먼저 걸고 나서 DNS를 연다**(공개되는 순간에도 Access가 있다).
   - Zero Trust 켜기(팀 이름 · Free 요금제)는 대시보드에서만 되어 사람이 한다.
+  - 적용 값(에이전트 결정): 로그인 방식은 이메일 확인 코드 하나(`allowed_idps`)이고 그 화면으로 바로 간다. 세션은 7일(168h)이고, 앱 목록에는 숨긴다. oax 자체 로그인(14일)과 함께 문이 둘이다. 7일은 휴대폰 · 맥북에서 매일 코드를 받지 않을 만큼 길고, 기기를 잃어도 일주일 안에 끝나는 길이다.
 - **비밀값 무시 목록**: `data/web-session.key` · `data/cloudflared-token` · `data/backups/`를 `.gitignore`에 적는다.
 - **`oax web-password`**: 해시를 `.env`에 바로 쓴다(없으면 `.env.example`에서 만들고 0600). `--print-only`로 줄만 볼 수도 있다.
 - **시험 격리**: `tests/conftest.py`가 `.env.example` 값을 환경 변수로 먼저 넣는다. 환경 변수가 `.env`를 이겨서, 개발자의 `.env`가 시험에 섞이지 않는다.

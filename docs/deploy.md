@@ -89,6 +89,14 @@ OAX_WEB_PASSWORD_HASH=scrypt$…(위에서 나온 값)
 ### 4-3. Cloudflare Access (이메일 확인 코드, 본인만)
 `oax.example.com` 앞에 Access 자체 호스팅 앱을 둔다. 로그인 방식은 이메일 확인 코드(One-time PIN), 정책은 "허용: 내 이메일 하나"다. Access를 먼저 걸고 나서 DNS를 연다. 그래서 Access 없이 공개되는 순간이 없다.
 - 계정에서 Zero Trust를 처음 쓰면 대시보드 → Zero Trust에서 팀 이름과 Free 요금제를 한 번 고른다(결제 수단 입력이 필요하지만 청구되지 않는다).
+- **2026-11-25에 적용했다.**
+  - 팀 주소는 `example-team.cloudflareaccess.com`이다.
+  - 로그인 방식은 이메일 확인 코드만 쓰고, 그 화면으로 바로 간다.
+  - 정책은 "oax 본인만"(허용 1명)이다.
+  - 세션은 7일(168h)이고, 앱 목록(App Launcher)에는 보이지 않는다.
+  - DNS(`oax` CNAME → 터널, 프록시)는 Access를 건 뒤에 열었다.
+- **확인한 것**: `/` · `/dashboard` · `/api/health` 모두 Access 로그인으로 302된다(oax에 닿기 전).
+- **허용 이메일을 바꾸거나 더할 때**: Zero Trust → Access → Policies → "oax 본인만"(API로도 된다)
 
 ### 4-4. 미니 PC로 옮길 때
 - 맥북: `uv run oax service uninstall --with-tunnel`
