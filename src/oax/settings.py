@@ -8,6 +8,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -26,3 +27,12 @@ class Settings(BaseSettings):
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
     llm_effort: LlmEffort = "medium"
     """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""
+
+    collect_enabled: bool = False
+    """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    cookies_dir: Path = Path("data/cookies")
+    """사이트 로그인 쿠키 폴더(E5). git이 무시한다."""
+    wishket_username: str | None = None
+    wishket_password: SecretStr | None = None
+    freemoa_username: str | None = None
+    freemoa_password: SecretStr | None = None

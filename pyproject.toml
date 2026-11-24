@@ -5,7 +5,9 @@ description = "외주 수주 자동화 v2: 공고 등록부터 근거 있는 제
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "beautifulsoup4>=4.15.0",
     "olefile>=0.47",
+    "playwright>=1.65.2",
     "pydantic-settings>=2.16.3",
     "pypdf>=7.1.1",
     "pyyaml>=6.0.4",

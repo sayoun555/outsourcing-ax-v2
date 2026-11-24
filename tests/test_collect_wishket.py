@@ -1,0 +1,579 @@
+"""위시켓 수집기 시험(설계 E6 · S2 · S3 · S8 · S9, A-R1.1).
+
+HTML 읽기는 v1 셀렉터 구조로 만든 고정본 HTML(tests/fixtures/wishket)로 시험한다. 실제 사이트
+확인은 사람 작업이다. 가져오기(Playwright)는 로컬 HTTP 서버에 같은 고정본을 올려 시험한다.
+"""
+
+import threading
+from collections.abc import Iterator
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+import pytest
+from playwright.sync_api import Error as PlaywrightError
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from oax.application.collect import collect_and_store, store_collected
+from oax.application.intake import COLLECT_ACTION, register_job
+from oax.cli import EXIT_INPUT_REFUSED, main
+from oax.domain.job import Actor, JobStatus, Site
+from oax.domain.listing import CustomQuestion, SkipReason, read_site_date
+from oax.domain.registration import JobRegistration
+from oax.infrastructure.collectors.base import (
+    CollectError,
+    ListingPageError,
+    LoginFailedError,
+    LoginRequiredError,
+    PageFetchError,
+    collect,
+)
+from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
+from oax.infrastructure.collectors.sites import site_credentials
+from oax.infrastructure.collectors.wishket import WishketPages, WishketUrls
+from oax.infrastructure.collectors.wishket_html import (
+    WishketParser,
+    parse_apply_form,
+    parse_client_info,
+    parse_detail_page,
+    parse_list_page,
+)
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import AuditLogEntry, Job
+from oax.settings import Settings
+
+FIXTURES = Path(__file__).parent / "fixtures" / "wishket"
+TODAY = date(2026, 11, 24)
+DETAIL_URL = "https://www.wishket.com/project/150001/"
+SPRING_URL = "https://www.wishket.com/project/150007/"
+
+
+def fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+# 목록 읽기
+
+
+def test_list_page_reads_items_with_v1_skip_rules() -> None:
+    page = parse_list_page(fixture("list.html"))
+
+    reasons = {item.listing_number: item.skip_reason for item in page.items}
+    assert reasons == {
+        "150001": None,
+        "150002": SkipReason.PRIVATE,
+        "150003": SkipReason.MONTHLY,
+        "150004": SkipReason.ON_SITE,
+        "150005": SkipReason.CLOSED,
+        "150006": SkipReason.APPLIED,
+        "150007": None,
+    }
+    first = page.items[0]
+    assert first.url == DETAIL_URL
+    assert first.title == "예약 관리 웹 서비스 개발"
+    assert first.price_text == "1,500만원"
+    assert first.period_text == "60일"
+    assert first.category == "개발 · 웹"
+
+
+def test_promotion_text_alone_does_not_skip_a_listing() -> None:
+    """v1 filters.py: "BOOST 파트너 신청하기" 같은 홍보 글은 일반 공고에도 있어 거르지 않는다."""
+    spring = parse_list_page(fixture("list.html")).items[-1]
+
+    assert spring.listing_number == "150007"
+    assert spring.skip_reason is None
+    assert spring.period_text == "45일"
+
+
+def test_list_box_without_project_link_is_counted_not_guessed() -> None:
+    assert parse_list_page(fixture("list.html")).unreadable_count == 1
+
+
+# 상세 읽기
+
+
+def test_detail_page_reads_description_deadline_skills_conditions() -> None:
+    detail = parse_detail_page(fixture("detail.html"), today=TODAY)
+
+    assert detail.deadline == date(2026, 12, 10)
+    assert detail.description.splitlines() == [
+        "[프로젝트 진행 방식]",
+        "- 주 1회 화상 미팅",
+        "[프로젝트의 현재 상황]",
+        "병원 예약을 전화로 받고 있습니다. 예약 관리 웹 서비스를 새로 만들려고 합니다.",
+        "[상세한 업무 내용]",
+        "Spring Boot로 예약 API 개발",
+        "관리자 화면에서 예약 확인 · 취소",
+        "예산은 1,500만원, 기간은 60일입니다.",
+    ]
+    assert detail.meta.skills == ("Java", "Spring Boot", "MySQL")
+    assert detail.meta.conditions == (
+        ("예상 시작일", "2026년 12월 15일"),
+        ("진행 분류", "신규 프로젝트"),
+        ("기획 상태", "상세한 기획 문서가 존재합니다"),
+    )
+
+
+def test_client_info_keeps_numbers_and_flags_but_not_identity() -> None:
+    info = parse_client_info(fixture("detail.html"))
+
+    assert info == {
+        "verified": True,
+        "excellent_rating": True,
+        "rating": 4.8,
+        "review_count": 12,
+        "projects_registered": 15,
+        "projects_contracted": 11,
+        "projects_ongoing": 2,
+        "projects_completed": 9,
+        "contract_rate_percent": 73,
+        "completed_amount_10k_won": 12300,
+    }
+    assert "cl******" not in str(info)
+
+
+@pytest.mark.parametrize(
+    ("name", "error_type"),
+    [
+        ("detail_logged_out.html", LoginRequiredError),
+        ("detail_blurred.html", LoginRequiredError),
+        ("detail_no_description.html", ListingPageError),
+    ],
+)
+def test_unreadable_detail_is_a_failure_not_a_placeholder(
+    name: str, error_type: type[ListingPageError]
+) -> None:
+    """v1은 가려진 본문에 표시를 붙여 저장했다. v2는 실패로 돌려주고, 이유에 페이지 글이 없다."""
+    with pytest.raises(error_type) as caught:
+        parse_detail_page(fixture(name), today=TODAY)
+
+    assert "업무 내용" not in str(caught.value)
+    assert "바뀐 구조의 본문" not in str(caught.value)
+
+
+def test_apply_form_lists_custom_questions_only() -> None:
+    assert parse_apply_form(fixture("apply_form.html")) == (
+        CustomQuestion("비슷한 예약 시스템을 만들어 본 경험이 있나요?", "question_1", True),
+        CustomQuestion("유지보수 가능 기간 (선택)", "question_2", False),
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("모집 마감일 2026년 12월 3일", date(2026, 12, 3)),
+        ("2026.12.03 마감", date(2026, 12, 3)),
+        ("2026-1-5", date(2026, 1, 5)),
+        ("12월 3일 마감", date(2026, 12, 3)),
+        ("01.05(화) 마감", date(2027, 1, 5)),
+        ("2026년 2월 30일", None),
+        ("미정", None),
+    ],
+)
+def test_site_dates(text: str, expected: date | None) -> None:
+    assert read_site_date(text, today=TODAY) == expected
+
+
+def test_yearless_date_uses_nearest_year_around_new_year() -> None:
+    assert read_site_date("12월 30일", today=date(2027, 1, 2)) == date(2026, 12, 30)
+
+
+# 수집 뼈대
+
+
+class FakePages:
+    """고정본 HTML을 돌려주는 SitePages. 어떤 페이지를 열었는지 적는다."""
+
+    def __init__(
+        self,
+        lists: dict[int, str],
+        details: dict[str, str | Exception],
+        forms: dict[str, str | None | Exception] | None = None,
+    ) -> None:
+        self.lists = lists
+        self.details = details
+        self.forms = forms or {}
+        self.opened: list[str] = []
+
+    def list_page(self, page_number: int) -> str:
+        self.opened.append(f"list:{page_number}")
+        html = self.lists.get(page_number)
+        if html is None:
+            raise PageFetchError(f"없는 목록 페이지 {page_number}")
+        return html
+
+    def detail_page(self, url: str) -> str:
+        self.opened.append(f"detail:{url}")
+        return _value_or_raise(self.details[url])
+
+    def apply_form(self, url: str) -> str | None:
+        self.opened.append(f"form:{url}")
+        return _value_or_raise(self.forms.get(url))
+
+
+def _value_or_raise[T](value: T | Exception) -> T:
+    if isinstance(value, Exception):
+        raise value
+    return value
+
+
+def two_listing_pages() -> FakePages:
+    return FakePages(
+        lists={1: fixture("list.html"), 2: fixture("list.html")},
+        details={DETAIL_URL: fixture("detail.html"), SPRING_URL: fixture("detail.html")},
+        forms={DETAIL_URL: fixture("apply_form.html"), SPRING_URL: None},
+    )
+
+
+def test_collect_skips_filtered_listings_and_reads_the_rest() -> None:
+    pages = two_listing_pages()
+
+    run = collect(WishketParser(), pages, today=TODAY, is_registered=lambda _: False)
+
+    assert [listing.registration.url for listing in run.listings] == [DETAIL_URL, SPRING_URL]
+    assert run.skipped == {
+        SkipReason.PRIVATE: 1,
+        SkipReason.MONTHLY: 1,
+        SkipReason.ON_SITE: 1,
+        SkipReason.CLOSED: 1,
+        SkipReason.APPLIED: 1,
+    }
+    first = run.listings[0]
+    assert first.registration.key.external_id == "150001"
+    assert first.title == "예약 관리 웹 서비스 개발"
+    assert first.deadline == date(2026, 12, 10)
+    assert first.meta.price_text == "1,500만원"
+    assert [question.field_name for question in first.meta.custom_questions] == [
+        "question_1",
+        "question_2",
+    ]
+    assert run.listings[1].meta.custom_questions == ()
+    # 두 번째 목록 페이지는 첫 페이지와 같은 공고뿐이라 거기서 멈춘다.
+    assert pages.opened.count("list:2") == 1
+    assert "list:3" not in pages.opened
+
+
+def test_registered_listing_is_not_opened_again() -> None:
+    pages = two_listing_pages()
+
+    run = collect(
+        WishketParser(), pages, today=TODAY, is_registered=lambda number: number == "150001"
+    )
+
+    assert run.skipped[SkipReason.REGISTERED] == 1
+    assert f"detail:{DETAIL_URL}" not in pages.opened
+    assert [listing.registration.url for listing in run.listings] == [SPRING_URL]
+
+
+def test_run_stops_at_max_per_run() -> None:
+    pages = two_listing_pages()
+
+    run = collect(WishketParser(), pages, today=TODAY, is_registered=lambda _: False, max_per_run=1)
+
+    assert [listing.registration.url for listing in run.listings] == [DETAIL_URL]
+    assert f"detail:{SPRING_URL}" not in pages.opened
+
+
+def test_one_unreadable_detail_does_not_stop_the_run() -> None:
+    pages = two_listing_pages()
+    pages.details[DETAIL_URL] = fixture("detail_no_description.html")
+    pages.forms[SPRING_URL] = PageFetchError("지원 폼이 열리지 않았다")
+
+    run = collect(WishketParser(), pages, today=TODAY, is_registered=lambda _: False)
+
+    assert run.listings == ()
+    assert [(failure.url, failure.reason) for failure in run.failures] == [
+        (DETAIL_URL, "위시켓 상세에서 본문을 찾지 못했다(셀렉터 확인 필요)"),
+        (SPRING_URL, "지원 폼이 열리지 않았다"),
+    ]
+
+
+def test_login_failure_stops_the_whole_run() -> None:
+    pages = two_listing_pages()
+    pages.details[DETAIL_URL] = LoginFailedError("위시켓 로그인에 실패했다")
+
+    with pytest.raises(LoginFailedError):
+        collect(WishketParser(), pages, today=TODAY, is_registered=lambda _: False)
+
+    assert f"detail:{SPRING_URL}" not in pages.opened
+
+
+def test_unreadable_first_list_page_fails_the_run() -> None:
+    with pytest.raises(CollectError, match="첫 목록 페이지"):
+        collect(WishketParser(), FakePages({}, {}), today=TODAY, is_registered=lambda _: False)
+
+
+def test_list_with_boxes_but_no_readable_link_fails_the_run() -> None:
+    """칸은 있는데 주소를 하나도 못 읽으면 "새 공고 0건"이 아니라 구조 변경으로 알린다."""
+    broken = '<div class="project-info-box"><a href="/elsewhere/">x</a></div>'
+
+    with pytest.raises(CollectError, match="사이트 구조"):
+        collect(
+            WishketParser(), FakePages({1: broken}, {}), today=TODAY, is_registered=lambda _: False
+        )
+
+
+# 저장
+
+
+def test_store_inserts_collected_job_with_meta_and_pipeline_audit(engine: Engine) -> None:
+    run = collect(WishketParser(), two_listing_pages(), today=TODAY, is_registered=lambda _: False)
+
+    report = store_collected(engine, run)
+
+    assert len(report.new_job_ids) == 2
+    assert report.skipped == {"applied": 1, "closed": 1, "monthly": 1, "on_site": 1, "private": 1}
+    with Session(engine) as session:
+        job = session.get_one(Job, report.new_job_ids[0])
+        assert (job.site, job.external_id, job.status) == ("wishket", "150001", JobStatus.NEW)
+        assert job.title == "예약 관리 웹 서비스 개발"
+        assert job.deadline == date(2026, 12, 10)
+        assert job.body.startswith("[프로젝트 진행 방식]")
+        assert job.source_meta is not None
+        assert job.source_meta["version"] == 1
+        assert job.source_meta["skills"] == ["Java", "Spring Boot", "MySQL"]
+        assert job.source_meta["client_info"]["rating"] == 4.8
+        assert job.source_meta["custom_questions"][0] == {
+            "label": "비슷한 예약 시스템을 만들어 본 경험이 있나요?",
+            "field_name": "question_1",
+            "required": True,
+        }
+        entries = session.scalars(select(AuditLogEntry).where(AuditLogEntry.job_id == job.id)).all()
+        assert [(entry.actor, entry.action, entry.to_status) for entry in entries] == [
+            (Actor.PIPELINE, COLLECT_ACTION, JobStatus.NEW)
+        ]
+
+
+def test_recollecting_or_collecting_a_manual_job_adds_nothing(engine: Engine) -> None:
+    """같은 공고를 손으로 먼저 넣었으면 수집은 그 공고를 건드리지 않는다(S2, 키가 같다)."""
+    manual = register_job(
+        engine, JobRegistration(site=Site.WISHKET, url=DETAIL_URL, body="손으로 붙여 넣은 본문")
+    )
+    run = collect(WishketParser(), two_listing_pages(), today=TODAY, is_registered=lambda _: False)
+
+    first = store_collected(engine, run)
+    second = store_collected(engine, run)
+
+    assert first.already_registered == 1
+    assert len(first.new_job_ids) == 1
+    assert second.new_job_ids == ()
+    assert second.already_registered == 2
+    with Session(engine) as session:
+        job = session.get_one(Job, manual.job_id)
+        assert (job.body, job.title, job.source_meta) == ("손으로 붙여 넣은 본문", None, None)
+        assert len(session.scalars(select(Job)).all()) == 2
+
+
+def test_collect_and_store_asks_the_db_before_opening_details(engine: Engine) -> None:
+    register_job(engine, JobRegistration(site=Site.WISHKET, url=DETAIL_URL, body="먼저 넣은 공고"))
+    pages = two_listing_pages()
+
+    report = collect_and_store(engine, WishketParser(), pages, today=TODAY)
+
+    assert report.skipped["registered"] == 1
+    assert f"detail:{DETAIL_URL}" not in pages.opened
+    assert len(report.new_job_ids) == 1
+
+
+# 가져오기(Playwright, 로컬 서버)
+
+USERNAME = "partner@example.com"
+PASSWORD = "correct-horse"
+
+
+class _FakeWishket(BaseHTTPRequestHandler):
+    """위시켓 흉내 서버. 로그인하면 session 쿠키를 주고, 첫 화면은 쿠키가 있을 때만 로그인 표시를
+    보인다. 로그인 요청 수를 센다."""
+
+    login_posts = 0
+    requested_paths: list[str] = []
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _send(self, status: int, body: str = "", headers: dict[str, str] | None = None) -> None:
+        payload = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self) -> None:
+        type(self).requested_paths.append(self.path)
+        logged_in = "session=ok" in (self.headers.get("Cookie") or "")
+        routes = {
+            "/": (
+                '<html><body><img class="user-profile-img"></body></html>'
+                if logged_in
+                else "<html><body><a class='btn-login'>로그인</a></body></html>"
+            ),
+            "/login": (
+                "<html><body><form method='post' action='/login'>"
+                "<input name='emailOrId'><input name='password' type='password'>"
+                "<button type='submit'>로그인</button></form></body></html>"
+            ),
+            "/no-button/": (
+                '<html><body><img class="user-profile-img"><p>지원 없음</p></body></html>'
+            ),
+        }
+        path = self.path.split("?")[0]
+        if path in routes:
+            self._send(200, routes[path])
+        elif path == "/project/":
+            self._send(200, fixture("list.html"))
+        elif path == "/project/150001/":
+            self._send(200, fixture("detail.html"))
+        elif path == "/proposal/apply/150001/":
+            self._send(200, fixture("apply_form.html"))
+        else:
+            self._send(404, "없음")
+
+    def do_POST(self) -> None:
+        type(self).login_posts += 1
+        length = int(self.headers.get("Content-Length") or 0)
+        form = parse_qs(self.rfile.read(length).decode("utf-8"))
+        if form.get("emailOrId") == [USERNAME] and form.get("password") == [PASSWORD]:
+            self._send(303, headers={"Location": "/", "Set-Cookie": "session=ok; Path=/"})
+        else:
+            self._send(303, headers={"Location": "/login"})
+
+
+@pytest.fixture
+def fake_site() -> Iterator[str]:
+    _FakeWishket.login_posts = 0
+    _FakeWishket.requested_paths = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWishket)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def urls_for(base: str) -> WishketUrls:
+    return WishketUrls(home=f"{base}/", project_list=f"{base}/project/", login=f"{base}/login")
+
+
+def test_logs_in_once_and_saves_private_cookie_file(fake_site: str, tmp_path: Path) -> None:
+    cookies = tmp_path / "cookies" / "wishket.json"
+    credentials = SiteCredentials(USERNAME, PASSWORD)
+
+    with BrowserSession(cookies) as session:
+        WishketPages(session, credentials, urls_for(fake_site)).ensure_logged_in()
+
+    assert _FakeWishket.login_posts == 1
+    assert cookies.stat().st_mode & 0o777 == 0o600
+    assert PASSWORD not in cookies.read_text()
+    assert PASSWORD not in repr(credentials)
+
+    # 다음 실행은 쿠키로 시작해 로그인 요청을 보내지 않는다.
+    with BrowserSession(cookies) as session:
+        WishketPages(session, credentials, urls_for(fake_site)).ensure_logged_in()
+    assert _FakeWishket.login_posts == 1
+
+
+def test_wrong_password_fails_without_retry(fake_site: str, tmp_path: Path) -> None:
+    cookies = tmp_path / "wishket.json"
+    with BrowserSession(cookies) as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, "wrong"), urls_for(fake_site))
+        with pytest.raises(LoginFailedError) as caught:
+            pages.ensure_logged_in()
+
+    assert _FakeWishket.login_posts == 1
+    assert "wrong" not in str(caught.value)
+    assert USERNAME not in str(caught.value)
+    assert not cookies.exists()
+
+
+def test_missing_credentials_fail_before_posting(fake_site: str, tmp_path: Path) -> None:
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        pages = WishketPages(session, None, urls_for(fake_site))
+        with pytest.raises(LoginFailedError, match="OAX_WISHKET_USERNAME"):
+            pages.ensure_logged_in()
+
+    assert _FakeWishket.login_posts == 0
+
+
+def test_fetches_sorted_list_detail_and_apply_form(fake_site: str, tmp_path: Path) -> None:
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls_for(fake_site))
+        first_list = pages.list_page(1)
+        pages.list_page(2)
+        detail = pages.detail_page(f"{fake_site}/project/150001/")
+        form = pages.apply_form(f"{fake_site}/project/150001/")
+        no_form = pages.apply_form(f"{fake_site}/no-button/")
+
+    assert len(parse_list_page(first_list).items) == 7
+    assert "/project/?d=new&page=2" in _FakeWishket.requested_paths
+    assert parse_detail_page(detail, today=TODAY).deadline == date(2026, 12, 10)
+    assert form is not None
+    assert len(parse_apply_form(form)) == 2
+    assert no_form is None
+
+
+def test_browser_action_is_retried_once_then_reported_without_detail(tmp_path: Path) -> None:
+    attempts: list[int] = []
+
+    def flaky() -> str:
+        attempts.append(1)
+        raise PlaywrightError("net::ERR_CONNECTION_REFUSED 본문 일부")
+
+    session = BrowserSession(tmp_path / "unused.json")
+    with pytest.raises(PageFetchError) as caught:
+        session.retrying("페이지를 열지 못했다: https://example.test/", flaky)
+
+    assert len(attempts) == 2
+    assert str(caught.value) == "페이지를 열지 못했다: https://example.test/ (Error)"
+
+
+# 설정
+
+
+def test_collect_command_refuses_while_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """수집은 기본으로 꺼져 있다(E4). 꺼져 있으면 브라우저도 DB도 열지 않는다."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OAX_COLLECT_ENABLED", raising=False)
+
+    assert main(["collect", "wishket"]) == EXIT_INPUT_REFUSED
+
+    assert "OAX_COLLECT_ENABLED" in capsys.readouterr().err
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "expected"),
+    [
+        ("", "", None),
+        ("partner", "", None),
+        ("", "secret", None),
+        ("partner", "secret", SiteCredentials("partner", "secret")),
+    ],
+)
+def test_blank_credentials_count_as_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    username: str,
+    password: str,
+    expected: SiteCredentials | None,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OAX_WISHKET_USERNAME", username)
+    monkeypatch.setenv("OAX_WISHKET_PASSWORD", password)
+
+    assert site_credentials(Settings(), Site.WISHKET) == expected

@@ -1,0 +1,223 @@
+"""수집기 뼈대(설계 E6 · E7 · S3 · S8): 목록 → 거르기 → 상세 → 지원 폼 순서와 상한.
+
+사이트마다 다른 것은 둘이다.
+- 페이지를 가져오는 쪽(SitePages): 실제로는 Playwright(oax.infrastructure.collectors.browser)이고,
+  시험에서는 고정본 HTML을 돌려주는 가짜다.
+- HTML을 읽는 쪽(SiteParser): HTML 문자열을 받아 값을 돌려주는 순수 함수 묶음이다.
+
+이 파일은 둘을 이어 한 번의 수집을 만든다. 실패 규칙
+- 로그인 실패(LoginFailedError)는 수집 전체를 멈춘다. 다시 시도하지 않는다(계정 잠김 위험, S3).
+- 첫 목록 페이지를 못 읽으면 수집 전체가 실패다(CollectError). 사이트 구조가 바뀐 신호다.
+- 공고 하나의 상세를 못 읽으면 그 공고만 실패로 적고 다음 공고로 간다.
+- 실패 이유에는 공고 본문 · 계정을 넣지 않는다(COMMON §6, S9).
+"""
+
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Protocol
+
+from oax.domain.job import Site
+from oax.domain.listing import (
+    CollectedListing,
+    CustomQuestion,
+    ListingFailure,
+    ListingMeta,
+    SkipReason,
+)
+from oax.domain.registration import InvalidRegistrationError, JobRegistration
+
+DEFAULT_MAX_PER_RUN = 30
+"""실행 한 번에 상세까지 읽는 공고 수의 상한(설계 E7 · S7 · S8, v1 수준)."""
+DEFAULT_MAX_LIST_PAGES = 5
+"""실행 한 번에 넘기는 목록 페이지 수의 상한. 상한 30건을 채우기에 넉넉하다."""
+
+
+class CollectError(RuntimeError):
+    """수집 한 번이 통째로 실패했다. 메시지는 사람에게 그대로 보이는 이유다."""
+
+
+class LoginFailedError(CollectError):
+    """로그인하지 못했다. 다시 시도하지 않는다(S3)."""
+
+
+class PageFetchError(RuntimeError):
+    """페이지 하나를 가져오지 못했다(시간 초과 · 연결 실패). 다시 시도 한 번 뒤에 난다."""
+
+
+class ListingPageError(ValueError):
+    """가져온 페이지에서 필요한 값을 읽지 못했다. 메시지는 이유이고 페이지 글은 넣지 않는다."""
+
+
+class LoginRequiredError(ListingPageError):
+    """가져온 페이지가 로그인하지 않은 화면이다(본문이 가려짐)."""
+
+
+@dataclass(frozen=True)
+class ListItem:
+    """목록 페이지의 공고 한 칸."""
+
+    listing_number: str
+    url: str
+    title: str
+    skip_reason: SkipReason | None
+    price_text: str | None = None
+    period_text: str | None = None
+    category: str | None = None
+
+
+@dataclass(frozen=True)
+class ListPage:
+    """목록 페이지 하나를 읽은 결과. 칸은 있는데 공고 주소를 못 읽은 수를 함께 센다
+    (사이트 구조가 바뀐 신호)."""
+
+    items: tuple[ListItem, ...]
+    unreadable_count: int = 0
+
+
+@dataclass(frozen=True)
+class ListingDetail:
+    """상세 페이지에서 읽은 값."""
+
+    description: str
+    deadline: date | None
+    meta: ListingMeta
+
+
+class SitePages(Protocol):
+    """사이트 페이지를 HTML 문자열로 가져온다. 시간 초과는 한 번 더 시도한 뒤 PageFetchError,
+    로그인 실패는 LoginFailedError다."""
+
+    def list_page(self, page_number: int) -> str: ...
+
+    def detail_page(self, url: str) -> str: ...
+
+    def apply_form(self, url: str) -> str | None:
+        """그 공고의 지원 폼 HTML. 지원 버튼이 없으면 None이다. 제출하지 않는다."""
+        ...
+
+
+class SiteParser(Protocol):
+    site: Site
+
+    def parse_list(self, html: str) -> ListPage: ...
+
+    def parse_detail(self, html: str, *, today: date) -> ListingDetail: ...
+
+    def parse_apply_form(self, html: str) -> tuple[CustomQuestion, ...]: ...
+
+
+@dataclass(frozen=True)
+class CollectRun:
+    """수집 한 번의 결과. 저장은 부른 쪽(oax.application.collect)이 한다."""
+
+    site: Site
+    listings: tuple[CollectedListing, ...]
+    skipped: Counter[SkipReason] = field(default_factory=Counter)
+    failures: tuple[ListingFailure, ...] = ()
+    unreadable_list_items: int = 0
+
+
+def collect(
+    parser: SiteParser,
+    pages: SitePages,
+    *,
+    today: date,
+    is_registered: Callable[[str], bool],
+    max_per_run: int = DEFAULT_MAX_PER_RUN,
+    max_list_pages: int = DEFAULT_MAX_LIST_PAGES,
+) -> CollectRun:
+    """목록을 앞에서부터 넘기며 거르고, 남은 공고의 상세와 지원 폼을 읽는다.
+
+    is_registered는 공고 번호를 받아 이미 DB에 있는지 답한다. 있는 공고는 상세를 열지 않는다.
+    """
+    candidates, skipped, unreadable = _candidates(
+        parser, pages, is_registered, max_per_run, max_list_pages
+    )
+    listings: list[CollectedListing] = []
+    failures: list[ListingFailure] = []
+    for item in candidates:
+        try:
+            listings.append(_read_listing(parser, pages, item, today))
+        except (PageFetchError, ListingPageError, InvalidRegistrationError) as error:
+            failures.append(ListingFailure(item.url, str(error)))
+    return CollectRun(parser.site, tuple(listings), skipped, tuple(failures), unreadable)
+
+
+def _candidates(
+    parser: SiteParser,
+    pages: SitePages,
+    is_registered: Callable[[str], bool],
+    max_per_run: int,
+    max_list_pages: int,
+) -> tuple[list[ListItem], Counter[SkipReason], int]:
+    candidates: list[ListItem] = []
+    seen: set[str] = set()
+    skipped: Counter[SkipReason] = Counter()
+    unreadable = 0
+    for page_number in range(1, max_list_pages + 1):
+        list_page = _list_page(parser, pages, page_number)
+        if list_page is None:
+            break
+        unreadable += list_page.unreadable_count
+        fresh = [item for item in list_page.items if item.listing_number not in seen]
+        if not fresh:
+            break
+        for item in fresh:
+            seen.add(item.listing_number)
+            reason = item.skip_reason
+            if reason is None and is_registered(item.listing_number):
+                reason = SkipReason.REGISTERED
+            if reason is not None:
+                skipped[reason] += 1
+                continue
+            candidates.append(item)
+            if len(candidates) >= max_per_run:
+                return candidates, skipped, unreadable
+    return candidates, skipped, unreadable
+
+
+def _list_page(parser: SiteParser, pages: SitePages, page_number: int) -> ListPage | None:
+    """목록 페이지 하나. 첫 페이지를 못 읽으면 수집 실패이고, 그 뒤 페이지는 거기서 멈춘다(None)."""
+    try:
+        list_page = parser.parse_list(pages.list_page(page_number))
+    except (PageFetchError, ListingPageError) as error:
+        if page_number == 1:
+            raise CollectError(f"{parser.site} 첫 목록 페이지를 읽지 못했다: {error}") from error
+        return None
+    if page_number == 1 and not list_page.items and list_page.unreadable_count:
+        raise CollectError(
+            f"{parser.site} 목록에 공고 칸 {list_page.unreadable_count}개가 있는데 주소를 하나도 "
+            "읽지 못했다. 사이트 구조가 바뀌었을 수 있다(사람이 셀렉터를 확인한다)"
+        )
+    return list_page
+
+
+def _read_listing(
+    parser: SiteParser, pages: SitePages, item: ListItem, today: date
+) -> CollectedListing:
+    detail = parser.parse_detail(pages.detail_page(item.url), today=today)
+    questions = _custom_questions(parser, pages, item)
+    meta = ListingMeta(
+        price_text=item.price_text,
+        period_text=item.period_text,
+        category=item.category,
+        skills=detail.meta.skills,
+        conditions=detail.meta.conditions,
+        client_info=detail.meta.client_info,
+        custom_questions=questions,
+    )
+    registration = JobRegistration(site=parser.site, url=item.url, body=detail.description)
+    return CollectedListing(registration, item.title, detail.deadline, meta)
+
+
+def _custom_questions(
+    parser: SiteParser, pages: SitePages, item: ListItem
+) -> tuple[CustomQuestion, ...]:
+    """지원 폼의 추가 질문. 폼이 없으면 질문도 없다. 폼을 가져오지 못하면 공고 전체를 실패로 본다:
+    질문이 있는데 빈 목록으로 저장하면, 자동 지원이 필수 질문을 비운 채 제출하게 된다."""
+    form_html = pages.apply_form(item.url)
+    if form_html is None:
+        return ()
+    return parser.parse_apply_form(form_html)

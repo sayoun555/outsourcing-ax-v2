@@ -1,0 +1,117 @@
+"""Playwright 브라우저 세션(설계 E5 · E6 · S3): 쿠키 파일 · 페이지 열기 · 다시 시도 한 번.
+
+- 쿠키(로그인 상태)는 사이트마다 `data/cookies/<site>.json`에 둔다(git 무시). 다음 실행은 쿠키로
+  시작해 로그인을 다시 하지 않는다(로그인 요청을 줄인다).
+- 페이지 열기는 30초 제한이고, 시간 초과 · 연결 실패는 한 번만 다시 시도한다.
+- 로그인 실패는 다시 시도하지 않는다. 같은 계정으로 계속 실패하면 사이트가 계정을 잠근다.
+- 오류 메시지에는 계정과 페이지 글을 넣지 않는다(S9).
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import TracebackType
+from typing import Self, TypeVar
+
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
+
+from oax.infrastructure.collectors.base import PageFetchError
+
+PAGE_TIMEOUT_MS = 30_000
+"""페이지 하나를 여는 제한 시간(설계 E6 · S3)."""
+FETCH_ATTEMPTS = 2
+"""처음 한 번 + 다시 시도 한 번(S3)."""
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class SiteCredentials:
+    """사이트 계정. 환경 변수에서만 온다(E5). 출력할 때 비밀번호를 숨긴다."""
+
+    username: str
+    password: str = field(repr=False)
+
+
+class BrowserSession:
+    """브라우저 하나와 탭 하나. `with`로 열고 닫는다. 닫을 때 쿠키를 저장하지 않는다:
+    로그인을 확인한 쪽이 save_cookies를 부른다(로그인 안 된 상태를 저장하지 않으려고)."""
+
+    def __init__(self, cookies_path: Path, *, headless: bool = True) -> None:
+        self._cookies_path = cookies_path
+        self._headless = headless
+        self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
+        self._context: BrowserContext | None = None
+        self._page: Page | None = None
+
+    def __enter__(self) -> Self:
+        self._playwright = sync_playwright().start()
+        try:
+            self._browser = self._playwright.chromium.launch(headless=self._headless)
+            storage_state = str(self._cookies_path) if self._cookies_path.is_file() else None
+            self._context = self._browser.new_context(storage_state=storage_state)
+            self._context.set_default_timeout(PAGE_TIMEOUT_MS)
+            self._page = self._context.new_page()
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    @property
+    def page(self) -> Page:
+        if self._page is None:
+            raise RuntimeError("브라우저 세션을 with로 연 뒤에 쓴다")
+        return self._page
+
+    def goto(self, url: str) -> Page:
+        """주소를 연다. 시간 초과 · 연결 실패는 한 번 더 시도하고, 그래도 안 되면
+        PageFetchError다."""
+        return self.retrying(
+            f"페이지를 열지 못했다: {url}",
+            lambda: self._goto_once(url),
+        )
+
+    def retrying(self, failure_message: str, action: Callable[[], T]) -> T:
+        """브라우저 동작 하나를 다시 시도 한 번과 함께 한다. 실패 메시지에는 오류 종류만 붙인다."""
+        last_error: PlaywrightError | None = None
+        for _ in range(FETCH_ATTEMPTS):
+            try:
+                return action()
+            except PlaywrightError as error:
+                last_error = error
+        error_name = type(last_error).__name__ if last_error is not None else "Error"
+        raise PageFetchError(f"{failure_message} ({error_name})") from last_error
+
+    def _goto_once(self, url: str) -> Page:
+        self.page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
+        return self.page
+
+    def save_cookies(self) -> None:
+        if self._context is None:
+            return
+        self._cookies_path.parent.mkdir(parents=True, exist_ok=True)
+        self._context.storage_state(path=str(self._cookies_path))
+        # 쿠키는 로그인 열쇠라 나만 읽는다.
+        self._cookies_path.chmod(0o600)
+
+    def close(self) -> None:
+        if self._context is not None:
+            self._context.close()
+            self._context = None
+        if self._browser is not None:
+            self._browser.close()
+            self._browser = None
+        if self._playwright is not None:
+            self._playwright.stop()
+            self._playwright = None
+        self._page = None

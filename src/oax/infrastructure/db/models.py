@@ -4,7 +4,7 @@
 도메인 코드가 정하므로 여기에는 CHECK로 두지 않는다(ADR-020).
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from sqlalchemy import JSON, CheckConstraint, ForeignKey, MetaData, UniqueConstraint, func
@@ -49,6 +49,13 @@ class Job(Base):
     status: Mapped[str]
     version: Mapped[int] = mapped_column()
     created_at: Mapped[CreatedAt]
+    title: Mapped[str | None]
+    """수집한 공고의 제목. 손으로 등록한 공고는 비어 있다(ADR-043)."""
+    deadline: Mapped[date | None]
+    """모집 마감일. 사이트가 보여 준 날짜를 읽은 것만 넣는다. 못 읽었으면 비어 있다(ADR-043)."""
+    source_meta: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSON)
+    """수집기가 사이트에서 읽은 나머지 값(예산 · 기간 글, 분류, 기술 태그, 조건, 의뢰인 정보,
+    커스텀 질문). 모양은 수집기가 정한다(oax.domain.listing). 손으로 등록한 공고는 비어 있다."""
 
     __mapper_args__ = {"version_id_col": version}
 

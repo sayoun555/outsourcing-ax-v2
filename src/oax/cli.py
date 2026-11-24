@@ -1,18 +1,22 @@
 """명령줄 진입점 `oax`(pyproject의 `[project.scripts]`). 명령마다 입력을 읽어 응용 서비스에 넘기고
 결과를 알린다. 지금 있는 명령은 `oax add`(수동 등록, A-R2.1), `oax facts draft`(사실 그래프 초안,
-A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18)다.
+A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
+한 번, A-R1.x · E4)다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
 - `oax facts draft ~/.claude/skills/cover-letter/facts.md`
 - `oax export-facts facts-export.json`
+- `oax collect wishket --headed`(설정 OAX_COLLECT_ENABLED=true일 때만)
 """
 
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
+from oax.application.collect import CollectReport, collect_and_store
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
@@ -20,6 +24,8 @@ from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
 from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
+from oax.infrastructure.collectors.base import DEFAULT_MAX_PER_RUN, CollectError
+from oax.infrastructure.collectors.sites import open_site_collector
 from oax.infrastructure.db.migrate import migrated_engine
 from oax.infrastructure.llm.adapter import LlmCallError
 from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
@@ -33,6 +39,9 @@ EXIT_INPUT_REFUSED = 1
 EXIT_LLM_CALL_FAILED = 3
 """claude 호출이 실패했다(시간 초과 · CLI 오류 · 형식이 깨진 출력). 결과 파일은 쓰지 않았다. 호출
 기록은 `llm_runs`에 남는다. 2는 argparse가 잘못된 명령줄에 쓰므로 건너뛴다."""
+EXIT_COLLECT_FAILED = 4
+"""수집 한 번이 통째로 실패했다(로그인 실패 · 첫 목록을 못 읽음 · 브라우저 오류). 넣은 공고는
+없다."""
 
 STDIN_PATH = "-"
 """`--body-file`에 이 값을 주면 본문을 표준 입력에서 읽는다."""
@@ -40,6 +49,7 @@ STDIN_PATH = "-"
 _ADD_REFUSED = "등록하지 않았다"
 _EXPORT_REFUSED = "내보내지 않았다"
 _DRAFT_REFUSED = "초안을 만들지 않았다"
+_COLLECT_REFUSED = "수집하지 않았다"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -57,6 +67,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "export-facts", help="검수한 사실을 프로젝트 B가 읽는 JSON으로 내보낸다"
         )
     )
+    _configure_collect(commands.add_parser("collect", help="사이트 공고를 한 번 수집한다"))
     return parser
 
 
@@ -121,6 +132,64 @@ def _configure_export_facts(export_facts: argparse.ArgumentParser) -> None:
         "output", type=Path, metavar="OUTPUT", help="내보낼 JSON 파일. 이미 있으면 덮어쓴다"
     )
     export_facts.set_defaults(run=_run_export_facts)
+
+
+def _configure_collect(collect: argparse.ArgumentParser) -> None:
+    collect.description = (
+        "사이트에 로그인해 최신 공고 목록을 읽고, 거르고(전용 · 월 단위 · 상주 · 마감 · "
+        "지원 완료 · 이미 있는 공고), 남은 공고의 상세와 지원 폼 질문을 읽어 넣는다. "
+        "지원서는 제출하지 않는다. "
+        "설정 OAX_COLLECT_ENABLED가 true일 때만 돈다(약관 · robots 확인과 비밀번호 교체 뒤)."
+    )
+    collect.add_argument("site", type=Site, choices=list(Site), help="수집할 사이트")
+    collect.add_argument(
+        "--max",
+        type=int,
+        default=DEFAULT_MAX_PER_RUN,
+        metavar="N",
+        help=f"상세까지 읽는 공고 수 상한(기본 {DEFAULT_MAX_PER_RUN})",
+    )
+    collect.add_argument(
+        "--headed", action="store_true", help="브라우저 창을 띄운다(셀렉터를 눈으로 확인할 때)"
+    )
+    collect.set_defaults(run=_run_collect)
+
+
+def _run_collect(args: argparse.Namespace) -> int:
+    settings = Settings()
+    if not settings.collect_enabled:
+        return _refuse(
+            _COLLECT_REFUSED,
+            "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 약관 · robots를 확인하고 v1 저장소에 "
+            "비밀번호를 바꾼 뒤 켠다",
+        )
+    if not 1 <= args.max <= DEFAULT_MAX_PER_RUN:
+        return _refuse(_COLLECT_REFUSED, f"--max는 1~{DEFAULT_MAX_PER_RUN}이다: {args.max}")
+    try:
+        with (
+            migrated_engine(settings.db_path) as engine,
+            open_site_collector(settings, args.site, headless=not args.headed) as collector,
+        ):
+            report = collect_and_store(
+                engine, collector.parser, collector.pages, today=date.today(), max_per_run=args.max
+            )
+    except CollectError as error:
+        return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_COLLECT_FAILED)
+    print(_describe_collect(report))
+    return EXIT_OK
+
+
+def _describe_collect(report: CollectReport) -> str:
+    """수집 결과. 공고 본문 · 계정은 옮기지 않는다(S9)."""
+    skipped = ", ".join(f"{reason} {count}" for reason, count in report.skipped.items()) or "없음"
+    lines = [
+        f"{report.site} 수집: 새 공고 {len(report.new_job_ids)}개, 이미 있던 공고 "
+        f"{report.already_registered}개, 거른 공고({skipped}), 실패 {len(report.failures)}개",
+    ]
+    if report.unreadable_list_items:
+        lines.append(f"목록에서 주소를 못 읽은 칸 {report.unreadable_list_items}개(셀렉터 확인)")
+    lines.extend(f"- 실패 {failure.url}: {failure.reason}" for failure in report.failures)
+    return "\n".join(lines)
 
 
 def _run_add(args: argparse.Namespace) -> int:
