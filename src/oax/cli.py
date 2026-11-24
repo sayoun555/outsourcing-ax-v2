@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from oax.application.apply_command import apply_job
@@ -28,6 +29,14 @@ from oax.application.collect import CollectReport, run_collection
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
+from oax.application.notify import (
+    APPROVAL_HEADING,
+    NEW_JOBS_HEADING,
+    needing_approval,
+    notifier_from,
+    notify_jobs,
+    web_base_url,
+)
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, RunReport, run_pipeline
 from oax.application.portfolio_catalog import (
     add_portfolio,
@@ -245,10 +254,22 @@ def _run_collect(args: argparse.Namespace) -> int:
             report = run_collection(
                 engine, collector.parser, collector.pages, today=date.today(), max_per_run=args.max
             )
+            print(_describe_collect(report))
+            _notify(settings, engine, NEW_JOBS_HEADING, report.new_job_ids)
     except CollectError as error:
         return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_COLLECT_FAILED)
-    print(_describe_collect(report))
     return EXIT_OK
+
+
+def _notify(settings: Settings, engine: Engine, heading: str, job_ids: Sequence[int]) -> None:
+    """알림을 보내고 결과를 한 줄로 알린다. 실패해도 종료 코드는 바꾸지 않는다(E10)."""
+    notifier, problem = notifier_from(settings)
+    if problem:
+        print(f"알림을 보내지 않았다: {problem}", file=sys.stderr)
+        return
+    sent = notify_jobs(notifier, engine, heading, job_ids, web_base_url(settings))
+    if sent is False:
+        print("디스코드 알림을 보내지 못했다(흐름은 계속됨)", file=sys.stderr)
 
 
 def _describe_collect(report: CollectReport) -> str:
@@ -404,6 +425,7 @@ def _run_pipeline(args: argparse.Namespace) -> int:
             pipeline_context(engine, settings, date.today()) as context,
         ):
             report = run_pipeline(engine, context, max_llm_calls=args.max_llm_calls)
+            _notify(settings, engine, APPROVAL_HEADING, needing_approval(report.moved))
     except RunLockedError as error:
         return _refuse(_RUN_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except (RunRefusedError, InvalidFactsError) as error:

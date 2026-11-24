@@ -1,0 +1,205 @@
+"""디스코드 알림 시험(설계 E10 · A-R24 · S9, ADR-066). 가짜 웹훅 서버로 보낸다."""
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from oax.application.notify import (
+    APPROVAL_HEADING,
+    MAX_LINES,
+    NEW_JOBS_HEADING,
+    needing_approval,
+    notifier_from,
+    notify_jobs,
+)
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import FIRST_VERSION, FitResult, Job
+from oax.infrastructure.notify.discord import (
+    DiscordNotifier,
+    InvalidWebhookError,
+    check_webhook_url,
+)
+from oax.settings import Settings
+
+BASE = "http://127.0.0.1:8765"
+CONTACT_BODY = "의뢰 내용입니다. 담당자 010-1234-5678, boss@example.com 으로 연락 주세요."
+
+
+class _FakeWebhook(BaseHTTPRequestHandler):
+    received: list[dict[str, object]] = []
+    status = 204
+    delay = 0.0
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        import time
+
+        time.sleep(type(self).delay)
+        length = int(self.headers.get("Content-Length") or 0)
+        type(self).received.append(json.loads(self.rfile.read(length)))
+        self.send_response(type(self).status)
+        self.end_headers()
+
+
+@pytest.fixture
+def webhook() -> Iterator[str]:
+    _FakeWebhook.received = []
+    _FakeWebhook.status = 204
+    _FakeWebhook.delay = 0.0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWebhook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/api/webhooks/1/token"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+def add_job(engine: Engine, number: int, title: str | None, score: float | None = None) -> int:
+    with Session(engine) as session, session.begin():
+        job = Job(
+            site="wishket" if number % 2 else "freemoa",
+            external_id=str(number),
+            body=CONTACT_BODY,
+            status="NEEDS_APPROVAL",
+            version=FIRST_VERSION,
+            title=title,
+        )
+        session.add(job)
+        session.flush()
+        if score is not None:
+            session.add(FitResult(job_id=job.id, method="ontology", score=score))
+        return job.id
+
+
+def test_message_has_title_site_score_and_link_but_no_body_or_contact(
+    engine: Engine, webhook: str
+) -> None:
+    first = add_job(engine, 1, "병원 예약 웹 개발", 80)
+    second = add_job(engine, 2, "연락은 010-9999-8888로", None)
+
+    sent = notify_jobs(DiscordNotifier(webhook), engine, APPROVAL_HEADING, [first, second], BASE)
+
+    assert sent is True
+    (payload,) = _FakeWebhook.received
+    content = str(payload["content"])
+    assert content.splitlines() == [
+        "**결재 필요** 2건",
+        f"- [위시켓] 병원 예약 웹 개발 · 적합도 80 — {BASE}/jobs/{first}",
+        f"- [프리모아] 공고 #{second} — {BASE}/jobs/{second}",
+    ]
+    assert "010" not in content and "@example.com" not in content and "의뢰 내용" not in content
+    assert payload["allowed_mentions"] == {"parse": []}
+
+
+def test_long_lists_are_cut_with_a_count(engine: Engine, webhook: str) -> None:
+    ids = [add_job(engine, number, f"공고 {number}") for number in range(1, 14)]
+
+    notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, ids, BASE)
+
+    lines = str(_FakeWebhook.received[0]["content"]).splitlines()
+    assert lines[0] == "**새 공고** 13건"
+    assert len(lines) == 1 + MAX_LINES + 1
+    assert lines[-1] == f"- 외 3건 — {BASE}/inbox"
+
+
+def test_nothing_to_send_or_no_notifier_sends_nothing(engine: Engine, webhook: str) -> None:
+    job_id = add_job(engine, 1, "공고")
+
+    assert notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, [], BASE) is None
+    assert notify_jobs(None, engine, NEW_JOBS_HEADING, [job_id], BASE) is None
+    assert _FakeWebhook.received == []
+
+
+@pytest.mark.parametrize("status", [400, 429, 500])
+def test_rejected_webhook_returns_false_without_raising(
+    engine: Engine, webhook: str, status: int
+) -> None:
+    _FakeWebhook.status = status
+    job_id = add_job(engine, 1, "공고")
+
+    assert notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, [job_id], BASE) is False
+
+
+def test_unreachable_or_slow_webhook_returns_false(engine: Engine, webhook: str) -> None:
+    job_id = add_job(engine, 1, "공고")
+    _FakeWebhook.delay = 1.0
+
+    slow = DiscordNotifier(webhook, timeout_seconds=0.2).send("안녕")
+    unreachable = DiscordNotifier("http://127.0.0.1:9/api/webhooks/1/x").send("안녕")
+
+    assert (slow, unreachable) == (False, False)
+    assert notify_jobs(None, engine, NEW_JOBS_HEADING, [job_id], BASE) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://discord.com/api/webhooks/1/x",
+        "https://evil.example/api/webhooks/1/x",
+        "https://discord.com/channels/1",
+    ],
+)
+def test_only_discord_webhook_urls_are_accepted(url: str) -> None:
+    with pytest.raises(InvalidWebhookError) as caught:
+        check_webhook_url(url)
+
+    assert url not in str(caught.value)
+
+
+def test_settings_give_no_notifier_when_empty_and_a_reason_when_malformed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OAX_DISCORD_WEBHOOK_URL", raising=False)
+
+    assert notifier_from(Settings()) == (None, None)
+    assert notifier_from(Settings(discord_webhook_url=SecretStr("  "))) == (None, None)
+    notifier, problem = notifier_from(
+        Settings(discord_webhook_url=SecretStr("https://evil.example/api/webhooks/1/x"))
+    )
+    assert notifier is None and problem is not None and "evil" not in problem
+    good, none = notifier_from(
+        Settings(discord_webhook_url=SecretStr("https://discord.com/api/webhooks/1/abc"))
+    )
+    assert isinstance(good, DiscordNotifier) and none is None
+    assert "abc" not in repr(good)
+
+
+def test_pipeline_run_notifies_jobs_that_need_approval(
+    engine: Engine, webhook: str, tmp_path: Path
+) -> None:
+    """`oax run`과 같은 길: 결재 필요로 옮긴 공고만 알린다."""
+    from oax.application.pipeline import RunReport
+
+    approval = add_job(engine, 1, "결재할 공고")
+    rejected = add_job(engine, 2, "거절된 공고")
+    report = RunReport(
+        moved=[
+            (approval, "SCORED", "NEEDS_APPROVAL"),
+            (rejected, "SCORED", "POLICY_REJECTED"),
+        ]
+    )
+
+    notify_jobs(
+        DiscordNotifier(webhook), engine, APPROVAL_HEADING, needing_approval(report.moved), BASE
+    )
+
+    content = str(_FakeWebhook.received[0]["content"])
+    assert "결재할 공고" in content and "거절된 공고" not in content

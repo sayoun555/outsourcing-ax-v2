@@ -8,6 +8,7 @@ from sqlalchemy import Engine
 
 from oax.application.closed_check import check_closed
 from oax.application.collect import CollectReport, run_collection
+from oax.application.notify import NEW_JOBS_HEADING, notifier_from, notify_jobs, web_base_url
 from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task
 from oax.domain.job import Site
 from oax.infrastructure.collectors.sites import open_site_collector
@@ -35,7 +36,11 @@ def _collect(
     def action() -> str:
         with open_site_collector(settings, site) as collector:
             report = run_collection(engine, collector.parser, collector.pages, today=today())
-        return describe_collect(report)
+        notifier, _ = notifier_from(settings)
+        sent = notify_jobs(
+            notifier, engine, NEW_JOBS_HEADING, report.new_job_ids, web_base_url(settings)
+        )
+        return describe_collect(report) + ("" if sent is not False else " · 알림 실패")
 
     return action
 

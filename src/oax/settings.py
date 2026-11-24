@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     web_port: int = 8765
     """`oax web`의 포트. 호스트는 127.0.0.1로 고정이고 설정으로 바꾸지 않는다(D7)."""
 
+    discord_webhook_url: SecretStr | None = None
+    """디스코드 알림 웹훅(E10). 비어 있으면 알림을 보내지 않는다. 비밀값이다."""
+
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
     apply_enabled: bool = False
