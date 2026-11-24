@@ -15,6 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any, Self
 
+from oax.domain.text import mask_contacts
 from oax.infrastructure.llm.adapter import LlmCallError, MalformedLlmOutputError, StructuredOutput
 
 FAILURE_DETAIL_LIMIT = 200
@@ -90,7 +91,8 @@ def _parse_envelope(stdout: str) -> dict[str, Any] | None:
 
 
 def _shortened(text: str) -> str:
-    stripped = text.strip()
+    # CLI 오류 문구에 모델 글이 섞일 수 있어 연락처는 가린다(S9, ADR-071).
+    stripped = mask_contacts(text.strip())
     if len(stripped) <= FAILURE_DETAIL_LIMIT:
         return stripped
     return stripped[:FAILURE_DETAIL_LIMIT] + "…"

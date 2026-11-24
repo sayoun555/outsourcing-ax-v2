@@ -13,13 +13,13 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from oax.application.policy import POLICY_DECISION_ACTION
 from oax.domain.fit import FitMethod
 from oax.domain.job import JobStatus
-from oax.infrastructure.db.models import AuditLogEntry, FitResult, Job, Proposal
+from oax.infrastructure.db.models import AuditLogEntry, FitResult, Job
 
 COMPLETION_JOB_COUNT = 30
 
@@ -51,17 +51,24 @@ def load_stats(session: Session) -> Stats:
     for job_id, method in session.execute(select(FitResult.job_id, FitResult.method)):
         methods.setdefault(job_id, set()).add(method)
     both = {str(FitMethod.ONTOLOGY), str(FitMethod.LLM_V1)}
-    requested = set(
-        session.scalars(
-            select(AuditLogEntry.job_id).where(
-                AuditLogEntry.to_status == str(JobStatus.DRAFT_REQUESTED)
-            )
-        )
-    )
-    drafted = set(session.scalars(select(Proposal.job_id)))
+    last_request = _last_entry_by_job(session, JobStatus.DRAFT_REQUESTED)
+    last_drafted = _last_entry_by_job(session, JobStatus.DRAFTED)
     return Stats(
         by_status={str(status): statuses.get(str(status), 0) for status in JobStatus},
         classified_with_both_fits=sum(1 for job in classified if both <= methods.get(job, set())),
-        draft_requested=len(requested),
-        drafted_after_request=len(requested & drafted),
+        draft_requested=len(last_request),
+        drafted_after_request=sum(
+            1 for job, request in last_request.items() if last_drafted.get(job, 0) > request
+        ),
     )
+
+
+def _last_entry_by_job(session: Session, to_status: JobStatus) -> dict[int, int]:
+    """공고마다 그 상태로 간 마지막 감사 로그 id. 감사 로그 id는 늘기만 해서 순서로 쓴다. 예전
+    초안이 있어도 마지막 요청 뒤에 초안이 나지 않았으면 "초안까지"로 세지 않는다(ADR-071)."""
+    rows = session.execute(
+        select(AuditLogEntry.job_id, func.max(AuditLogEntry.id))
+        .where(AuditLogEntry.to_status == str(to_status))
+        .group_by(AuditLogEntry.job_id)
+    )
+    return {job_id: last for job_id, last in rows}

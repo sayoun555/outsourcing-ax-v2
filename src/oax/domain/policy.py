@@ -142,8 +142,8 @@ def classify(
     deadline: date | None,
     today: date,
 ) -> PolicyDecision:
-    """공고를 정책으로 나눈다. budget_values는 근거 검사를 지난 예산 요구의 값이다. 마감일을 모르면
-    deadline은 None이고, 마감 임박 규칙을 보지 않는다."""
+    """공고를 정책으로 나눈다. budget_values는 근거 검사를 지난 예산 요구의 근거 인용이다
+    (ADR-071). 마감일을 모르면 deadline은 None이고, 마감 임박 규칙을 보지 않는다."""
     ceiling = budget_ceiling_won(budget_values)
     days_to_deadline = None if deadline is None else (deadline - today).days
     reasons = [

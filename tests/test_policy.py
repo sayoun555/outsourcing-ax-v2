@@ -237,6 +237,10 @@ def test_threshold_may_be_set_before_turning_auto_draft_on() -> None:
         (["시급 2만 원"], None),
         (["일당 15만원"], None),
         (["300만원/월"], None),
+        # 큰 자리도 "원"도 없으면 5천 원인지 5천만 원인지 몰라 읽지 않는다(ADR-071)
+        (["예산 5천"], None),
+        (["5천만"], 50_000_000),
+        (["5천원"], 5_000),
         ([], None),
     ],
 )

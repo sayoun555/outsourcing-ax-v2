@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
@@ -66,7 +66,21 @@ def add_job(
             )
         )
     if drafted:
-        session.add(Proposal(job_id=job.id, sentences=[], version=FIRST_VERSION))
+        draft_entry(session, job.id)
+
+
+def draft_entry(session: Session, job_id: int) -> None:
+    session.add(Proposal(job_id=job_id, sentences=[], version=FIRST_VERSION))
+    session.add(
+        AuditLogEntry(
+            job_id=job_id,
+            actor="pipeline",
+            action="DRAFT",
+            from_status="DRAFT_REQUESTED",
+            to_status="DRAFTED",
+        )
+    )
+    session.flush()
 
 
 def test_counts_and_completion_rules(engine: Engine) -> None:
@@ -99,6 +113,27 @@ def test_requested_draft_without_proposal_blocks_completion(engine: Engine) -> N
 
     assert stats.drafts_pending == 1
     assert not stats.completion_met
+
+
+def test_old_draft_does_not_count_for_a_later_request(engine: Engine) -> None:
+    """초안 → 다시 요청 → 실패한 공고는 예전 제안서가 있어도 "초안까지"가 아니다(ADR-071)."""
+    with Session(engine) as session, session.begin():
+        add_job(session, 300, "FAILED", requested=True, drafted=True)
+        job_id = session.scalars(select(Job.id).where(Job.external_id == "300")).one()
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="human",
+                action="DRAFT_REQUEST",
+                from_status="PENDING",
+                to_status="DRAFT_REQUESTED",
+            )
+        )
+
+    with Session(engine) as session:
+        stats = load_stats(session)
+
+    assert (stats.draft_requested, stats.drafted_after_request) == (1, 0)
 
 
 def test_check_completion_exit_code(

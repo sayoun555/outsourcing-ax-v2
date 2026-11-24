@@ -329,6 +329,96 @@ def test_requested_draft_uses_the_chosen_template_and_reaches_drafted(
     assert transitions(engine, job_id)[-1] == ("DRAFT", "DRAFT_REQUESTED", "DRAFTED")
 
 
+def test_retry_after_a_failed_draft_keeps_the_chosen_template(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """다시 시도(RETRY) 기록은 템플릿을 적지 않는다. 그래도 처음 고른 템플릿을 쓴다(ADR-071)."""
+    job_id = to_approval(engine, templates, 1051)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {"template": "short"})
+    run_pipeline(engine, context_for(FakeLlmAdapter([LlmCallError("첫 실패")]), templates))
+    assert status_of(engine, job_id) is JobStatus.FAILED
+    with Session(engine) as session, session.begin():
+        job = session.get_one(Job, job_id)
+        job.status = JobStatus.DRAFT_REQUESTED
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor=Actor.HUMAN,
+                action="RETRY",
+                from_status="FAILED",
+                to_status="DRAFT_REQUESTED",
+            )
+        )
+
+    adapter = FakeLlmAdapter([PROPOSAL])
+    run_pipeline(engine, context_for(adapter, templates))
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    assert "[템플릿]\n짧게 씁니다." in adapter.requests[0].user_input
+
+
+def test_budget_rule_reads_the_quote_not_the_rewritten_value(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """값이 "50만원"이어도 근거 인용이 "월 50만원"이면 총액이 아니라 거절하지 않는다(ADR-071)."""
+    body = "병원 예약 웹을 Spring Boot로 만든다. 예산은 월 50만원입니다."
+    job_id = register(engine, 1061, body=body)
+    extraction = {
+        "requirements": [
+            {
+                "kind": "technology",
+                "value": "Spring Boot",
+                "evidence_quote": "Spring Boot로 만든다",
+            },
+            {"kind": "budget", "value": "50만원", "evidence_quote": "예산은 월 50만원"},
+        ]
+    }
+
+    run_pipeline(engine, context_for(FakeLlmAdapter([extraction, SUMMARY, BASELINE]), templates))
+
+    assert status_of(engine, job_id) is JobStatus.NEEDS_APPROVAL
+
+
+def test_error_while_saving_fails_only_that_job(
+    engine: Engine, templates: TemplateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """저장 중 예외도 그 공고만 FAILED로 남기고 다음 공고로 간다(ADR-071)."""
+    import oax.application.pipeline_steps as steps
+
+    broken = register(engine, 1071)
+    healthy = register(engine, 1072)
+    original = steps.apply_policy_decision
+
+    def failing_for_broken(session: Session, job_id: int, decision: Any) -> None:
+        if job_id == broken:
+            raise RuntimeError("database is locked")
+        original(session, job_id, decision)
+
+    monkeypatch.setattr(steps, "apply_policy_decision", failing_for_broken)
+    adapter = FakeLlmAdapter([EXTRACTION, SUMMARY, BASELINE] * 2)
+
+    report = run_pipeline(engine, context_for(adapter, templates))
+
+    assert status_of(engine, broken) is JobStatus.FAILED
+    assert status_of(engine, healthy) is JobStatus.NEEDS_APPROVAL
+    assert report.failed == [(broken, "SCORED", "저장 중 예상하지 못한 오류(RuntimeError)")]
+
+
+def test_broken_collected_data_fails_only_that_job(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """수집 자료가 깨져 단계 준비에서 예외가 나도 실행이 멈추지 않는다(ADR-071)."""
+    job_id = to_approval(engine, templates, 1081)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {})
+    with Session(engine) as session, session.begin():
+        session.get_one(Job, job_id).source_meta = {"custom_questions": [{"label": "질문"}]}
+
+    report = run_pipeline(engine, context_for(FakeLlmAdapter([]), templates))
+
+    assert status_of(engine, job_id) is JobStatus.FAILED
+    assert report.failed == [(job_id, "DRAFT_REQUESTED", "예상하지 못한 오류(KeyError)")]
+
+
 def test_missing_template_fails_the_draft_step(engine: Engine, templates: TemplateStore) -> None:
     job_id = to_approval(engine, templates, 1101)
     human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {"template": "gone"})
@@ -359,6 +449,26 @@ def test_change_by_web_during_a_step_is_a_conflict_not_an_overwrite(
     assert report.conflicts == [job_id]
     with Session(engine) as session:
         assert session.scalars(select(Proposal)).all() == []
+
+
+def test_edit_by_web_during_a_step_is_a_conflict_even_if_the_status_is_the_same(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """상태는 그대로여도 version이 바뀌었으면 일한 결과를 버린다(ADR-053 · ADR-071)."""
+    job_id = to_approval(engine, templates, 1251)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {})
+
+    def search_while_human_edits(query: str) -> Sequence[SearchHit]:
+        with Session(engine) as session, session.begin():
+            session.get_one(Job, job_id).title = "사람이 고친 제목"
+        return ()
+
+    report = run_pipeline(
+        engine, context_for(FakeLlmAdapter([PROPOSAL]), templates, search_while_human_edits)
+    )
+
+    assert report.conflicts == [job_id]
+    assert status_of(engine, job_id) is JobStatus.DRAFT_REQUESTED
 
 
 # 마감 · 잠금

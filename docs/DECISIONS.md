@@ -2293,3 +2293,44 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 12를 "있으면 확인 뒤 rename": 확인과 바꾸기 사이에 생긴 파일을 덮는다.
 
 **고칠 곳**: `src/oax/web/app.py`(출처 · 검증 오류) · `action_routes.py`(proposal_seen · 첨부 · 금액) · `template_routes.py` · `application_routes.py` · `apply_routes.py` · `static/forms.js` · `templates/job.html` · `applications.html` · `template_edit.html`, `src/oax/application/auto_apply.py`(`clicked_then_failed`) · `apply_command.py` · `decisions.py` · `templates.py` · `template_rename.py` · `inbox.py` · `market.py` · `applications.py`, `src/oax/infrastructure/appliers/common.py` · `wishket.py` · `freemoa.py`(`submit_clicked`), `src/oax/domain/registration.py`, `src/oax/cli.py`(`--confirmed-not-submitted`), 시험 `tests/test_web_actions.py` · `test_templates_web.py` · `test_apply_wishket.py` · `test_market_dashboard.py` · `test_intake.py`
+
+### ADR-071 일괄 검증 ② 파이프라인 · LLM 검토: 판정은 LLM이 고쳐 쓴 값이 아니라 원문에 있다고 확인한 인용을 읽고, LLM 글은 실패 이유에 넣지 않으며, 한 공고의 예외가 실행을 멈추지 않는다 — 2026-11-24 확정
+
+**배경**: 일괄 검증(ADR-033 · ADR-041)의 파이프라인 · LLM 검토가 높음 2 · 중간 4 · 낮음 6을 냈다. 하나씩 시험이나 탐침으로 재현했고, 맞은 것은 모두 고쳤다.
+
+**결정**
+1. **요구 값은 판정에 쓰지 않는다**
+   - 근거 검사는 인용이 원문에 있는지에 더해, 값의 숫자(금액 · 기간 · 개수)가 그 인용에 있는지도 본다. 없으면 버린다. 인용 "예산 협의"에 값 "5,000만원"을 붙인 요구는 남지 않는다.
+   - 예산 하한 판정은 예산 요구의 근거 인용을 읽는다. 값이 "50만원"이어도 인용이 "월 50만원"이면 기간당 금액이라 거절하지 않고 사람이 본다.
+   - 요약의 숫자 근거에서 요구 값을 뺐다. 근거 인용과 사이트 값만 쓴다.
+   - 숫자 대조 규칙은 `oax.domain.numbers`로 모아 요약과 요구가 함께 쓴다. 금액은 원 단위로, 다른 숫자는 숫자 글자로 맞춘다. 단위가 붙어 있고 근거에도 있으면 단위 첫 글자가 같아야 한다("6주" → "6개월" · "3명" → "3종"은 걸린다).
+   - 예산 총액은 큰 자리(만 · 억 · 조)나 "원"이 있어야 읽는다. "5천"은 읽지 않는다.
+2. **LLM 글은 실패 이유에 넣지 않는다(S9)**: 없는 · 검수 안 된 사실 id, 겹친 · 묻지 않은 질문의 field_name 대신 몇 번째 문장 · 항목인지와 개수만 적는다. CLI 오류 문구(`is_error`의 result · stderr)는 전화번호 · 이메일을 "[연락처]"로 가린다.
+3. **다시 시도해도 고른 템플릿**: 템플릿은 마지막 초안 요청(`DRAFT_REQUEST`) 기록에서 읽는다. 다시 시도(RETRY)도 DRAFT_REQUESTED로 가지만 템플릿을 적지 않는다.
+4. **연락처**: 제안서 · 커스텀 답변 문장마다 전화번호 · 이메일을 보고 있으면 거부한다. 답변은 자동 지원이 사이트 폼에 그대로 넣는다. 전화번호 꼴을 넓혔다: `+82 10-…`, 긴 줄표(–), "010 - 1234 - 5678", "02)123-4567".
+5. **경력 표현**: 일반 문장의 경력 말 검사는 공백을 지우고 "하였 → 했"으로 맞춘 뒤 패턴으로 본다. 동작 낱말(개발 · 구축 · 운영 · 출시 · 완료 …) 뒤의 과거 어미(했 · 해 왔 · 해 봤 · 한 바 · 한 적), "경력 N년", "N년차"를 잡는다. 앞으로 할 일("완료 후 인수인계합니다")은 걸리지 않는다.
+6. **한 공고의 예외가 실행을 멈추지 않는다**: 단계 준비(호출 수 계산) · 저장 중 예외도 그 공고만 FAILED로 남긴다. 이유는 예외 종류만 적는다. 저장은 롤백된다. 마감 처리는 고른 뒤 끝난 공고(웹에서 결정)를 건너뛴다.
+7. **낙관적 락**: 단계를 시작할 때 읽은 version이 저장할 때와 다르면 결과를 버리고 충돌로 센다. ADR-053이 적은 대로이고, 그동안은 상태만 비교했다.
+8. **처리 현황**: "요청한 뒤 초안까지"는 마지막 요청 기록 뒤에 초안(DRAFTED) 기록이 있는 공고만 센다. 예전 제안서가 있어도 다시 요청한 뒤 실패했으면 세지 않는다.
+9. **호출 상한**: `--max-llm-calls`는 요청 수다. 형식 실패 재시도로 실제 claude 실행은 최대 두 배라고 도움말에 밝혔다.
+
+**누가**: 에이전트 결정(검토 결과 재현, COMMON §1 · §3, S8 · S9, ADR-018 · ADR-021 · ADR-040 · ADR-045 · ADR-053).
+
+**이유**
+- 1: 근거 검사는 인용만 봤는데, 판정은 검사하지 않은 값을 읽었다. ADR-040이 "근거 검사를 지난 값"이라 적은 것과 실제가 달랐다. 예산 거절은 CONFIRMED 판정이라 LLM 글에 기대면 안 된다(COMMON §1). 값은 화면 · 검색어 · 온톨로지에서 쓰는 정리된 표현이라 남기되, 숫자는 인용에 묶는다.
+- 2: 감사 로그는 고칠 수 없게 막혀 있다(트리거). 한 번 들어간 연락처는 지울 수 없고, 공고 본문에 주입을 심으면 일부러 넣을 수도 있다.
+- 3: 사람이 고른 것을 말없이 기본값으로 바꾸는 것은 "기본값을 채우지 않는다"(COMMON §1)와 어긋난다.
+- 6: 늘 실패하는 공고가 하나 있으면 id 순서 때문에 매 실행 뒤 공고를 막고, 이미 쓴 LLM 호출이 버려진다.
+- 8: 완성 정의(PLAN 완성 정의 2)의 숫자가 부풀면 안 된다.
+
+**버린 선택지**
+- 1을 "값을 아예 저장하지 않고 인용만": 화면 · 검색어 · 온톨로지가 쓰는 정리된 표현이 사라진다.
+- 1에 "정책이 사이트 금액(price_text)도 읽기"를 함께: 자동 거절이 늘어나는 정책 변경이라 검증 범위 밖이다. 따로 정한다.
+- 숫자 단위를 두 글자로 비교: 조사 때문에 "60일이고"와 "60일입니다"가 달라져, 맞는 요약을 버린다(시험에서 확인).
+- 5를 형태소 분석기로: 의존성이 크다(JVM 등). 오판(일반 문장을 경력으로 봄)의 대가는 초안 한 번 실패이고, 사람이 다시 시도한다.
+- 6을 "실행 전체를 멈추고 알림": 한 공고가 다른 공고를 계속 막는다.
+- 9를 "상한이 실제 실행 수를 세게": 재시도는 어댑터 안쪽이라 바깥이 알려면 어댑터 인터페이스를 바꿔야 한다. 상한은 두 배로 묶여 있으니 밝히는 것으로 둔다.
+
+**남은 한계**: 한글로 쓴 수("오천만 원", "두 달")는 숫자 대조가 읽지 못한다. 요약 프롬프트가 숫자를 근거 그대로 쓰라고 하고, 사람이 결재 화면에서 본다.
+
+**고칠 곳**: `src/oax/domain/numbers.py`(새) · `requirement.py` · `summary.py` · `budget.py` · `policy.py` · `cited_text.py` · `text.py`(`mask_contacts`), `src/oax/application/pipeline.py` · `pipeline_steps.py` · `summary.py` · `custom_questions.py` · `stats.py`, `src/oax/infrastructure/llm/claude_reply.py`, `src/oax/cli.py`(도움말), 시험 `tests/test_pipeline.py` · `test_req_extract.py` · `test_policy.py` · `test_summary.py` · `test_custom_questions.py` · `test_stats.py` · `test_llm_adapter.py`

@@ -8,38 +8,38 @@ LLM은 글을 문장 단위 `{text, kind, fact_ids}`로 낸다. kind는 경력 �
 - general이 사실을 인용하면 그 사실도 같은 규칙을 지켜야 한다.
 - general인데 경력을 말하는 말("개발했", "납품했", "경험이 있" …)이 있으면 거부한다. LLM이 경력
   주장을 general로 적어 인용 검사를 피하는 길을 막는다(ADR-018 배경의 지적).
+- 전화번호 · 이메일이 있으면 거부한다(S9). 이 글은 자동 지원이 사이트 폼에 그대로 넣는다.
 
-거부 이유에는 문장 글을 넣지 않는다. 몇 번째 문장인지와 사실 id만 적는다.
+거부 이유에는 LLM이 낸 글(문장 · 사실 id)을 넣지 않는다. 몇 번째 문장인지와 개수만 적는다(ADR-071).
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from oax.domain.facts import FactGraph
+from oax.domain.text import contains_contact
 
-EXPERIENCE_MARKERS = (
-    "경험이 있",
-    "경험을 쌓",
-    "경험했",
-    "개발했",
-    "개발한 경험",
-    "구축했",
-    "구현했",
-    "만들었",
-    "만든 경험",
-    "납품했",
-    "납품한",
-    "운영했",
-    "운영한 경험",
-    "진행했",
-    "참여했",
-    "담당했",
-    "수행했",
+_DONE_STEMS = (
+    "개발|구축|구현|납품|운영|진행|참여|담당|수행|출시|완료|제작|설계|배포|유지보수|개선|도입|"
+    "적용|연동|런칭|론칭|작업"
 )
-"""지난 경력을 말하는 말. general 문장에 있으면 인용 없는 경력 주장으로 본다. 앞으로 할 일
-("개발하겠습니다")과 공고 설명("개발해야 합니다")은 걸리지 않는다."""
+_EXPERIENCE = re.compile(
+    "|".join(
+        [
+            rf"(?:{_DONE_STEMS})(?:을|를|도|만|까지)?(?:했|해왔|해봤|해본|해냈|한바|한경험|한적|한이력)",
+            r"만들었|만들어왔|만들어봤|만들어본|만든경험|만든적|만든바",
+            r"경험이있|경험을쌓|경험했|경험이많|경험이풍부|경험을가지|경험을보유|경험을갖",
+            r"경력\d|경력이있|경력을쌓|경력을가지|\d+년(?:간|동안|차)|\d+년의?(?:경력|경험)",
+        ]
+    )
+)
+"""지난 경력을 말하는 말. general 문장에 있으면 인용 없는 경력 주장으로 본다. 공백을 지우고
+"하였" → "했"으로 맞춘 뒤 본다("개발하였습니다" · "개발을 했습니다" · "운영해 왔습니다" ·
+"구축한 바 있습니다" · "경력 5년"). 앞으로 할 일("개발하겠습니다")과 공고 설명("개발해야 합니다")은
+걸리지 않는다(ADR-071)."""
 
 
 class SentenceKind(StrEnum):
@@ -77,21 +77,22 @@ def check_citations(
             raise CitationRejectedError(f"{where}이 비었다")
         if sentence.kind is SentenceKind.CLAIM and not sentence.fact_ids:
             raise CitationRejectedError(f"{where}은 경력 주장인데 인용한 사실이 없다")
-        if sentence.kind is SentenceKind.GENERAL and _mentions_experience(sentence.text):
+        if sentence.kind is SentenceKind.GENERAL and mentions_experience(sentence.text):
             raise CitationRejectedError(
                 f"{where}은 경력을 말하는데 일반 문장으로 왔다(경력 주장은 사실을 인용한다)"
             )
+        if contains_contact(sentence.text):
+            raise CitationRejectedError(f"{where}에 전화번호나 이메일이 있다")
+        # 사실 id는 LLM이 낸 글이라 이유에 넣지 않는다(S9). 개수만 적는다(ADR-071).
         unknown = [fact_id for fact_id in sentence.fact_ids if fact_id not in known]
         if unknown:
-            raise CitationRejectedError(f"{where}이 없는 사실을 인용했다: {', '.join(unknown)}")
+            raise CitationRejectedError(f"{where}이 없는 사실 {len(unknown)}개를 인용했다")
         unreviewed = [fact_id for fact_id in sentence.fact_ids if fact_id not in reviewed]
         if unreviewed:
-            raise CitationRejectedError(
-                f"{where}이 검수 안 된 사실을 인용했다: {', '.join(unreviewed)}"
-            )
+            raise CitationRejectedError(f"{where}이 검수 안 된 사실 {len(unreviewed)}개를 인용했다")
     return checked
 
 
-def _mentions_experience(text: str) -> bool:
-    compact = text.replace(" ", "")
-    return any(marker.replace(" ", "") in compact for marker in EXPERIENCE_MARKERS)
+def mentions_experience(text: str) -> bool:
+    compact = "".join(text.split()).replace("하였", "했")
+    return _EXPERIENCE.search(compact) is not None

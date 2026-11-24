@@ -2,7 +2,13 @@
 
 import re
 
-_PHONE = re.compile(r"(?<!\d)0\d{1,2}[-.\s)]?\d{3,4}[-.\s]?\d{4}(?!\d)")
+_SEPARATOR = r"[ \t]*[-–—.)]?[ \t]*"
+_PHONE = re.compile(
+    rf"(?<!\d)(?:\+[ \t]*82[ \t]*[-–—.]?[ \t]*(?:\(0\))?[ \t]*0?|0)\d{{1,2}}"
+    rf"{_SEPARATOR}\d{{3,4}}{_SEPARATOR}\d{{4}}(?!\d)"
+)
+"""전화번호: 010-1234-5678 · 02 123 4567 · 010 - 1234 - 5678 · 010–1234–5678(긴 줄표) ·
++82 10-1234-5678 꼴(ADR-071)."""
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
@@ -16,3 +22,9 @@ def contains_contact(text: str) -> bool:
     """전화번호(010-1234-5678 · 02 123 4567 꼴)나 이메일 주소가 들어 있는가. 공고 글에서 만든 글이
     알림 · 요약 · 로그로 나가기 전에 본다(S9)."""
     return _PHONE.search(text) is not None or _EMAIL.search(text) is not None
+
+
+def mask_contacts(text: str) -> str:
+    """전화번호 · 이메일을 "[연락처]"로 가린다. 바깥 도구의 오류 문구처럼 무엇이 들었는지 모르는
+    글을 로그에 남길 때 쓴다(S9, ADR-071)."""
+    return _EMAIL.sub("[연락처]", _PHONE.sub("[연락처]", text))

@@ -633,3 +633,16 @@ def test_isolation_script_runs_the_probe(fake_claude: FakeClaude, probe_db_path:
     assert completed.returncode == isolation_probe.EXIT_ISOLATED, completed.stderr
     assert len(fake_claude.calls()) == 1
     assert "보고 없음" in completed.stdout
+
+
+def test_cli_error_message_masks_contacts(
+    adapter: ClaudeCliAdapter, fake_claude: FakeClaude
+) -> None:
+    """is_error 문구에 모델 글이 섞여도 연락처는 실패 이유 · 로그로 가지 않는다(ADR-071)."""
+    failed = result_envelope(is_error=True, result=f"오류: 연락처 {CUSTOMER_PHONE}")
+    fake_claude.will_reply({"exit_code": 1, "stdout": json.dumps(failed), "stderr": ""})
+
+    with pytest.raises(LlmCallError, match=r"\[연락처\]") as raised:
+        adapter.run(REQUEST)
+
+    assert CUSTOMER_PHONE not in str(raised.value)

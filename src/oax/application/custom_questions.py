@@ -141,7 +141,8 @@ def _answers_from(output: StructuredOutput) -> dict[str, tuple[CitedSentence, ..
             raise MalformedLlmOutputError(f"답변 출력의 {number}번째 항목에 field_name이 없다")
         field_name = item["field_name"]
         if field_name in answered:
-            raise CitationRejectedError(f"질문 {field_name}에 답이 두 번 왔다")
+            # field_name은 LLM이 낸 글이라 이유에 넣지 않는다(S9, ADR-071).
+            raise CitationRejectedError(f"답변 출력의 {number}번째 항목이 앞 항목과 같은 질문이다")
         answered[field_name] = cited_sentences_from(
             item.get("sentences"), f"답변 출력의 {number}번째 항목"
         )
@@ -154,9 +155,9 @@ def _checked_answers(
     facts: FactGraph,
 ) -> tuple[CustomAnswer, ...]:
     asked = {question.field_name for question in questions}
-    extra = sorted(set(answered) - asked)
+    extra = set(answered) - asked
     if extra:
-        raise CitationRejectedError(f"묻지 않은 질문에 답이 왔다: {', '.join(extra)}")
+        raise CitationRejectedError(f"묻지 않은 질문 {len(extra)}개에 답이 왔다")
     answers = []
     for position, question in enumerate(questions, start=1):
         if question.field_name not in answered:

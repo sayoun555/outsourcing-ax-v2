@@ -124,7 +124,10 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_MAX_LLM_CALLS,
         metavar="N",
-        help=f"이번 실행의 LLM 호출 상한(기본 {DEFAULT_MAX_LLM_CALLS})",
+        help=(
+            f"이번 실행의 LLM 요청 상한(기본 {DEFAULT_MAX_LLM_CALLS}). 형식이 깨진 출력은"
+            " 한 번 다시 부르므로 실제 claude 실행은 최대 두 배다"
+        ),
     )
     run.set_defaults(run=_run_pipeline)
     stats = commands.add_parser("stats", help="상태별 공고 수와 완성 정의 1 충족 여부를 보인다")

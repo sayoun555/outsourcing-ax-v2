@@ -89,7 +89,7 @@ def test_claim_with_reviewed_fact_passes() -> None:
         ),
         (
             CitedSentence("결제를 붙였습니다.", SentenceKind.CLAIM, ("payment-module",)),
-            "없는 사실을 인용했다: payment-module",
+            "없는 사실 1개를 인용했다",
         ),
         (
             CitedSentence("비슷한 시스템을 구축했습니다.", SentenceKind.GENERAL),
@@ -106,6 +106,8 @@ def test_rule_breaking_sentence_rejects(bad: CitedSentence, message: str) -> Non
     assert "2번째 문장" in str(caught.value)
     if bad.text.strip():
         assert bad.text not in str(caught.value)
+    # LLM이 낸 사실 id도 이유에 넣지 않는다(S9, ADR-071).
+    assert not any(fact_id in str(caught.value) for fact_id in bad.fact_ids)
 
 
 @pytest.mark.parametrize(
@@ -159,7 +161,7 @@ def with_answers(*answers: dict[str, Any]) -> dict[str, Any]:
         ),
         (
             with_answers(GOOD_OUTPUT["answers"][0], GOOD_OUTPUT["answers"][0]),
-            "두 번",
+            "앞 항목과 같은 질문",
         ),
         (
             with_answers(
@@ -253,3 +255,52 @@ def test_manual_job_has_no_questions(engine: Engine) -> None:
     job = Job(site="wishket", external_id="1", body="b", status="NEW", version=FIRST_VERSION)
 
     assert questions_of(job) == ()
+
+
+# 경력 표현 · 연락처(ADR-071)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "비슷한 서비스를 개발하였습니다.",
+        "예약 기능 개발을 했습니다.",
+        "관리자 웹을 3년간 운영해 왔습니다.",
+        "같은 구조를 구축한 바 있습니다.",
+        "앱을 출시했습니다.",
+        "결제 연동을 완료했습니다.",
+        "경력 5년입니다.",
+        "이 분야 5년차입니다.",
+        "비슷한 화면을 만들어 봤습니다.",
+    ],
+)
+def test_experience_said_in_other_words_is_still_experience(text: str) -> None:
+    with pytest.raises(CitationRejectedError, match="일반 문장으로 왔다"):
+        check_citations((CitedSentence(text, SentenceKind.GENERAL),), FACTS)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "일정은 2주 단위로 공유하겠습니다.",
+        "출시 일정에 맞춰 진행하겠습니다.",
+        "개발 완료 후 인수인계합니다.",
+    ],
+)
+def test_plans_with_the_same_words_are_not_experience(text: str) -> None:
+    assert check_citations((CitedSentence(text, SentenceKind.GENERAL),), FACTS)
+
+
+def test_answer_with_a_phone_number_is_rejected() -> None:
+    output = with_answers(
+        {
+            "field_name": "question_1",
+            "sentences": [sentence("010-1234-5678로 카톡 주세요.", "general", [])],
+        },
+        GOOD_OUTPUT["answers"][1],
+    )
+
+    with pytest.raises(CitationRejectedError, match="전화번호나 이메일") as caught:
+        draft_custom_answers(FakeLlmAdapter([output]), INPUT, FACTS)
+
+    assert "010" not in str(caught.value)

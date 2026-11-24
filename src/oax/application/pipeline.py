@@ -108,10 +108,18 @@ def _advance(
             step = STEPS.get(status)
             if step is None:
                 return True
-            needed = step.llm_calls(job, context)
+            version = job.version
+            try:
+                needed: int | str = step.llm_calls(job, context)
+            except Exception as error:
+                # 깨진 공고 하나가 실행 전체를 멈추지 않게 한다(ADR-071).
+                needed = f"예상하지 못한 오류({type(error).__name__})"
+        if isinstance(needed, str):
+            _record_failure(engine, job_id, status, needed, report)
+            return True
         if needed > budget.remaining:
             return False
-        if not _run_step(engine, job_id, status, step, context, budget, report):
+        if not _run_step(engine, job_id, status, version, step, context, budget, report):
             return True
 
 
@@ -119,12 +127,14 @@ def _run_step(
     engine: Engine,
     job_id: int,
     status: JobStatus,
+    version: int,
     step: Step,
     context: PipelineContext,
     budget: LlmBudget,
     report: RunReport,
 ) -> bool:
-    """단계 하나. 다음 상태로 옮겼으면 True, 실패 · 충돌이면 False다."""
+    """단계 하나. 다음 상태로 옮겼으면 True, 실패 · 충돌이면 False다. 일을 시작할 때 읽은
+    version이 저장할 때와 다르면(그사이 다른 곳이 고쳤으면) 결과를 버리고 건너뛴다(ADR-053)."""
     try:
         save = step.work(engine, job_id, context, budget)
     except StepFailure as error:
@@ -139,8 +149,8 @@ def _run_step(
     try:
         with Session(engine) as session, session.begin():
             job = session.get_one(Job, job_id)
-            if JobStatus(job.status) is not status:
-                raise StaleDataError("다른 곳에서 상태가 바뀌었다")
+            if JobStatus(job.status) is not status or job.version != version:
+                raise StaleDataError("다른 곳에서 공고가 바뀌었다")
             target = save(session, job)
             if status is JobStatus.SCORED:
                 # 정책 응용이 전이와 감사 로그를 남겼다. 실패 기록만 지운다.
@@ -149,6 +159,13 @@ def _run_step(
                 _move(session, job, status, target)
     except StaleDataError:
         report.conflicts.append(job_id)
+        return False
+    except Exception as error:
+        # 저장 중 예외(잠금 시간 초과 · 버그)도 그 공고만 FAILED로 남기고 다음 공고로 간다. 저장은
+        # 롤백됐다. 이유에는 예외 종류만 적는다(S9, ADR-071).
+        _record_failure(
+            engine, job_id, status, f"저장 중 예상하지 못한 오류({type(error).__name__})", report
+        )
         return False
     report.moved.append((job_id, str(status), str(target)))
     return True
@@ -207,6 +224,9 @@ def _close_overdue(engine: Engine, today: date, report: RunReport) -> None:
             with Session(engine) as session, session.begin():
                 job = session.get_one(Job, job_id)
                 current = JobStatus(job.status)
+                if current.is_final:
+                    # 고른 뒤 웹에서 결정이 났다(ADR-071). 끝난 공고는 건드리지 않는다.
+                    continue
                 store_state(job, job_state(job).move_to(JobStatus.OVER, Actor.PIPELINE))
                 session.add(
                     AuditLogEntry(

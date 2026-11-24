@@ -76,13 +76,10 @@ class SummaryInput:
 
     @property
     def grounding_texts(self) -> tuple[str, ...]:
-        """요약의 숫자를 맞춰 볼 글: 요구의 값 · 근거 인용과 사이트 값."""
-        requirement_texts = (
-            text
-            for requirement in self.requirements
-            for text in (requirement.value, requirement.evidence_quote)
-        )
-        return (*requirement_texts, *self.site_values)
+        """요약의 숫자를 맞춰 볼 글: 요구의 근거 인용과 사이트 값. 요구의 값은 LLM이 고쳐 쓴 글이라
+        넣지 않는다(ADR-071)."""
+        quotes = (requirement.evidence_quote for requirement in self.requirements)
+        return (*quotes, *self.site_values)
 
 
 def load_summary_input(session: Session, job_id: int) -> SummaryInput:

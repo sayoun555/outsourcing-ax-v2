@@ -12,6 +12,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.custom_questions import AnswerInput, draft_custom_answers, questions_of
+from oax.application.decisions import DRAFT_REQUEST_ACTION
 from oax.application.extract import (
     AttachmentText,
     JobText,
@@ -284,10 +285,21 @@ def _policy_work(
         requirements = load_fit_requirements(session, job_id)
         job = session.get_one(Job, job_id)
         deadline = job.deadline
+        # 예산은 LLM이 고쳐 쓴 값이 아니라 원문에 있다고 확인한 근거 인용에서 읽는다(ADR-071).
+        budget_quotes = list(
+            session.scalars(
+                select(Requirement.evidence_quote)
+                .where(
+                    Requirement.job_id == job_id,
+                    Requirement.kind == str(RequirementKind.BUDGET),
+                )
+                .order_by(Requirement.id)
+            )
+        )
     fit = fit_by_ontology(requirements, context.ontology, context.facts)
     decision = classify(
         context.policy,
-        budget_values=[r.value for r in requirements if r.kind is RequirementKind.BUDGET],
+        budget_values=budget_quotes,
         ontology_fit=fit,
         deadline=deadline,
         today=context.today,
@@ -309,12 +321,13 @@ def _draft_calls(job: Job, context: PipelineContext) -> int:
 
 
 def requested_template(session: Session, job_id: int, default: str) -> str:
-    """사람이 초안을 요청하며 고른 템플릿(감사 로그 detail.template). 없으면 기본 템플릿이다."""
+    """사람이 초안을 요청하며 고른 템플릿(감사 로그 detail.template). 없으면 기본 템플릿이다.
+    다시 시도(RETRY)도 DRAFT_REQUESTED로 가지만 템플릿을 적지 않아, 요청 기록만 본다(ADR-071)."""
     entry = session.scalars(
         select(AuditLogEntry)
         .where(
             AuditLogEntry.job_id == job_id,
-            AuditLogEntry.to_status == str(JobStatus.DRAFT_REQUESTED),
+            AuditLogEntry.action == DRAFT_REQUEST_ACTION,
         )
         .order_by(AuditLogEntry.id.desc())
         .limit(1)

@@ -340,3 +340,23 @@ def test_recording_belongs_to_the_callers_transaction(engine: Engine, job_id: in
 
     assert stored_requirements(engine) == []
     assert evidence_checks(engine) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "quote", "kept"),
+    [
+        ("5,000만원", "예산:", False),  # 값만 지어낸 금액
+        ("500만원", "500만 원", True),
+        ("6개월", "계약 후 2개월", False),
+        ("2개월", "계약 후 2개월", True),
+        ("Flutter", "Flutter로 iOS", True),
+    ],
+)
+def test_value_numbers_must_be_in_the_quote(value: str, quote: str, kept: bool) -> None:
+    """근거 인용은 원문에 있어도, 값의 숫자가 인용에 없으면 버린다(ADR-071)."""
+    claim = RequirementClaim(RequirementKind.BUDGET, value, quote)
+    source = EvidenceSource([[Passage(JOB_BODY, "본문")]])
+
+    extraction = check_evidence([claim], source)
+
+    assert bool(extraction.confirmed) is kept

@@ -19,6 +19,7 @@ from oax.application.summary import (
 )
 from oax.domain.job import Actor
 from oax.domain.summary import SummaryRejectedError, check_summary
+from oax.domain.text import contains_contact, mask_contacts
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job, Requirement
@@ -211,3 +212,44 @@ def test_failure_is_audited_and_keeps_previous_summary(engine: Engine) -> None:
             "ok": False,
             "reason": "요약의 숫자 1개가 추출된 요구 · 사이트 값에 없다",
         }
+
+
+# 숫자 단위 · 연락처 꼴(ADR-071)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "grounding"),
+    [
+        ("기간은 6개월이다.", "기간은 6주"),
+        ("화면은 3종이다.", "관리자 3명"),
+    ],
+)
+def test_same_number_with_a_different_unit_is_rejected(sentence: str, grounding: str) -> None:
+    with pytest.raises(SummaryRejectedError, match="숫자 1개"):
+        check_summary(["병원 예약 웹이다.", sentence], (grounding,))
+
+
+def test_requirement_value_is_not_grounding() -> None:
+    """값은 LLM이 고쳐 쓴 글이라, 인용 "예산 협의"에 붙은 값 "5,000만원"으로 요약 숫자를 통과시키지
+    않는다."""
+    summary_input = SummaryInput(
+        title=None,
+        body="예산 협의",
+        requirements=(SummaryRequirement("budget", "5,000만원", "예산 협의"),),
+    )
+
+    with pytest.raises(SummaryRejectedError):
+        check_summary(["예산은 5,000만원이다.", "기간은 미정이다."], summary_input.grounding_texts)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["+82 10-1234-5678", "010 - 1234 - 5678", "010–1234–5678", "+82-10-1234-5678", "02)123-4567"],
+)
+def test_contact_forms_are_caught_and_masked(text: str) -> None:
+    assert contains_contact(f"문의 {text} 로")
+    assert mask_contacts(f"문의 {text} 로") == "문의 [연락처] 로"
+
+
+def test_plain_numbers_are_not_contacts() -> None:
+    assert not contains_contact("예산 15,000,000원, 2026년 12월 19일, 버전 1.2.3")
