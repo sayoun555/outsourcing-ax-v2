@@ -56,6 +56,8 @@ class Job(Base):
     source_meta: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSON)
     """수집기가 사이트에서 읽은 나머지 값(예산 · 기간 글, 분류, 기술 태그, 조건, 의뢰인 정보,
     커스텀 질문). 모양은 수집기가 정한다(oax.domain.listing). 손으로 등록한 공고는 비어 있다."""
+    summary: Mapped[str | None]
+    """숫자 대조를 통과한 공고 요약 2~3문장(ADR-045). 만들기 전이나 실패했으면 비어 있다."""
 
     __mapper_args__ = {"version_id_col": version}
 

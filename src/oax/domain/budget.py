@@ -39,9 +39,15 @@ def budget_ceiling_won(budget_values: Iterable[str]) -> int | None:
 def _total_amounts_won(value: str) -> list[int]:
     if _PERIOD_RATE.search(value):
         return []
+    return [amount for amount, _ in mentioned_amounts(value)]
+
+
+def mentioned_amounts(text: str) -> list[tuple[int, tuple[int, int]]]:
+    """글에 적힌 금액(단위나 "원"이 붙은 숫자)마다 (원 단위 값, 글 안의 위치). 기간당 금액도
+    센다: 요약의 숫자 대조(ADR-045)는 총액인지가 아니라 같은 금액인지를 본다."""
     return [
-        _amount_won(match.group())
-        for match in _AMOUNT.finditer(value)
+        (_amount_won(match.group()), match.span())
+        for match in _AMOUNT.finditer(text)
         if any(character in match.group() for character in _UNIT_CHARACTERS + "원")
     ]
 

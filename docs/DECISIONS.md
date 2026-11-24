@@ -1373,3 +1373,34 @@
 - v1처럼 `?page=N` + 정렬 다시 누르기: 사이트 스크립트 함수(`selectSortBox`)에 기대어 깨지기 쉽다. 실제 사이트에서 `sm`이 다음 페이지에 안 먹으면 사람 확인 때 고친다.
 
 **고칠 곳**: 설계 E6(ADR-043 · 이 ADR), `src/oax/infrastructure/collectors/base.py`(상세 거르기 · 제목), `src/oax/domain/listing.py`(`contract_skip_reason`), `src/oax/infrastructure/collectors/freemoa_html.py` · `freemoa.py` · `sites.py`, `tests/test_collect_freemoa.py` · `tests/fixtures/freemoa/`
+
+### ADR-045 요약: LLM이 2~3문장을 쓰고, 코드가 숫자 · 연락처를 검사해 통과한 것만 jobs.summary에 둔다. 실패해도 공고 처리는 멈추지 않는다 — 2026-11-24 확정
+
+**배경**: 설계 E9는 "요약 안의 숫자(예산 · 기간)는 추출된 요구 값과 같아야 통과(코드 검사)"라고만 정했다. 같은 금액을 다르게 쓰는 경우("1,500만원" · "1500만 원" · "1천5백만 원"), 금액이 아닌 숫자(기간 · 개수), 요약을 어디에 둘지, 실패하면 어떻게 할지가 열려 있었다.
+
+**결정**
+- 출력은 `{"sentences": [...]}` 2~3개다. 문장마다 비지 않고 200자 이하다.
+- 근거 글은 추출된 요구의 값 · 근거 인용, 그리고 수집기가 사이트에서 읽은 예산 · 기간 글(`source_meta`)이다.
+- 금액(원이나 만 · 억 · 조가 붙은 숫자)은 원 단위로 바꿔 근거 글의 금액과 맞춘다. 예산 규칙(`oax.domain.budget`)의 금액 읽기를 함께 쓴다.
+- 금액이 아닌 숫자는 쉼표를 뺀 숫자 글자가 근거 글의 숫자와 같아야 한다.
+- 근거에 없는 숫자가 하나라도 있으면 요약을 버린다.
+- 전화번호 · 이메일이 있으면 버린다(`oax.domain.text.contains_contact`, S9).
+- 통과한 요약은 jobs의 새 열 `summary`(이관 `8c1d5e93b047`)에 둔다. ORM으로 쓰므로 version이 오른다.
+- 실패하면 감사 로그(`SUMMARY`, `ok: false`, 이유)만 남기고, 이전 요약이 있으면 그대로 둔다. 공고 처리(적합도 · 정책)는 요약과 상관없이 간다.
+- 본문은 앞 6,000자만 넣는다. 숫자는 요구에서 오므로 본문 전체가 필요 없다.
+
+**누가**: 에이전트 결정(설계 E9 · S9, COMMON §1).
+
+**이유**
+- 요약은 결재 화면에서 가장 먼저 읽힌다. 틀린 금액 하나가 지원 판단을 바꿀 수 있어서, 숫자는 확인된 값만 통과시킨다.
+- 같은 금액을 다르게 쓴 것까지 거부하면 요약이 자주 버려진다. 금액은 원 단위로 바꿔 비교한다.
+- 요약은 판정에 쓰이지 않는다. 요약 실패로 공고가 FAILED가 되면, 볼 수 있는 공고를 사람이 못 본다.
+- 감사 로그에는 요약 글을 넣지 않는다. 지울 수 없는 기록에 공고 글을 남기지 않는다(S9).
+
+**버린 선택지**
+- 요약 표를 따로 두기: 공고마다 요약은 하나라서 열 하나면 된다. 다시 만들면 덮어쓴다.
+- 숫자 검사 실패 때 LLM을 한 번 더 부르기: 구독 사용량을 더 쓴다. 실패 비율을 평가(eval)로 잰 뒤 정한다.
+- 금액이 아닌 숫자는 검사하지 않기: "관리자 화면 3종"처럼 개수가 틀려도 지나간다.
+- "백 · 천"까지 금액 표시로 보기: "Java 17 백엔드"를 1,700원으로 읽어 맞는 요약을 버린다.
+
+**고칠 곳**: 설계 E9(이 ADR 번호), `src/oax/domain/summary.py`, `src/oax/domain/budget.py`(`mentioned_amounts`), `src/oax/domain/text.py`(`contains_contact`), `src/oax/application/summary.py`, `src/oax/infrastructure/db/models.py` · 이관 `8c1d5e93b047`, `tests/test_summary.py`
