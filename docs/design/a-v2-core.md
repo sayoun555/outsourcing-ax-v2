@@ -115,7 +115,7 @@
 | v1식 점수 | `oax/application/fit_baseline.py`: v1 방식 단일 LLM 점수(실패 시 기본값 없음). v1 기준·입력 범위·프로필·출력 검사·저장은 ADR-039 | A-R7. 두 방식 일치율 비교에 필요하다 | C3 |
 | 정책·감사 | `oax/domain/policy.py`(D9·D9b 규칙 → 분류) + 감사 로그 기록. 예산 글 읽기·규칙 차례·기준값 파일·전이와 감사 로그는 ADR-040 | A-R8.1. 사람 결재가 필요한 것만 걸러 올린다 | B3, B4 |
 | 검색 | `oax/infrastructure/retrieval`: FTS5 + 임베딩 + RRF(D22) | A-R9.1. 제안서 근거 인용의 출처다 | B7 |
-| 제안서 작성기 | `oax/application/proposal.py`: 템플릿 + 느슨한 규칙 + 검색 근거 → LLM → 문장 단위 `{text, kind: claim\|general, fact_ids}` → 사실 인용 검사(검수된 사실만) + AI 표시(D19) | A-R9.2·A-R17. 경력 주장은 사실 그래프에 있어야 한다 | B3 |
+| 제안서 작성기 | `oax/application/proposal.py`: 템플릿 + 느슨한 규칙 + 검색 근거 → LLM → 문장 단위 `{text, kind: claim\|general, fact_ids}` → 사실 인용 검사(검수된 사실만) + AI 표시(D19). 세부 ADR-050 | A-R9.2·A-R17. 경력 주장은 사실 그래프에 있어야 한다 | B3 |
 | 파이프라인 | `oax/application/pipeline.py` + CLI `oax run`: 단계 연결, 트랜잭션 경계, 실행당 LLM 호출 상한, 파일 잠금, FAILED 처리, 전이마다 감사 로그 | A-R4.2. 완성 정의 1을 한 명령으로 돌린다 | B4, B5 |
 | 처리 현황 | CLI `oax stats [--check-completion]`: 상태별 건수, 완성 정의 1 충족 여부(미달이면 종료 코드 1) | A-R4.3. 완성 정의 1을 명령으로 확인한다 | C1, C4 |
 | 웹 결재 화면 | `oax/web` + `oax web`(127.0.0.1): 인박스(결재 대기·정책 거절·실패 탭), 공고 상세(요구·근거·적합도 경로·v1 점수·제안서 문장과 인용), 초안 요청·수정·승인·거절·보류·다시 시도·수동 등록 폼, Host·Origin 검사(D20) | A-R10.2·A-R10.3·A-R2.2, 완성 정의 2 | F1, F3, F5 |

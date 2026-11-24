@@ -1,0 +1,93 @@
+"""제안서 템플릿 저장소(설계 E12 · S5, ADR-050): `data/templates/<이름>.md` 파일 묶음.
+
+템플릿은 사용자가 직접 쓴 제안서 본보기다(v1 교훈: 템플릿 + 느슨한 규칙). 제안서 작성기는 템플릿의
+구성과 말투를 따르고, 경력 내용은 사실 그래프에서만 가져온다. 웹 관리 화면(templates-web)도 이
+저장소를 쓴다.
+
+이름은 화면 · 명령줄에서 오는 입력이라 경로로 쓰기 전에 검사한다(S5). 영문 소문자 · 숫자 · 한글 ·
+하이픈 · 밑줄만, 1~60자다. 그래서 "../" · 절대 경로 · 숨김 파일이 들 자리가 없다.
+"""
+
+import os
+import re
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+TEMPLATE_NAME_PATTERN = re.compile(r"[a-z0-9가-힣][a-z0-9가-힣_-]{0,59}")
+TEMPLATE_SUFFIX = ".md"
+MAX_TEMPLATE_CHARS = 20_000
+"""제안서 템플릿 하나의 최대 글자 수. 제안서는 보통 1~3천 자다."""
+
+
+class TemplateError(ValueError):
+    """템플릿 이름 · 글이 규칙에 맞지 않거나 없다. 메시지는 사람에게 보이는 이유다."""
+
+
+@dataclass(frozen=True)
+class ProposalTemplate:
+    name: str
+    text: str
+
+
+def check_template_name(name: str) -> str:
+    if TEMPLATE_NAME_PATTERN.fullmatch(name) is None:
+        raise TemplateError(
+            "템플릿 이름은 영문 소문자 · 숫자 · 한글 · 하이픈 · 밑줄로 1~60자다"
+            f"(첫 글자는 하이픈 · 밑줄이 아니다): {name!r}"
+        )
+    return name
+
+
+class TemplateStore:
+    def __init__(self, directory: Path) -> None:
+        self._directory = directory
+
+    def _path(self, name: str) -> Path:
+        return self._directory / f"{check_template_name(name)}{TEMPLATE_SUFFIX}"
+
+    def names(self) -> tuple[str, ...]:
+        if not self._directory.is_dir():
+            return ()
+        return tuple(
+            sorted(
+                path.stem
+                for path in self._directory.glob(f"*{TEMPLATE_SUFFIX}")
+                if path.is_file() and TEMPLATE_NAME_PATTERN.fullmatch(path.stem)
+            )
+        )
+
+    def read(self, name: str) -> ProposalTemplate:
+        path = self._path(name)
+        if not path.is_file():
+            raise TemplateError(f"템플릿이 없다: {name}({path})")
+        return ProposalTemplate(name, path.read_text(encoding="utf-8"))
+
+    def write(self, template: ProposalTemplate, *, create: bool) -> None:
+        """새로 만들거나(create) 있는 것을 고친다. 임시 파일에 다 쓴 뒤 바꿔 끼운다."""
+        path = self._path(template.name)
+        if not template.text.strip():
+            raise TemplateError("템플릿 글이 비었다")
+        if len(template.text) > MAX_TEMPLATE_CHARS:
+            raise TemplateError(
+                f"템플릿이 너무 길다: {len(template.text):,}자(최대 {MAX_TEMPLATE_CHARS:,}자)"
+            )
+        if create and path.exists():
+            raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {template.name}")
+        if not create and not path.is_file():
+            raise TemplateError(f"템플릿이 없다: {template.name}")
+        self._directory.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=".template-", dir=self._directory)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as temporary_file:
+                temporary_file.write(template.text)
+            os.replace(temporary, path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+
+    def delete(self, name: str) -> None:
+        path = self._path(name)
+        if not path.is_file():
+            raise TemplateError(f"템플릿이 없다: {name}")
+        path.unlink()

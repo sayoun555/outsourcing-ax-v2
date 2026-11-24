@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     portfolios_path: Path = Path("data/portfolios.yaml")
     """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
 
+    templates_dir: Path = Path("data/templates")
+    """제안서 템플릿 폴더(E12, ADR-050). 파일 하나가 템플릿 하나(`<이름>.md`)다."""
+    default_template: str = "default"
+    """공고에 템플릿을 따로 고르지 않았을 때 쓰는 템플릿 이름. 이 이름의 파일이 있어야 한다."""
+
     search_db_path: Path = Path("data/search.db")
     """검색 색인 파일(D22, ADR-049). 사실 그래프와 수주한 제안서로 다시 만들 수 있다."""
     embedding_model: str = "intfloat/multilingual-e5-small"
