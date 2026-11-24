@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>병원 예약 앱 개발</title>
+<style>#applyArea{display:none}#applyArea.open{display:block}.hidden{display:none}</style></head>
+<body>
+<header><a class="my-menu" href="/mypage/">마이페이지</a></header>
+<div class="projectViewWrap_new">
+  <h2 class="projectInfoData" data-name="title">병원 예약 앱 개발</h2>
+  <button class="btn-apply" onclick="document.getElementById('applyArea').classList.add('open')">지원하기</button>
+  <form id="applyArea">
+    <input id="projectApplyDuring" name="during">
+    <input id="projectApplyCost" name="cost">
+    <textarea id="projectApplyText" name="text"></textarea>
+    <label><input type="radio" name="issamejoint" value="1"> 있음</label>
+    <label><input type="radio" name="issamejoint" value="0"> 없음</label>
+    <label><input type="checkbox" name="portfolio" data-pfno="7" value="7"> 예약 웹</label>
+    <label><input type="checkbox" name="portfolio" data-pfno="8" value="8"> BLE 앱</label>
+    <button type="button" id="projectApplyProcess" onclick="applyProcess()">지원서 제출</button>
+  </form>
+  <div class="swal2-success hidden" id="done">지원이 완료되었습니다</div>
+  <div class="alert-danger hidden" id="fail"></div>
+</div>
+<script>
+function applyProcess() {
+  if (!confirm('지원서를 제출할까요?')) return;
+  const body = new URLSearchParams(new FormData(document.getElementById('applyArea')));
+  fetch(location.pathname + location.search, {method: 'POST', body}).then(r => r.json()).then(result => {
+    if (result.ok) { document.getElementById('done').classList.remove('hidden'); }
+    else { const fail = document.getElementById('fail'); fail.textContent = result.message; fail.classList.remove('hidden'); }
+  });
+}
+</script>
+</body></html>

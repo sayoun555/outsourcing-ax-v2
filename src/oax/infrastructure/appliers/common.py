@@ -1,6 +1,7 @@
 """지원기 공용(ADR-063): 실패 화면 저장, 셀렉터에 넣는 값 다루기, 제출 뒤 페이지 이동 기다리기."""
 
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -47,3 +48,19 @@ def wait_to_leave(page: Page, marker: str, timeout_ms: int) -> bool:
             # 사람이 창을 닫았다.
             return False
     return marker not in page.url
+
+
+def wait_until(page: Page, condition: Callable[[Page], bool], timeout_ms: int) -> bool:
+    """조건이 참이 될 때까지 기다린다(사람의 제출 · 성공 표시). 창이 닫히면 False다."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while time.monotonic() < deadline:
+        try:
+            if condition(page):
+                return True
+            page.wait_for_timeout(250)
+        except PlaywrightError:
+            return False
+    try:
+        return condition(page)
+    except PlaywrightError:
+        return False

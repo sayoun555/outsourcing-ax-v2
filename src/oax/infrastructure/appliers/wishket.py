@@ -55,7 +55,8 @@ class WishketApplier:
         except (CollectError, PageFetchError) as error:
             return failed(None, self.screenshots_dir, label, str(error))
         page.on("dialog", lambda dialog: dialog.accept())
-        if APPLY_PATH not in page.url or page.locator(_ALREADY_APPLIED).count() > 0:
+        already = page.locator(f"{_ALREADY_APPLIED} >> visible=true")
+        if APPLY_PATH not in page.url or already.count() > 0:
             return ApplyOutcome(OutcomeKind.ALREADY_APPLIED, "사이트에 이미 지원돼 있다")
         try:
             page.wait_for_selector('input[name="budget"]', timeout=_FORM_READY_MS)

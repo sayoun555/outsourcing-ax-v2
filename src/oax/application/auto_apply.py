@@ -48,6 +48,9 @@ class ApplyForm:
     custom_answers: Mapping[str, str] = field(default_factory=dict)
     """지원 폼 입력란 이름(field_name) → 답."""
     portfolio_numbers: tuple[str, ...] = ()
+    has_related_experience: bool = False
+    """비슷한 경험이 있는가(프리모아 필수 칸). 제안서에 경력 주장(claim)이 있거나 포트폴리오를
+    골랐으면 참이다."""
 
 
 class OutcomeKind(StrEnum):
@@ -116,6 +119,8 @@ def prepare_apply(
             for answer in proposal.custom_answers or []
         },
         portfolio_numbers=numbers,
+        has_related_experience=bool(numbers)
+        or any(sentence.get("kind") == "claim" for sentence in proposal.sentences),
     )
 
 

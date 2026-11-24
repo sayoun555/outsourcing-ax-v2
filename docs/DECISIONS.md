@@ -2076,3 +2076,31 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 작업 큐(Celery 등): D16(메시지 브로커 없음). 사용자 한 명이라 스레드 하나로 충분하다.
 
 **고칠 곳**: 설계 E3(이 ADR 번호), `src/oax/application/auto_apply.py` · `apply_command.py` · `decisions.py` · `applications.py`, `src/oax/infrastructure/appliers/`(common · wishket · sites), `src/oax/web/apply_routes.py` · `action_routes.py` · `inbox_routes.py` · `app.py`, `src/oax/web/templates/job.html`, `src/oax/cli.py`(`oax apply`), `src/oax/settings.py` · `.env.example`, `tests/test_apply_wishket.py` · `tests/fixtures/wishket/`(apply_page · applied_page)
+
+### ADR-065 프리모아 자동 지원: 제출은 성공 표시가 실제로 보일 때만 제출로 치고(v1은 표시가 없어도 성공), 숨은 요소는 세지 않는다 — 2026-11-24 확정
+
+**배경**: v1(`services/freemoa/apply.py`)은 다음 순서로 지원했다: 상세 → "지원" 버튼으로 폼 펼침 → 기간(일) · 금액(만 원) · 본문 → "비슷한 경험" 라디오 → 포트폴리오 체크박스 → 제출 → 알림창 · 확인 모달. 제출 결과는 성공 · 오류 표시로 보되, 어느 것도 없으면 "지원 요청 보냄 = 성공"을 돌려줬다. 프리모아 제출은 페이지 이동 없이 일어나서, 위시켓처럼 "지원 페이지를 벗어남"으로 알 수 없다.
+
+**결정**
+- 순서와 셀렉터는 v1을 따른다. 금액은 만 원 단위에 쉼표다(예: 15,000,000원 → "1,500").
+- "비슷한 경험" 라디오는 제안서에 경력 주장(claim)이 있거나 포트폴리오를 골랐으면 "있음"이다. v1은 커스텀 답변 글로 정했는데, 프리모아에는 추가 질문 칸이 없다.
+- 제출은 성공 표시가 **보일 때만** 제출로 친다. 성공 표시는 성공 상자 또는 "내 지원서 확인"이다. 10초 안에 보이지 않으면 실패(화면 · 보이는 오류 문구 첫 80자)로 두고 다시 누르지 않는다.
+  - 실제로는 제출됐는데 표시를 못 봤다면, 다음 실행이 "내 지원서 확인"을 보고 이미 지원으로 기록한다. 두 번 제출하지 않는다.
+- 성공 상자 · 오류 상자 · "이미 지원" 표시는 보이는 것만 센다(`visible=true`, 본문 글은 `inner_text`). 숨겨 둔 성공 상자가 처음부터 페이지에 있으면, 실패를 제출로 잘못 기록하기 때문이다.
+  - 시험에서 실제로 이 잘못이 났다. 가짜 페이지에 숨긴 성공 상자가 있어 거절된 제출을 "제출"로 기록했다. 그래서 위시켓의 "이미 지원" 확인도 같은 규칙으로 고쳤다.
+- manual은 버튼을 누르지 않고, 사람이 제출해 성공 표시가 보일 때까지 기다린다.
+- 고를 포트폴리오 번호(`data-pfno`)가 화면에 없거나 폼 칸이 없으면 제출하지 않고 실패로 둔다.
+- 시험: 가짜 프리모아(제출은 fetch, 성공 · 오류 상자를 처음부터 숨겨 둠)를 로컬 서버에 올리고 실제 브라우저로 했다.
+
+**누가**: 에이전트 결정(설계 E3 · S2 · S3, ADR-037 · ADR-063, COMMON §1).
+
+**이유**
+- "표시가 없으면 성공"은 근거 없는 기본값이다(COMMON §1). 지원 이력이 틀리면 두 번 제출 방지(S2)도 틀린 기록을 믿게 된다.
+- 실패로 두는 쪽의 대가는 사람이 사이트를 한 번 확인하는 것이고, 다음 실행이 스스로 바로잡는다.
+
+**버린 선택지**
+- v1처럼 표시가 없으면 성공: 위 이유.
+- 결과를 몰라 한 번 더 누르기: 두 번 제출 위험(S3).
+- 결과를 몰라 상세를 다시 열어 확인하기: 같은 일을 "내 지원서 확인"이 하며, 다음 실행이 어차피 연다.
+
+**고칠 곳**: 설계 E3(ADR-063 · 이 ADR), `src/oax/infrastructure/appliers/freemoa.py` · `common.py`(`wait_until`) · `wishket.py`(보이는 것만) · `sites.py`, `src/oax/application/auto_apply.py`(`has_related_experience`), `tests/test_apply_freemoa.py` · `tests/fixtures/freemoa/apply_detail.html`

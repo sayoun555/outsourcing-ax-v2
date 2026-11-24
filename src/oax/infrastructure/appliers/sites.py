@@ -5,8 +5,10 @@ from contextlib import contextmanager
 
 from oax.application.auto_apply import SiteApplier
 from oax.domain.job import Site
+from oax.infrastructure.appliers.freemoa import FreemoaApplier
 from oax.infrastructure.appliers.wishket import WishketApplier
 from oax.infrastructure.collectors.browser import BrowserSession
+from oax.infrastructure.collectors.freemoa import FreemoaPages
 from oax.infrastructure.collectors.sites import site_credentials
 from oax.infrastructure.collectors.wishket import WishketPages
 from oax.settings import Settings
@@ -23,4 +25,5 @@ def open_site_applier(settings: Settings, site: Site, *, headless: bool) -> Iter
             pages = WishketPages(session, credentials)
             yield WishketApplier(session, pages, settings.screenshots_dir, wait_ms)
         else:
-            raise NotImplementedError(f"{site} 자동 지원은 아직 없다")
+            pages = FreemoaPages(session, credentials)
+            yield FreemoaApplier(session, pages, settings.screenshots_dir, wait_ms)
