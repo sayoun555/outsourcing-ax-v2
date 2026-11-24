@@ -190,3 +190,28 @@ class CollectRun(Base):
     unreadable_list_items: Mapped[int]
     error: Mapped[str | None]
     """수집 전체가 실패한 이유(로그인 실패 등). 성공한 실행은 비어 있다."""
+
+
+class Application(Base):
+    """지원 이력(설계 E11 · A-R14, ADR-061). 공고마다 하나다(두 번 제출 방지, S2). 결과를 사람이
+    고치므로 version으로 낙관적 락을 건다."""
+
+    __tablename__ = "applications"
+    __table_args__ = (UniqueConstraint("job_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"))
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id"))
+    """제출한 제안서. 사람이 직접 써서 지원했으면 비어 있다."""
+    submit_mode: Mapped[str]
+    """auto(끝까지 자동) · manual(자동으로 채우고 사람이 제출) · self(사이트에서 사람이 직접)."""
+    portfolio_ids: Mapped[list[str]] = mapped_column(JSON)
+    submitted_at: Mapped[datetime]
+    result: Mapped[str]
+    """submitted · meeting · won · lost · no_response."""
+    result_at: Mapped[datetime | None]
+    memo: Mapped[str | None]
+    version: Mapped[int] = mapped_column()
+    created_at: Mapped[CreatedAt]
+
+    __mapper_args__ = {"version_id_col": version}

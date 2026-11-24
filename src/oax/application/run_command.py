@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
+from oax.application.applications import won_proposal_documents
 from oax.application.pipeline_steps import PipelineContext
 from oax.application.portfolio_catalog import load_catalog
-from oax.application.retrieval import sync_facts
+from oax.application.retrieval import PROPOSAL_KIND, sync_facts
 from oax.application.templates import TemplateStore
 from oax.domain.facts import FactGraph, parse_facts_yaml
 from oax.domain.ontology import parse_ontology_yaml
@@ -43,10 +45,12 @@ def load_reviewed_facts(settings: Settings) -> FactGraph:
 
 @dataclass
 class LazySearch:
-    """처음 검색할 때 색인을 열고 사실을 맞춘다. 초안을 쓰지 않는 실행은 모델을 읽지 않는다."""
+    """처음 검색할 때 색인을 열고 검수된 사실 · 수주한 제안서를 맞춘다(ADR-049 · ADR-061). 초안을
+    쓰지 않는 실행은 모델을 읽지 않는다."""
 
     settings: Settings
     facts: FactGraph
+    engine: Engine
     _index: SearchIndex | None = None
 
     def __call__(self, query: str) -> Sequence[SearchHit]:
@@ -57,7 +61,7 @@ class LazySearch:
                 self.settings.embedding_model, cache_dir=self.settings.models_dir
             )
             self._index = SearchIndex(self.settings.search_db_path, embedder).__enter__()
-            sync_facts(self._index, self.facts)
+            sync_search_index(self._index, self.engine, self.facts)
         return self._index.search(query)
 
     def close(self) -> None:
@@ -66,10 +70,17 @@ class LazySearch:
             self._index = None
 
 
+def sync_search_index(index: SearchIndex, engine: Engine, facts: FactGraph) -> None:
+    """색인을 DB · 사실 그래프와 같게 맞춘다. 바뀐 문서만 다시 벡터로 만든다."""
+    sync_facts(index, facts)
+    with Session(engine) as session:
+        index.sync(PROPOSAL_KIND, won_proposal_documents(session))
+
+
 @contextmanager
 def pipeline_context(engine: Engine, settings: Settings, today: date) -> Iterator[PipelineContext]:
     facts = load_reviewed_facts(settings)
-    search = LazySearch(settings, facts)
+    search = LazySearch(settings, facts, engine)
     try:
         yield PipelineContext(
             adapter=ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine)),

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Request, Response
 from sqlalchemy.orm import Session
 
+from oax.application.applications import RESULTS, SUBMIT_MODES
 from oax.application.inbox import (
     DEFAULT_TAB,
     KIND_LABELS,
@@ -112,6 +113,8 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "kind_labels": KIND_LABELS,
                 "template_names": TemplateStore(settings.templates_dir).names(),
                 "default_template": settings.default_template,
+                "results": RESULTS,
+                "modes": SUBMIT_MODES,
             },
         )
     return response

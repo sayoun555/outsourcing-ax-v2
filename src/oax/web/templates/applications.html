@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}지원 이력{% endblock %}
+{% block content %}
+<div class="page-head"><h1>지원 이력</h1></div>
+<div class="stack">
+<section class="grid-4" aria-label="요약">
+  <div class="card stat"><span class="stat-label">지원</span><span class="stat-value">{{ summary.total }}건</span></div>
+  <div class="card stat"><span class="stat-label">미팅</span><span class="stat-value">{{ summary.meeting }}건</span></div>
+  <div class="card stat"><span class="stat-label">수주</span><span class="stat-value">{{ summary.won }}건</span></div>
+  <div class="card stat"><span class="stat-label">수주율</span><span class="stat-value">{% if summary.win_rate is not none %}{{ summary.win_rate }}%{% else %}-{% endif %}</span>
+    <span class="stat-note">결과가 난 {{ summary.decided }}건 기준</span></div>
+</section>
+{% if not rows %}
+<section class="card"><p class="muted">아직 지원 기록이 없다.</p></section>
+{% else %}
+<section class="card flush">
+  <table class="table">
+    <thead><tr><th scope="col">공고</th><th scope="col">제출</th><th scope="col">방식</th><th scope="col">결과</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><div class="row-title"><a class="job-link" href="/jobs/{{ row.application.job_id }}">{{ row.job_title }}</a><span class="tag">{{ site_labels.get(row.site, row.site) }}</span></div>
+          {% if row.application.memo %}<p class="row-note">{{ row.application.memo }}</p>{% endif %}</td>
+        <td>{{ row.application.submitted_at.strftime('%Y-%m-%d') }}</td>
+        <td>{{ modes.get(row.application.submit_mode, row.application.submit_mode) }}</td>
+        <td>{% if row.application.result == 'won' %}<span class="tag strong">수주</span>{% else %}{{ results.get(row.application.result, row.application.result) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+</div>
+{% endblock %}

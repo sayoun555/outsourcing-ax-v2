@@ -23,6 +23,7 @@ from oax.domain.job import Site
 from oax.settings import Settings
 from oax.web import charts
 from oax.web.action_routes import router as action_router
+from oax.web.application_routes import router as application_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
 from oax.web.template_routes import router as template_router
@@ -55,6 +56,7 @@ def create_app(
     app.include_router(action_router)
     app.include_router(inbox_router)
     app.include_router(template_router)
+    app.include_router(application_router)
 
     @app.get("/")
     def home() -> RedirectResponse:

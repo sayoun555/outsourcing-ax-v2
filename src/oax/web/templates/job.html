@@ -70,6 +70,29 @@
 </section>
 {% endif %}
 
+{% if job.status == 'APPLY' %}
+<section class="card">
+  <header class="card-head"><h2>지원 기록</h2>{% if detail.application %}<span class="card-meta">{{ modes.get(detail.application.submit_mode, detail.application.submit_mode) }} · {{ detail.application.submitted_at.strftime('%Y-%m-%d') }}</span>{% endif %}</header>
+  {% if detail.application %}
+  {% set application = detail.application %}
+  <form class="form" method="post" action="/applications/{{ application.id }}/result">
+    <input type="hidden" name="version" value="{{ application.version }}">
+    <div class="button-row">
+      <select name="result" aria-label="결과">
+        {% for key, label in results.items() %}<option value="{{ key }}" {% if key == application.result %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button class="button" type="submit">결과 저장</button>
+    </div>
+    <label class="field">메모 <textarea name="memo" rows="2">{{ application.memo or '' }}</textarea></label>
+  </form>
+  {% else %}
+  <form class="button-row" method="post" action="/jobs/{{ job.id }}/application">
+    <button class="button primary" type="submit">사이트에서 직접 지원했음</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 <div class="grid-2">
   <section class="card">
     <header class="card-head"><h2>요약</h2></header>

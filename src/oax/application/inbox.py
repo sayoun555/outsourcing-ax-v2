@@ -17,6 +17,7 @@ from oax.domain.fit import FitMethod
 from oax.domain.job import JobStatus
 from oax.domain.policy import PolicyReason
 from oax.infrastructure.db.models import (
+    Application,
     Attachment,
     AuditLogEntry,
     FitResult,
@@ -215,6 +216,7 @@ class JobDetail:
     attachments: tuple[tuple[str, str | None], ...]
     """(파일 이름, 실패 이유). 실패 이유가 없으면 읽었거나 아직 읽기 전이다."""
     timeline: tuple[AuditLogEntry, ...] = field(default=())
+    application: Application | None = None
 
 
 def load_job_detail(session: Session, job_id: int) -> JobDetail | None:
@@ -258,6 +260,9 @@ def load_job_detail(session: Session, job_id: int) -> JobDetail | None:
         proposal=proposal,
         attachments=tuple((name, error) for name, error in attachments),
         timeline=tuple(timeline),
+        application=session.scalars(
+            select(Application).where(Application.job_id == job_id)
+        ).first(),
     )
 
 
