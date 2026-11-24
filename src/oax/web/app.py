@@ -25,6 +25,7 @@ from oax.web import charts
 from oax.web.action_routes import router as action_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
+from oax.web.template_routes import router as template_router
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -53,6 +54,7 @@ def create_app(
     # 행동 경로를 먼저 둔다: /jobs/new가 /jobs/{job_id}보다 앞서야 한다.
     app.include_router(action_router)
     app.include_router(inbox_router)
+    app.include_router(template_router)
 
     @app.get("/")
     def home() -> RedirectResponse:

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}템플릿{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>제안서 템플릿</h1>
+  <a class="button primary" href="/templates/new">새 템플릿</a>
+</div>
+{% if not items %}
+<section class="card"><p class="muted">템플릿이 없다. 직접 쓴 제안서를 템플릿으로 넣는다(기본 이름: {{ default_template }}).</p></section>
+{% else %}
+<section class="card flush">
+  <table class="table">
+    <thead><tr><th scope="col">이름</th><th scope="col">첫 줄</th><th scope="col" class="num">글자</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td><div class="row-title"><a class="job-link" href="/templates/{{ item.name }}">{{ item.name }}</a>{% if item.name == default_template %}<span class="tag">기본</span>{% endif %}</div></td>
+        <td class="muted">{{ item.preview }}</td>
+        <td class="num">{{ '{:,}'.format(item.chars) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

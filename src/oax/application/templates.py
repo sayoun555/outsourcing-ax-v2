@@ -8,6 +8,7 @@
 하이픈 · 밑줄만, 1~60자다. 그래서 "../" · 절대 경로 · 숨김 파일이 들 자리가 없다.
 """
 
+import hashlib
 import os
 import re
 import tempfile
@@ -28,6 +29,15 @@ class TemplateError(ValueError):
 class ProposalTemplate:
     name: str
     text: str
+
+    @property
+    def content_hash(self) -> str:
+        """화면이 본 글의 지문. 고칠 때 그사이 파일이 바뀌었는지 본다(ADR-060)."""
+        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
+
+
+class TemplateChangedError(TemplateError):
+    """화면을 연 뒤 다른 곳(편집기 · 다른 탭)에서 템플릿이 바뀌었다."""
 
 
 def check_template_name(name: str) -> str:
@@ -63,8 +73,11 @@ class TemplateStore:
             raise TemplateError(f"템플릿이 없다: {name}({path})")
         return ProposalTemplate(name, path.read_text(encoding="utf-8"))
 
-    def write(self, template: ProposalTemplate, *, create: bool) -> None:
-        """새로 만들거나(create) 있는 것을 고친다. 임시 파일에 다 쓴 뒤 바꿔 끼운다."""
+    def write(
+        self, template: ProposalTemplate, *, create: bool, base_hash: str | None = None
+    ) -> None:
+        """새로 만들거나(create) 있는 것을 고친다. 임시 파일에 다 쓴 뒤 바꿔 끼운다.
+        base_hash를 주면 지금 파일의 지문과 같을 때만 고친다(그사이 바뀌었으면 거부)."""
         path = self._path(template.name)
         if not template.text.strip():
             raise TemplateError("템플릿 글이 비었다")
@@ -76,6 +89,10 @@ class TemplateStore:
             raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {template.name}")
         if not create and not path.is_file():
             raise TemplateError(f"템플릿이 없다: {template.name}")
+        if base_hash is not None and self.read(template.name).content_hash != base_hash:
+            raise TemplateChangedError(
+                f"다른 곳에서 템플릿이 바뀌었다: {template.name}. 새로고침한 뒤 다시 고친다"
+            )
         self._directory.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(prefix=".template-", dir=self._directory)
         try:
