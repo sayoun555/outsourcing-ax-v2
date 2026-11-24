@@ -2683,3 +2683,53 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **남은 것**: 실제 메일 · 구글 · 노션 계정으로 보내는 것은 자격 증명이 필요해 사람이 설치한 뒤 한 번 확인한다(`n8n/README.md`). 바로 돌리기 폼 · n8n 화면은 같은 기계(맥북이면 그대로, 미니 PC면 SSH 터널)에서 연다.
 
 **고칠 곳**: `src/oax/application/events.py` · `outbound.py`(새) · `schedule_tasks.py` · `scheduler.py`(`SchedulerStatus`) · `closed_check.py`(이유) · `apply_command.py` · `notify.py`(`safe_title`), `src/oax/infrastructure/notify/webhook.py`(새) · `run_lock.py`(`acquire_run_lock`) · `service_install.py`(n8n), `src/oax/web/api_routes.py`(새) · `app.py` · `application_routes.py`, `src/oax/cli.py`(`--with-n8n` · 사건), `src/oax/settings.py` · `.env.example`, `n8n/`(새: 만드는 스크립트 · 흐름 8개 · README), `pyproject.toml`(ruff), `PLAN.md` A-D1, `docs/deploy.md`, `CLAUDE.md`, 시험 `tests/test_n8n.py`(새)
+
+### ADR-080 Cloudflare 설정: 원격 관리 터널(토큰 파일) · cloudflared도 `oax service`로 · A의 포트는 8790(n8n 5688) · 시험은 개발자 `.env`를 읽지 않는다 — 2026-11-25 확정
+
+**배경**
+- 사용자: "클라우드 플레어 작업부터 하자", "클라우드 플레어는 했다"(API 토큰을 만들어 `~/.config/oax/cloudflare-api-token`에 둠).
+- cloudflare-one 스킬은 새 터널에 원격 관리(토큰) 방식을 권한다.
+- 설정하다 드러난 것
+  - 계정에 Zero Trust(Access)가 켜져 있지 않았다(API 9999 not_enabled).
+  - 맥북에는 C 프로젝트 배포(`deploy-docreview-1` 127.0.0.1:8765, `deploy-n8n-1` 127.0.0.1:5678)가 이미 돌고 있어, A의 기본 포트(8765 · 5678)와 겹쳤다.
+  - `.gitignore`가 `data/web-session.key`를 막지 않았다.
+  - 저장소에 진짜 `.env`가 생기자 시험이 그 값(바깥 주소 · 비밀번호)을 읽어 25개가 실패했다.
+
+**결정**
+- **터널**: 원격 관리 터널 `oax`(config_src cloudflare)를 API로 만든다. 경로는 `oax.example.com` → `http://127.0.0.1:8790`(마지막은 404)이다.
+- **토큰 파일**: 터널 토큰은 응답에서 바로 `data/cloudflared-token`(0600, git 무시)에만 쓴다. API 토큰도 파일로만 다루고 화면 · 채팅에 내지 않는다.
+- **cloudflared 서비스**: `oax service install --with-tunnel`이 `cloudflared tunnel --no-autoupdate run --token-file <파일>`을 사용자 서비스(launchd `dev.oax.tunnel` · systemd `oax-tunnel.service`)로 올린다. sudo · 시스템 서비스가 필요 없고, 미니 PC로는 `data/`와 함께 옮긴다.
+- **포트**: A의 기본 포트를 oax 웹 8790 · n8n 5688로 바꾼다. 같은 기계의 C와 겹치지 않게 한다. n8n 흐름 · 문서 · 시험을 함께 바꿨다.
+- **Access**
+  - 자체 호스팅 앱 `oax.example.com`, 로그인은 이메일 확인 코드(One-time PIN), 정책은 "허용: 사용자가 알려 준 이메일 하나"로 둔다(기본 거부).
+  - **Access를 먼저 걸고 나서 DNS를 연다**(공개되는 순간에도 Access가 있다).
+  - Zero Trust 켜기(팀 이름 · Free 요금제)는 대시보드에서만 되어 사람이 한다.
+- **비밀값 무시 목록**: `data/web-session.key` · `data/cloudflared-token` · `data/backups/`를 `.gitignore`에 적는다.
+- **`oax web-password`**: 해시를 `.env`에 바로 쓴다(없으면 `.env.example`에서 만들고 0600). `--print-only`로 줄만 볼 수도 있다.
+- **시험 격리**: `tests/conftest.py`가 `.env.example` 값을 환경 변수로 먼저 넣는다. 환경 변수가 `.env`를 이겨서, 개발자의 `.env`가 시험에 섞이지 않는다.
+- **launchd 다시 올리기**: 내리기(bootout)가 끝나기 전 올리기(bootstrap)가 실패하므로 1초 간격으로 다섯 번까지 다시 시도한다.
+
+**누가**
+- 사람 결정: Cloudflare 작업을 지금 하기, API 토큰 만들기.
+- 에이전트 결정
+  - 원격 관리 터널(스킬 권고 · 옮기기 쉬움)
+  - 토큰 파일 · 사용자 서비스
+  - 포트 8790 · 5688
+  - Access를 DNS보다 먼저
+  - 무시 목록 · 시험 격리 · 다시 시도
+
+**이유**
+- 원격 관리 터널은 경로 설정이 Cloudflare에 있어, 미니 PC에서는 같은 토큰으로 cloudflared만 돌리면 된다. 로컬 관리(cert.pem + 설정 파일)는 옮길 파일 · 설정이 늘어난다.
+- 토큰을 명령줄 인자로 넘기면 프로세스 목록에 보인다. 파일(0600)로만 넘긴다.
+- 포트 충돌은 C 쪽을 건드리지 않고 A만 옮겨야 한다(CLAUDE.md: 다른 프로젝트는 읽기만). 미니 PC에 두 프로젝트를 함께 올려도 겹치지 않게, A의 기본값 자체를 바꿨다.
+- 시험이 개발자 `.env`를 읽으면 기계마다 결과가 달라지고, 비밀값이 시험 경로를 탄다.
+
+**버린 선택지**
+- 로컬 관리 터널(`cloudflared tunnel login`): 옮길 때 자격 증명 파일 · 설정을 함께 옮겨야 한다.
+- `cloudflared service install <토큰>`(공식 시스템 서비스): sudo가 필요하고, 토큰이 서비스 정의에 들어간다.
+- `.env`에서만 포트 바꾸기: 이 맥북만 고치고 미니 PC · n8n 흐름 · 문서는 8765로 남아 어긋난다.
+- C의 컨테이너 포트 바꾸기: 다른 세션의 프로젝트다.
+- 시험마다 `Settings(_env_file=None)`: 고칠 곳이 수백 군데이고 새 시험이 빠뜨리기 쉽다.
+
+**고칠 곳**: `src/oax/settings.py`(`web_port` 8790 · `tunnel_token_path`) · `.env.example`, `src/oax/infrastructure/service_install.py`(`tunnel_plan` · N8N_PORT 5688 · 다시 시도), `src/oax/cli.py`(`--with-tunnel` · `web-password`가 `.env`를 씀 · `set_env_line`), `n8n/build_workflows.py` · `n8n/workflows/*` · `n8n/README.md`(포트), `.gitignore`, `tests/conftest.py`(새) · `tests/test_service.py` · 포트를 쓰는 시험들, `docs/deploy.md` 4절, `CLAUDE.md`
+

@@ -8,7 +8,7 @@
   - 처리(AI 단계): 30분마다
   - 자동 지원: 결재 화면에서 지원을 결정하면 그 기계가 제출한다
 - **웹사이트처럼 쓴다**: https://oax.example.com 을 맥북 · 휴대폰 어디서나 브라우저로 열고 비밀번호로 로그인한다.
-  - 앱은 그 기계 안(127.0.0.1:8765)에서만 듣는다.
+  - 앱은 그 기계 안(127.0.0.1:8790)에서만 듣는다.
   - Cloudflare Tunnel(`cloudflared`)이 바깥 주소를 그 기계에 잇는다. 공유기 포트를 열지 않는다.
   - HTTPS는 Cloudflare가 붙인다.
 - **두 대에서 동시에 돌리지 않는다.** DB가 기계마다 따로라, 둘 다 돌면 같은 공고를 두 번 수집하고 두 번 지원할 수 있다. 옮길 때는 맥북 서비스를 먼저 내린다.
@@ -22,7 +22,7 @@ uv run playwright install chromium
 cp .env.example .env          # 비밀번호 · 웹훅을 채운다(CLAUDE.md "사람 작업")
 uv run oax service install    # launchd에 올린다. 로그인하면 시작하고, 죽으면 다시 띄운다
 ```
-- 결재 화면: http://127.0.0.1:8765/dashboard
+- 결재 화면: http://127.0.0.1:8790/dashboard
 - 기록 보기: `tail -f ~/Library/Logs/oax/serve.log`
 - 내리기: `uv run oax service uninstall`
 - 맥북이 잠자기에 들어가면 수집도 멈춘다. 꾸준히 돌리려면 미니 PC로 옮긴다.
@@ -76,23 +76,27 @@ OAX_WEB_PASSWORD_HASH=scrypt$…(위에서 나온 값)
 - 바깥 주소를 넣었는데 해시가 없으면 oax가 켜지지 않는다. 열린 채로 나가지 않게 하려는 것이다.
 - 넣은 뒤 `uv run oax service install`로 다시 띄운다.
 
-### 4-2. Cloudflare Tunnel (한 번만, Cloudflare 대시보드)
-1. Cloudflare 대시보드 → Zero Trust → Networks → Tunnels → **Create a tunnel** → Cloudflared → 이름 `oax`
-2. 나온 설치 명령을 oax가 도는 기계에서 실행한다(`cloudflared` 설치 + `cloudflared service install <토큰>`). 맥은 `brew install cloudflared`, 리눅스는 대시보드가 보여 주는 패키지 명령을 쓴다.
-3. 공개 주소(Public hostname / Published application)를 더한다: 하위 도메인 `oax`, 도메인 `example.com`, 서비스 `HTTP` · `127.0.0.1:8765`
-4. 브라우저로 https://oax.example.com 을 열어 로그인 화면이 나오는지 본다.
-- 공식 안내: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/
+### 4-2. Cloudflare Tunnel (원격 관리 · 토큰, ADR-080)
+2026-11-25 맥북에 설정했다.
+- **터널**: 이름 `oax`, 원격 관리(설정은 Cloudflare에 있음)이고, 경로는 `oax.example.com` → `http://127.0.0.1:8790`이다.
+- **토큰**: `data/cloudflared-token`(0600, git 무시)에 있다. 서비스 파일 · 프로세스 목록에는 토큰 글이 없다(`--token-file`).
+- **서비스**: `uv run oax service install --with-tunnel`이 oax와 cloudflared를 사용자 서비스(맥 launchd · 리눅스 systemd)로 함께 올린다. sudo가 필요 없다.
+- **기록 보기**: 맥은 `tail -f ~/Library/Logs/oax/tunnel.log`, 리눅스는 `journalctl --user -u oax-tunnel.service -f`
+- **설정 방법**: Cloudflare API 토큰(아래 권한)을 `~/.config/oax/cloudflare-api-token`(0600)에 두고 API로 만들었다. 다시 만들거나 바꿀 때도 같은 권한이면 된다.
+  - 계정: Cloudflare Tunnel 편집 · Access: 앱 및 정책 편집 · Access: 조직, ID 공급자 및 그룹 편집
+  - 영역(`example.com`): 영역 읽기 · DNS 편집
 
-### 4-3. (권장) 문을 하나 더: Cloudflare Access
-Zero Trust → Access → Applications → Self-hosted → 주소 `oax.example.com`, 정책 "내 이메일만 허용"으로 둔다. 그러면 Cloudflare가 이메일 확인 코드를 먼저 묻고, 그다음 oax 비밀번호를 묻는다. 비밀번호가 새도 내 메일함 없이는 못 들어온다. 무료 범위다.
+### 4-3. Cloudflare Access (이메일 확인 코드, 본인만)
+`oax.example.com` 앞에 Access 자체 호스팅 앱을 둔다. 로그인 방식은 이메일 확인 코드(One-time PIN), 정책은 "허용: 내 이메일 하나"다. Access를 먼저 걸고 나서 DNS를 연다. 그래서 Access 없이 공개되는 순간이 없다.
+- 계정에서 Zero Trust를 처음 쓰면 대시보드 → Zero Trust에서 팀 이름과 Free 요금제를 한 번 고른다(결제 수단 입력이 필요하지만 청구되지 않는다).
 
 ### 4-4. 미니 PC로 옮길 때
-- 맥북: `sudo cloudflared service uninstall`
-- 미니 PC: 대시보드의 같은 터널 설치 명령(`cloudflared service install <토큰>`)을 실행한다.
-- 주소(https://oax.example.com)는 그대로다. 3번(데이터 옮기기)과 함께 한다.
+- 맥북: `uv run oax service uninstall --with-tunnel`
+- 미니 PC: 3절대로 `data/`를 복사하면 `data/cloudflared-token`도 함께 간다. `brew` 대신 리눅스용 cloudflared를 설치하고 `uv run oax service install --with-tunnel`을 실행한다.
+- 같은 터널을 쓰므로 주소 · Access 설정은 그대로다. 두 대에서 동시에 돌면 Cloudflare가 두 연결로 나눠 보내서, 한 번에 한 대만 돈다는 규칙(1절)이 더 중요해진다.
 
 ### 다른 방법(필요할 때만)
-웹사이트 대신 SSH 터널로도 열린다: `ssh -N -L 8765:127.0.0.1:8765 사용자@미니PC` 뒤 http://127.0.0.1:8765
+웹사이트 대신 SSH 터널로도 열린다: `ssh -N -L 8790:127.0.0.1:8790 사용자@미니PC` 뒤 http://127.0.0.1:8790
 
 ## 5. n8n 연결(선택)
 알림 · 구글 캘린더 · 노션 · 아침 요약 · 주간 보고 · 상태 감시 · 백업 · 메일로 공고 등록은 n8n이 맡는다. 같은 기계에 올리고(`uv run oax service install --with-n8n`), 순서는 `n8n/README.md`를 따른다(ADR-079).

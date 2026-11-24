@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 NAMESPACE = uuid.UUID("6f1d2a8e-7c3b-4e5a-9b0c-1d2e3f405162")
-OAX_URL = "http://127.0.0.1:8765"
+OAX_URL = "http://127.0.0.1:8790"
 TIMEZONE = "Asia/Seoul"
 
 # 자격 증명: n8n에서 이 이름으로 만든다(n8n/README.md).

@@ -410,7 +410,7 @@ def web_client(
         portfolios_path=tmp_path / "p.yaml",
     )
     app = create_app(engine, settings=settings)
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False)
 
 
 def test_web_button_starts_the_runner_in_the_background(engine: Engine, tmp_path: Path) -> None:
@@ -423,7 +423,7 @@ def test_web_button_starts_the_runner_in_the_background(engine: Engine, tmp_path
 
     page = client.get(f"/jobs/{job_id}").text
     response = client.post(
-        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"}
+        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8790"}
     )
     running = client.get(f"/jobs/{job_id}").text
     (work,) = started
@@ -443,7 +443,7 @@ def test_web_button_is_absent_and_refused_while_disabled(engine: Engine, tmp_pat
 
     page = client.get(f"/jobs/{job_id}").text
     response = client.post(
-        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"}
+        f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8790"}
     )
 
     assert "자동 지원(" not in page and "사이트에서 직접 지원했음" in page
@@ -526,7 +526,7 @@ def test_self_record_is_refused_while_auto_apply_runs(engine: Engine, tmp_path: 
     job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
     client = web_client(engine, tmp_path, enabled=True)
     client.app.state.start_background = lambda work: None  # type: ignore[attr-defined]
-    origin = {"origin": "http://127.0.0.1:8765"}
+    origin = {"origin": "http://127.0.0.1:8790"}
 
     client.post(f"/jobs/{job_id}/auto-apply", headers=origin)
     page = client.get(f"/jobs/{job_id}").text
@@ -662,7 +662,7 @@ def test_site_outside_the_list_gets_no_button_and_is_refused(
     client.app.state.apply_runner = lambda *args, **kwargs: pytest.fail("돌면 안 된다")  # type: ignore[attr-defined]
 
     page = client.get(f"/jobs/{job_id}").text
-    refused = client.post(f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"})
+    refused = client.post(f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8790"})
 
     assert 'action="/jobs/1/auto-apply"' not in page
     assert refused.status_code == 409 and "자동 지원하지 않는 사이트" in refused.text

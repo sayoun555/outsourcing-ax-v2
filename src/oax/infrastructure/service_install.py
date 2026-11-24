@@ -5,12 +5,13 @@
   `.env` · `data/`를 그대로 쓴다.
 - PATH는 설치할 때의 PATH를 적는다. 서비스는 짧은 PATH로 돌아 `claude` · 브라우저를 못 찾기
   때문이다. 비밀값은 파일에 적지 않는다(`.env`에서 읽는다).
-- `--with-n8n`이면 n8n도 같은 방식으로 올린다(ADR-079). n8n은 같은 기계(127.0.0.1:5678)에서만
+- `--with-n8n`이면 n8n도 같은 방식으로 올린다(ADR-079). n8n은 같은 기계(127.0.0.1:5688)에서만
   듣고, oax의 사건 웹훅 · `/api`와 이 기계 안에서만 주고받는다.
 - 윈도우는 아직 없다(잠금이 유닉스 기능을 쓴다).
 """
 
 import shlex
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,7 @@ SERVICE_LABEL = "dev.oax.serve"
 SYSTEMD_UNIT = "oax.service"
 N8N_LABEL = "dev.oax.n8n"
 N8N_UNIT = "oax-n8n.service"
-N8N_PORT = 5678
+N8N_PORT = 5688
 N8N_ENVIRONMENT = {
     "N8N_LISTEN_ADDRESS": "127.0.0.1",
     "N8N_PORT": str(N8N_PORT),
@@ -89,6 +90,36 @@ def n8n_plan(
         unit=N8N_UNIT,
         log_name="n8n.log",
         description="oax와 함께 도는 n8n(알림 · 캘린더 · 노션 · 예약 보고)",
+    )
+
+
+TUNNEL_LABEL = "dev.oax.tunnel"
+TUNNEL_UNIT = "oax-tunnel.service"
+
+
+def tunnel_plan(
+    platform: str,
+    *,
+    home: Path,
+    project_dir: Path,
+    cloudflared: str,
+    token_file: Path,
+    path_env: str,
+    uid: int,
+) -> ServicePlan:
+    """Cloudflare 터널(원격 관리, 토큰). 토큰은 파일로만 넘겨 서비스 파일 · 프로세스 목록에 나오지
+    않는다(ADR-080)."""
+    return _plan(
+        platform,
+        home=home,
+        work_dir=project_dir,
+        command=(cloudflared, "tunnel", "--no-autoupdate", "run", "--token-file", str(token_file)),
+        environment={"PATH": path_env},
+        uid=uid,
+        label=TUNNEL_LABEL,
+        unit=TUNNEL_UNIT,
+        log_name="tunnel.log",
+        description="oax.example.com Cloudflare 터널(cloudflared)",
     )
 
 
@@ -235,7 +266,22 @@ def install(plan: ServicePlan, run: Runner) -> None:
             run(command, True)
     plan.path.write_text(plan.content, encoding="utf-8")
     for command in plan.start:
-        run(command, False)
+        _run_with_retry(command, run, attempts=6 if plan.kind == "launchd" else 1)
+
+
+def _run_with_retry(
+    command: Sequence[str], run: Runner, *, attempts: int, wait_seconds: float = 1.0
+) -> None:
+    """launchd는 내리기(bootout)가 끝나기 전에 올리기(bootstrap)를 부르면 실패한다. 잠시 뒤 다시
+    부른다(ADR-080)."""
+    for attempt in range(attempts):
+        try:
+            run(command, False)
+            return
+        except ServiceSetupError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(wait_seconds)
 
 
 def uninstall(plan: ServicePlan, run: Runner) -> None:

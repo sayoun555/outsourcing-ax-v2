@@ -18,7 +18,7 @@ from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.settings import Settings
 from oax.web.app import create_app
 
-ORIGIN = {"origin": "http://127.0.0.1:8765"}
+ORIGIN = {"origin": "http://127.0.0.1:8790"}
 
 
 # 저장소
@@ -87,7 +87,7 @@ def client(tmp_path: Path) -> TestClient:
     upgrade_to_head(engine)
     settings = Settings(templates_dir=tmp_path / "templates")
     app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False)
 
 
 def test_empty_list_then_create_view_edit_delete(client: TestClient, tmp_path: Path) -> None:

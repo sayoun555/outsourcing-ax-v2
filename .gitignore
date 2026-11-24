@@ -25,6 +25,10 @@ data/portfolios.yaml
 data/templates/
 data/cookies/
 data/screenshots/
+# 비밀값: 로그인 쿠키 서명 열쇠 · Cloudflare 터널 토큰 · DB 백업(ADR-078 · ADR-079 · ADR-080)
+data/web-session.key
+data/cloudflared-token
+data/backups/
 # 파생 자료: 검색 색인 · 내려받은 모델
 data/search.db
 data/models/

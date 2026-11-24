@@ -108,6 +108,82 @@ def test_serve_starts_the_scheduler_beside_the_web(
 
     assert main(["serve"]) == EXIT_OK
 
-    assert web == [{"host": "127.0.0.1", "port": 8765, "log_level": "warning"}]
+    assert web == [{"host": "127.0.0.1", "port": 8790, "log_level": "warning"}]
     assert served == [["처리"]]
     assert "스케줄: 처리" in capsys.readouterr().out
+
+
+# Cloudflare 터널 · .env 쓰기(ADR-080)
+
+
+def test_tunnel_service_reads_the_token_from_a_file_only(tmp_path: Path) -> None:
+    from oax.infrastructure.service_install import TUNNEL_UNIT, tunnel_plan
+
+    token = tmp_path / "cloudflared-token"
+    plan = tunnel_plan(
+        "linux",
+        home=tmp_path,
+        project_dir=PROJECT,
+        cloudflared="/usr/bin/cloudflared",
+        token_file=token,
+        path_env="/usr/bin",
+        uid=1,
+    )
+
+    assert plan.path.name == TUNNEL_UNIT
+    assert f'"--token-file" "{token}"' in plan.content and '"--no-autoupdate"' in plan.content
+    assert "eyJ" not in plan.content  # 토큰 글은 서비스 파일에 없다
+
+
+def test_tunnel_install_refuses_without_a_token_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(Path(__file__).resolve().parents[1])
+    monkeypatch.setenv("OAX_TUNNEL_TOKEN_PATH", str(tmp_path / "none"))
+
+    assert main(["service", "show", "--with-tunnel"]) == EXIT_INPUT_REFUSED
+    err = capsys.readouterr().err
+    assert "터널 토큰 파일이 없다" in err or "cloudflared가 PATH에 없다" in err
+
+
+def test_web_password_writes_the_hash_into_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import getpass
+
+    from oax.web.auth import verify_password
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env.example").write_text(
+        "OAX_WEB_PORT=8790\nOAX_WEB_PASSWORD_HASH=\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "correct horse battery")
+
+    assert main(["web-password"]) == EXIT_OK
+    assert main(["web-password"]) == EXIT_OK  # 다시 하면 같은 줄을 바꾼다
+
+    lines = (tmp_path / ".env").read_text(encoding="utf-8").splitlines()
+    hashes = [line for line in lines if line.startswith("OAX_WEB_PASSWORD_HASH=")]
+    assert len(hashes) == 1 and "OAX_WEB_PORT=8790" in lines
+    assert verify_password("correct horse battery", hashes[0].split("=", 1)[1])
+    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+
+
+def test_launchd_start_is_retried_while_the_old_service_is_still_going_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import oax.infrastructure.service_install as module
+
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
+    plan = plan_for("darwin", tmp_path)
+    tries: list[str] = []
+
+    def flaky(command: Sequence[str], may_fail: bool) -> None:
+        if command[1] == "bootstrap":
+            tries.append("bootstrap")
+            if len(tries) < 3:
+                raise ServiceSetupError("Input/output error")
+
+    install(plan, flaky)
+
+    assert tries == ["bootstrap"] * 3

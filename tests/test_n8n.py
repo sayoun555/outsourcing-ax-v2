@@ -218,7 +218,7 @@ def test_self_record_and_result_from_the_web_are_events(
     sink = Sink()
     monkeypatch.setattr(outbound, "sink_from", lambda settings: sink)
     client = api_client(engine, tmp_path)
-    origin = {"origin": "http://127.0.0.1:8765"}
+    origin = {"origin": "http://127.0.0.1:8790"}
 
     client.post(f"/jobs/{job_id}/application", headers=origin)
     with Session(engine) as session:
@@ -252,7 +252,7 @@ def api_client(engine: Engine, tmp_path: Path, **values: Any) -> TestClient:
         **values,
     )
     app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False)
 
 
 def test_api_is_closed_without_a_token_and_needs_the_right_one(
@@ -459,8 +459,8 @@ def test_workflows_are_wired_and_use_no_ai_nodes() -> None:
             for credential in node.get("credentials", {}).values():
                 assert credential["name"] in names
             url = node["parameters"].get("url", "")
-            if "8765" in url:
-                assert url.startswith("=http://127.0.0.1:8765"), url
+            if "8790" in url:
+                assert url.startswith("=http://127.0.0.1:8790"), url
         assert workflow["settings"]["timezone"] == "Asia/Seoul"
 
 

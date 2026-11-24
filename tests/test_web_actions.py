@@ -17,7 +17,7 @@ from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job, Prop
 from oax.settings import Settings
 from oax.web.app import create_app
 
-ORIGIN = {"origin": "http://127.0.0.1:8765"}
+ORIGIN = {"origin": "http://127.0.0.1:8790"}
 ATTACHMENTS = Path(__file__).parent / "fixtures" / "attachments"
 
 
@@ -40,7 +40,7 @@ def client(engine: Engine, tmp_path: Path) -> TestClient:
         portfolios_path=tmp_path / "portfolios.yaml",
     )
     app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False)
 
 
 def add_job(engine: Engine, status: str, *, proposal: bool = False, **values: Any) -> int:
@@ -520,7 +520,7 @@ def apply_client(engine: Engine, tmp_path: Path, *, enabled: bool) -> tuple[Test
     started: list[int] = []
     app.state.apply_runner = lambda engine, settings, job_id, **_: started.append(job_id)
     app.state.start_background = lambda work: work()
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False), started
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False), started
 
 
 APPROVE = {

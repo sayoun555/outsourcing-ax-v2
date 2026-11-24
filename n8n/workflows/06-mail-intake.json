@@ -65,7 +65,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=http://127.0.0.1:8765/api/jobs",
+        "url": "=http://127.0.0.1:8790/api/jobs",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

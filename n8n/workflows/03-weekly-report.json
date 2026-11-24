@@ -33,7 +33,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "=http://127.0.0.1:8765/api/summary?days=7",
+        "url": "=http://127.0.0.1:8790/api/summary?days=7",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

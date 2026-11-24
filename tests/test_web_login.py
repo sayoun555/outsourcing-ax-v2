@@ -113,9 +113,9 @@ def test_cookie_is_http_only_lax_and_secure_on_the_public_address(
 
 
 def test_local_address_still_works_without_secure_cookie(engine: Engine, tmp_path: Path) -> None:
-    client = site(engine, tmp_path, base_url="http://127.0.0.1:8765")
+    client = site(engine, tmp_path, base_url="http://127.0.0.1:8790")
 
-    response = log_in(client, origin="http://127.0.0.1:8765")
+    response = log_in(client, origin="http://127.0.0.1:8790")
 
     assert response.status_code == 303  # type: ignore[attr-defined]
     assert "Secure" not in response.headers["set-cookie"]  # type: ignore[attr-defined]

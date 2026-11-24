@@ -178,7 +178,7 @@ def _build_parser() -> argparse.ArgumentParser:
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
-        "8765)다. 끄려면 Ctrl+C."
+        "8790)다. 끄려면 Ctrl+C."
     )
     web.set_defaults(run=_run_web)
     serve = commands.add_parser(
@@ -193,8 +193,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "web-password", help="결재 화면 로그인 비밀번호의 해시를 만든다(.env에 넣는다)"
     )
     password.description = (
-        "비밀번호를 두 번 입력받아 scrypt 해시를 만들고, .env에 넣을 OAX_WEB_PASSWORD_HASH 줄을 "
-        "보인다. 비밀번호 글은 어디에도 저장하지 않는다. 바꾸면 이전 로그인이 모두 끝난다."
+        "비밀번호를 두 번 입력받아 scrypt 해시를 만들고, 이 폴더의 .env에 OAX_WEB_PASSWORD_HASH로 "
+        "쓴다(.env가 없으면 .env.example에서 만든다). 비밀번호 글은 어디에도 저장하지 않는다. "
+        "바꾸면 이전 로그인이 모두 끝난다."
+    )
+    password.add_argument(
+        "--print-only", action="store_true", help=".env를 고치지 않고 넣을 줄만 보인다"
     )
     password.set_defaults(run=_run_web_password)
     _configure_service(
@@ -219,7 +223,12 @@ def _configure_service(service: argparse.ArgumentParser) -> None:
         action.add_argument(
             "--with-n8n",
             action="store_true",
-            help="n8n도 함께(PATH의 n8n, 127.0.0.1:5678에서만 듣는다, n8n/README.md)",
+            help="n8n도 함께(PATH의 n8n, 127.0.0.1:5688에서만 듣는다, n8n/README.md)",
+        )
+        action.add_argument(
+            "--with-tunnel",
+            action="store_true",
+            help="Cloudflare 터널(cloudflared)도 함께(토큰 파일 OAX_TUNNEL_TOKEN_PATH)",
         )
         action.set_defaults(run=_run_service, action=name)
 
@@ -799,9 +808,32 @@ def _run_web_password(args: argparse.Namespace) -> int:
         hashed = hash_password(first)
     except WebAuthConfigError as error:
         return _refuse("해시를 만들지 않았다", str(error))
-    print(".env에 이 줄을 넣고 oax serve(서비스)를 다시 띄운다:")
-    print(f"OAX_WEB_PASSWORD_HASH={hashed}")
+    line = f"OAX_WEB_PASSWORD_HASH={hashed}"
+    if args.print_only:
+        print(".env에 이 줄을 넣고 oax serve(서비스)를 다시 띄운다:")
+        print(line)
+        return EXIT_OK
+    env_path = Path(".env")
+    set_env_line(env_path, "OAX_WEB_PASSWORD_HASH", hashed, template=Path(".env.example"))
+    print(f"{env_path.resolve()}에 OAX_WEB_PASSWORD_HASH를 썼다. oax 서비스를 다시 띄운다")
     return EXIT_OK
+
+
+def set_env_line(path: Path, key: str, value: str, *, template: Path | None = None) -> None:
+    """`.env`의 key 줄을 바꾸거나 더한다. 없으면 template에서 만든다. 파일은 0600이다(비밀값)."""
+    if not path.exists():
+        text = template.read_text(encoding="utf-8") if template and template.is_file() else ""
+    else:
+        text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    for index, existing in enumerate(lines):
+        if existing.split("=", 1)[0].strip() == key:
+            lines[index] = f"{key}={value}"
+            break
+    else:
+        lines.append(f"{key}={value}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.chmod(0o600)
 
 
 def _web_app(engine: Engine, settings: Settings) -> Any:
@@ -852,6 +884,21 @@ def _run_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _tunnel_service_plan(settings: Settings, common: dict[str, Any]) -> Any:
+    import shutil
+
+    from oax.infrastructure.service_install import ServiceSetupError, tunnel_plan
+
+    cloudflared = shutil.which("cloudflared")
+    if cloudflared is None:
+        raise ServiceSetupError("cloudflared가 PATH에 없다(맥: brew install cloudflared)")
+    token_file = settings.tunnel_token_path.resolve()
+    if not token_file.is_file() or not token_file.read_text(encoding="utf-8").strip():
+        raise ServiceSetupError(f"터널 토큰 파일이 없다: {token_file}(docs/deploy.md 4절)")
+    token_file.chmod(0o600)
+    return tunnel_plan(sys.platform, cloudflared=cloudflared, token_file=token_file, **common)
+
+
 def _run_service(args: argparse.Namespace) -> int:
     import os
     import shutil
@@ -890,6 +937,8 @@ def _run_service(args: argparse.Namespace) -> int:
             if n8n is None:
                 raise ServiceSetupError("n8n이 PATH에 없다. 먼저 `npm install -g n8n`으로 설치한다")
             plans.append(n8n_plan(sys.platform, n8n=n8n, **common))
+        if args.with_tunnel:
+            plans.append(_tunnel_service_plan(Settings(), common))
         for plan in plans:
             if args.action == "show":
                 print(f"# {plan.path}\n{plan.content}")

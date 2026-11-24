@@ -107,8 +107,9 @@ class Settings(BaseSettings):
     llm_effort: LlmEffort = "medium"
     """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""
 
-    web_port: int = 8765
-    """`oax web`의 포트. 앱은 127.0.0.1에서만 듣는다(D7). 바깥 주소는 터널이 이어 준다."""
+    web_port: int = 8790
+    """`oax web`의 포트. 앱은 127.0.0.1에서만 듣는다(D7). 바깥 주소는 터널이 이어 준다. 같은 기계의
+    다른 프로젝트(C: 8765 · n8n 5678)와 겹치지 않게 8790을 쓴다(ADR-080)."""
     web_public_url: str | None = None
     """결재 화면을 웹사이트처럼 여는 바깥 주소(https, 예: Cloudflare Tunnel · Tailscale Funnel
     주소). 정하면 그 주소로 온 요청을 받고, 로그인(`OAX_WEB_PASSWORD_HASH`)이 반드시 있어야 한다
@@ -116,6 +117,9 @@ class Settings(BaseSettings):
     web_password_hash: SecretStr | None = None
     """결재 화면 비밀번호의 scrypt 해시(`oax web-password`가 만든다). 있으면 로그인해야 들어온다."""
     web_session_key_path: Path = Path("data/web-session.key")
+    tunnel_token_path: Path = Path("data/cloudflared-token")
+    """Cloudflare 터널 토큰 파일(0600, git 무시). `oax service install --with-tunnel`이
+    cloudflared에 넘긴다(ADR-080). 미니 PC로 옮길 때 `data/`와 함께 복사한다."""
     """로그인 쿠키 서명 열쇠 파일(처음 켤 때 만든다, 0600). git에 넣지 않는다(`data/`)."""
 
     discord_webhook_url: SecretStr | None = None
@@ -126,7 +130,7 @@ class Settings(BaseSettings):
     사람이 `oax run`을 친다. 처리할 공고가 없으면 LLM을 부르지 않고, 한 번에 최대 20번 부른다
     (ADR-077)."""
     n8n_webhook_url: str | None = None
-    """사건을 보낼 n8n 웹훅 주소(ADR-079). 같은 기계(http://127.0.0.1:5678/webhook/oax-events)나
+    """사건을 보낼 n8n 웹훅 주소(ADR-079). 같은 기계(http://127.0.0.1:5688/webhook/oax-events)나
     https만 받는다. 비어 있으면 보내지 않는다."""
     n8n_webhook_token: SecretStr | None = None
     """n8n 웹훅에 붙이는 토큰(머리글 X-Oax-Token). n8n의 Header Auth에 같은 값을 넣는다.

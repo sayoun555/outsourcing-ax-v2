@@ -31,7 +31,7 @@ from oax.settings import Settings
 from oax.web.app import create_app
 
 NOW = datetime(2026, 11, 24, 10, 0)
-ORIGIN = {"origin": "http://127.0.0.1:8765"}
+ORIGIN = {"origin": "http://127.0.0.1:8790"}
 
 
 @pytest.fixture
@@ -246,7 +246,7 @@ def test_won_proposal_goes_into_the_search_index(engine: Engine, tmp_path: Path)
 def client(engine: Engine, tmp_path: Path) -> TestClient:
     settings = Settings(templates_dir=tmp_path / "templates", facts_path=tmp_path / "f.yaml")
     app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
-    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+    return TestClient(app, base_url="http://127.0.0.1:8790", follow_redirects=False)
 
 
 def test_self_submission_and_result_through_the_screen(engine: Engine, client: TestClient) -> None:

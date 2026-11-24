@@ -29,7 +29,7 @@ from oax.infrastructure.notify.discord import (
 )
 from oax.settings import Settings
 
-BASE = "http://127.0.0.1:8765"
+BASE = "http://127.0.0.1:8790"
 CONTACT_BODY = "의뢰 내용입니다. 담당자 010-1234-5678, boss@example.com 으로 연락 주세요."
 
 

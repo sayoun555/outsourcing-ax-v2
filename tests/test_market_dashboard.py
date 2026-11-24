@@ -266,7 +266,7 @@ def test_load_market_reads_only_collected_jobs_in_the_window(engine: Engine) -> 
 
 
 def client_for(engine: Engine) -> TestClient:
-    return TestClient(create_app(engine, today=lambda: TODAY), base_url="http://127.0.0.1:8765")
+    return TestClient(create_app(engine, today=lambda: TODAY), base_url="http://127.0.0.1:8790")
 
 
 def test_dashboard_renders_numbers_charts_and_table_views(engine: Engine) -> None:
@@ -319,7 +319,7 @@ def test_state_changing_request_needs_a_local_origin(engine: Engine) -> None:
     assert client.post("/dashboard").status_code == 403
     assert client.post("/dashboard", headers={"origin": "https://evil.example"}).status_code == 403
     # 허용된 출처는 Origin 검사를 지나 라우터까지 간다(이 주소에는 POST가 없어 405).
-    assert client.post("/dashboard", headers={"origin": "http://127.0.0.1:8765"}).status_code == 405
+    assert client.post("/dashboard", headers={"origin": "http://127.0.0.1:8790"}).status_code == 405
 
 
 @pytest.mark.parametrize(
@@ -327,12 +327,12 @@ def test_state_changing_request_needs_a_local_origin(engine: Engine) -> None:
     [
         ("http://localhost:3000", None, 403),  # 같은 PC의 다른 포트
         ("http://127.0.0.1:9999", None, 403),
-        ("https://127.0.0.1:8765", None, 403),  # 이 앱은 https가 아니다
+        ("https://127.0.0.1:8790", None, 403),  # 이 앱은 https가 아니다
         ("null", None, 403),
-        ("http://127.0.0.1:8765", "cross-site", 403),
-        ("http://127.0.0.1:8765", "same-site", 403),
-        ("http://127.0.0.1:8765", "same-origin", 405),  # 검사를 지나 라우터까지 간다
-        ("http://localhost:8765", None, 405),
+        ("http://127.0.0.1:8790", "cross-site", 403),
+        ("http://127.0.0.1:8790", "same-site", 403),
+        ("http://127.0.0.1:8790", "same-origin", 405),  # 검사를 지나 라우터까지 간다
+        ("http://localhost:8790", None, 405),
     ],
 )
 def test_origin_must_be_this_app_exactly(
