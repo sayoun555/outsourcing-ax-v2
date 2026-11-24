@@ -164,6 +164,8 @@ def _list_item(box: Tag) -> ListItem | None:
         return None
     number = match["number"]
     price = inline_text(box.select_one(".budget .body-1-medium"))
+    box_text = inline_text(box) or ""
+    deadline = _LIST_DEADLINE.search(box_text)
     return ListItem(
         listing_number=number,
         url=f"{BASE_URL}/project/{number}/",
@@ -172,7 +174,26 @@ def _list_item(box: Tag) -> ListItem | None:
         price_text=price,
         period_text=_period_text(box),
         category=inline_text(box.select_one(".project-category-or-role")),
+        posted_days_ago=posted_days_ago(box_text),
+        deadline_text=deadline.group() if deadline else None,
     )
+
+
+_POSTED = re.compile(r"(?P<number>\d+)\s*(?P<unit>분|시간|일|주|개월|달|년)\s*전")
+_POSTED_DAYS = {"분": 0, "시간": 0, "일": 1, "주": 7, "개월": 30, "달": 30, "년": 365}
+_LIST_DEADLINE = re.compile(r"(?<![\d.])\d{1,2}\.\d{1,2}\s*\([월화수목금토일]\)")
+"""목록의 마감일 "01.26(월)" 꼴(v1 parser.clean_deadline_text)."""
+
+
+def posted_days_ago(text: str) -> int | None:
+    """목록 칸의 "3일 전" · "2주 전" · "1개월 전"을 날 수로(v1 scraper.py의 days_ago). "방금
+    전"은 0."""
+    if "방금" in text:
+        return 0
+    match = _POSTED.search(text)
+    if match is None:
+        return None
+    return int(match["number"]) * _POSTED_DAYS[match["unit"]]
 
 
 def _period_text(box: Tag) -> str | None:

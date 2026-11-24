@@ -29,7 +29,8 @@ _EMAIL_SELECTOR = "input[name='emailOrId'], input[name='email'], input[name='use
 _PASSWORD_SELECTOR = "input[name='password'], input[type='password']"
 _SUBMIT_SELECTOR = "button[type='submit'], button.login-btn, button.btn-login, input[type='submit']"
 _SORT_OPENER = "button.btn-sort-box.dropdown-opener"
-_SORT_NEWEST = "button.btn-sort-box-dropdown[data-sorting-type='new']"
+SORT_NEWEST = "new"
+SORT_DEADLINE = "cls"
 _DETAIL_READY = ".project-description-box, .project-description, .title"
 
 
@@ -48,12 +49,23 @@ class WishketPages:
         session: BrowserSession,
         credentials: SiteCredentials | None,
         urls: WishketUrls | None = None,
+        *,
+        sorting_type: str = SORT_NEWEST,
     ) -> None:
         self._session = session
         self._credentials = credentials
         self._urls = urls or WishketUrls()
+        self._sorting_type = sorting_type
         self._sorted_list_url: str | None = None
         self._logged_in = False
+
+    def deadline_order(self) -> "WishketPages":
+        """같은 브라우저 · 로그인으로 마감 임박순 목록을 넘기는 쪽(v1 sort_by=deadline, ADR-081)."""
+        other = WishketPages(
+            self._session, self._credentials, self._urls, sorting_type=SORT_DEADLINE
+        )
+        other._logged_in = self._logged_in
+        return other
 
     def ensure_logged_in(self) -> None:
         """쿠키로 로그인된 상태면 그대로 쓰고, 아니면 계정으로 로그인한다. 실패하면 다시 시도하지
@@ -93,7 +105,7 @@ class WishketPages:
         self.ensure_logged_in()
         if page_number == 1 or self._sorted_list_url is None:
             page = self._session.goto(self._urls.project_list)
-            self._sorted_list_url = _sort_newest(page) or self._urls.project_list
+            self._sorted_list_url = _sort_by(page, self._sorting_type) or self._urls.project_list
         else:
             separator = "&" if "?" in self._sorted_list_url else "?"
             page = self._session.goto(f"{self._sorted_list_url}{separator}page={page_number}")
@@ -132,11 +144,13 @@ def _shows_logged_in(page: Page) -> bool:
     return page.locator(LOGGED_IN_SELECTOR).count() > 0
 
 
-def _sort_newest(page: Page) -> str | None:
-    """정렬을 최신 등록순으로 바꾸고 바뀐 주소를 돌려준다. 정렬 단추가 없으면 None(기본 정렬)."""
+def _sort_by(page: Page, sorting_type: str) -> str | None:
+    """정렬을 바꾸고 바뀐 주소를 돌려준다. 정렬 단추가 없으면 None(기본 정렬). 값은 v1
+    WISHKET_SORT_MAP과 같다(new: 최신 등록순, cls: 마감 임박순)."""
+    option = f"button.btn-sort-box-dropdown[data-sorting-type='{sorting_type}']"
     try:
         page.locator(_SORT_OPENER).first.click(timeout=_WAIT_FOR_LIST_MS)
-        page.locator(_SORT_NEWEST).first.click(timeout=_WAIT_FOR_LIST_MS)
+        page.locator(option).first.click(timeout=_WAIT_FOR_LIST_MS)
         # 정렬은 주소를 바꿔 다시 그린다. v1처럼 잠깐 기다린 뒤 목록이 다시 뜨기를 기다린다.
         page.wait_for_timeout(_SORT_SETTLE_MS)
         page.wait_for_selector(LIST_ITEM_SELECTOR, timeout=_WAIT_FOR_LIST_MS)

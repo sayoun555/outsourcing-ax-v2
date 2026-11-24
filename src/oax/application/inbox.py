@@ -1,21 +1,33 @@
-"""결재 화면 자료(설계 구성 요소 "웹 결재 화면", A-R10.2 · S7, ADR-056): 탭 목록과 공고 상세.
+"""결재 화면 자료(설계 구성 요소 "웹 결재 화면", A-R10.2 · S7, ADR-056 · ADR-081): 탭 목록과 공고
+상세.
 
 읽기만 한다. 상태를 바꾸는 행동(초안 요청 · 결정 · 다시 시도)은 web-actions가 한다.
+
+목록 거르기(v1 `web/app/hooks/useProjects.ts`와 같은 것 + 적합도 정렬, ADR-081)
+- 사이트 · 금액 구간 · 기간 구간 · 분야
+- 검색: 제목 · 본문 · 기술 · 분야 · 요약
+- 정렬: 마감 임박 · 최근 등록 · 금액 · 적합도
+금액은 사이트가 보인 금액, 없으면 예산 요구의 근거 인용에서 읽는다(손으로 넣은 공고). 기간은
+사이트가 보인 기간이다.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from oax.application.policy import POLICY_DECISION_ACTION
+from oax.domain.budget import budget_ceiling_won
 from oax.domain.fit import FitMethod
 from oax.domain.job import JobStatus
+from oax.domain.market import period_days
 from oax.domain.policy import PolicyReason
+from oax.domain.requirement import RequirementKind
 from oax.infrastructure.db.models import (
     Application,
     Attachment,
@@ -117,6 +129,86 @@ class InboxRow:
     failure_reason: str | None
 
 
+# 거르기 · 정렬(ADR-081)
+
+SITE_CHOICES = ("all", "wishket", "freemoa")
+PRICE_RANGES: Mapping[str, tuple[str, int | None, int | None]] = {
+    "under100": ("100만 원 미만", None, 1_000_000),
+    "100to500": ("100~500만 원", 1_000_000, 5_000_000),
+    "500to1000": ("500~1,000만 원", 5_000_000, 10_000_000),
+    "over1000": ("1,000만 원 이상", 10_000_000, None),
+    "unknown": ("금액 미기재 · 협의", None, None),
+}
+"""(이름, 이상, 미만). v1과 같은 구간에, 금액을 못 읽은 공고를 따로 본다."""
+PERIOD_RANGES: Mapping[str, tuple[str, int | None, int | None]] = {
+    "under30": ("30일 미만", None, 30),
+    "30to90": ("30~90일", 30, 90),
+    "over90": ("90일 이상", 90, None),
+    "unknown": ("기간 미기재", None, None),
+}
+SORTS: Mapping[str, str] = {
+    "deadline": "마감 임박순",
+    "latest": "최근 등록순",
+    "price": "금액 높은순",
+    "score": "적합도 높은순",
+}
+MAX_QUERY_CHARS = 100
+
+
+@dataclass(frozen=True)
+class InboxFilters:
+    site: str = "all"
+    price: str = "all"
+    period: str = "all"
+    category: str = "all"
+    q: str = ""
+    sort: str = ""
+    """빈 글이면 탭의 기본 정렬(끝남: 최근 등록순, 그 밖: 마감 임박순)."""
+
+    @classmethod
+    def parse(
+        cls,
+        *,
+        site: str = "all",
+        price: str = "all",
+        period: str = "all",
+        category: str = "all",
+        q: str = "",
+        sort: str = "",
+    ) -> "InboxFilters":
+        """주소의 값을 받는다. 모르는 값은 기본값으로 둔다(거르지 않은 것과 같다)."""
+        return cls(
+            site=site if site in SITE_CHOICES else "all",
+            price=price if price in PRICE_RANGES else "all",
+            period=period if period in PERIOD_RANGES else "all",
+            category=category.strip()[:MAX_QUERY_CHARS] or "all",
+            q=" ".join(q.split())[:MAX_QUERY_CHARS],
+            sort=sort if sort in SORTS else "",
+        )
+
+    @property
+    def active(self) -> bool:
+        return self != InboxFilters(sort=self.sort)
+
+    def query(self, **changes: str | int) -> str:
+        """이 거르기를 지키는 주소 글(기본값은 빼고). 탭 · 쪽을 바꿀 때 쓴다."""
+        values: dict[str, str | int] = {
+            "site": self.site,
+            "price": self.price,
+            "period": self.period,
+            "category": self.category,
+            "q": self.q,
+            "sort": self.sort,
+        }
+        values.update(changes)
+        kept = {k: v for k, v in values.items() if v not in ("", "all", None)}
+        return urlencode(kept)
+
+
+def sort_for(tab: str, filters: InboxFilters) -> str:
+    return filters.sort or ("latest" if tab == "done" else "deadline")
+
+
 @dataclass(frozen=True)
 class InboxPage:
     tab: str
@@ -125,26 +217,37 @@ class InboxPage:
     page_count: int
     total: int
     tab_counts: Mapping[str, int]
+    filters: InboxFilters = InboxFilters()
+    sort: str = "deadline"
+    tab_total: int = 0
+    """거르기 전 이 탭의 공고 수."""
+    categories: tuple[str, ...] = ()
+    """이 탭에 있는 분야(거르기 선택지)."""
 
 
-def load_inbox(session: Session, *, tab: str, page: int, today: date) -> InboxPage:
+def load_inbox(
+    session: Session,
+    *,
+    tab: str,
+    page: int,
+    today: date,
+    filters: InboxFilters | None = None,
+) -> InboxPage:
     tab = tab if tab in TABS else DEFAULT_TAB
+    filters = filters or InboxFilters()
+    sort = sort_for(tab, filters)
     statuses = [str(status) for status in TABS[tab][1]]
-    total = session.scalar(select(func.count(Job.id)).where(Job.status.in_(statuses))) or 0
+    candidates = list(session.scalars(select(Job).where(Job.status.in_(statuses))).all())
+    categories = tuple(sorted({c for job in candidates if (c := _category(job))}))
+    quotes = _budget_quotes(session, [job.id for job in candidates])
+    budgets = {job.id: _budget_won(job, quotes.get(job.id, ())) for job in candidates}
+    jobs = [job for job in candidates if _matches(job, filters, budgets[job.id])]
+    all_scores = _latest_scores(session, [job.id for job in jobs]) if sort == "score" else {}
+    jobs.sort(key=lambda job: _sort_key(job, sort, budgets[job.id], all_scores))
+    total = len(jobs)
     page_count = max(1, min(MAX_PAGE, math.ceil(total / PAGE_SIZE)))
     page = min(max(page, 1), page_count)
-    # 끝난 공고는 최근 것부터, 나머지는 마감이 가까운 것부터 본다(끝남 탭이 쌓여도 최근 것에
-    # 닿는다).
-    order = (
-        (Job.id.desc(),) if tab == "done" else (Job.deadline.is_(None), Job.deadline, Job.id.desc())
-    )
-    jobs = session.scalars(
-        select(Job)
-        .where(Job.status.in_(statuses))
-        .order_by(*order)
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-    ).all()
+    jobs = jobs[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
     ids = [job.id for job in jobs]
     scores = _latest_scores(session, ids)
     urgent = _urgent_ids(session, ids)
@@ -171,7 +274,107 @@ def load_inbox(session: Session, *, tab: str, page: int, today: date) -> InboxPa
         key: sum(counts.get(str(status), 0) for status in members)
         for key, (_, members) in TABS.items()
     }
-    return InboxPage(tab, rows, page, page_count, total, tab_counts)
+    return InboxPage(
+        tab,
+        rows,
+        page,
+        page_count,
+        total,
+        tab_counts,
+        filters=filters,
+        sort=sort,
+        tab_total=len(candidates),
+        categories=categories,
+    )
+
+
+def _meta(job: Job) -> Mapping[str, Any]:
+    return job.source_meta if isinstance(job.source_meta, dict) else {}
+
+
+def _category(job: Job) -> str | None:
+    value = _meta(job).get("category")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _budget_quotes(session: Session, job_ids: Sequence[int]) -> dict[int, list[str]]:
+    quotes: dict[int, list[str]] = {}
+    if not job_ids:
+        return quotes
+    rows = session.execute(
+        select(Requirement.job_id, Requirement.evidence_quote).where(
+            Requirement.job_id.in_(job_ids), Requirement.kind == str(RequirementKind.BUDGET)
+        )
+    )
+    for job_id, quote in rows:
+        quotes.setdefault(job_id, []).append(quote)
+    return quotes
+
+
+def _budget_won(job: Job, quotes: Sequence[str]) -> int | None:
+    """사이트가 보인 금액, 없으면 예산 요구의 근거 인용(ADR-071)에서 읽은 총액."""
+    price_text = _meta(job).get("price_text")
+    if isinstance(price_text, str):
+        found = budget_ceiling_won([price_text])
+        if found is not None:
+            return found
+    return budget_ceiling_won(quotes)
+
+
+def _in_range(value: int | None, low: int | None, high: int | None, unknown: bool) -> bool:
+    if unknown:
+        return value is None
+    if value is None:
+        return False
+    return (low is None or value >= low) and (high is None or value < high)
+
+
+def _matches(job: Job, filters: InboxFilters, budget: int | None) -> bool:
+    if filters.site != "all" and job.site != filters.site:
+        return False
+    if filters.price != "all":
+        _, low, high = PRICE_RANGES[filters.price]
+        if not _in_range(budget, low, high, filters.price == "unknown"):
+            return False
+    if filters.period != "all":
+        _, low, high = PERIOD_RANGES[filters.period]
+        period_text = _meta(job).get("period_text")
+        days = period_days(period_text) if isinstance(period_text, str) else None
+        if not _in_range(days, low, high, filters.period == "unknown"):
+            return False
+    if filters.category != "all" and filters.category not in (_category(job) or ""):
+        return False
+    if filters.q:
+        skills = _meta(job).get("skills") or []
+        haystack = " ".join(
+            [
+                job.title or "",
+                job.body,
+                job.summary or "",
+                _category(job) or "",
+                " ".join(s for s in skills if isinstance(s, str)),
+            ]
+        ).lower()
+        if not all(word in haystack for word in filters.q.lower().split()):
+            return False
+    return True
+
+
+def _sort_key(
+    job: Job,
+    sort: str,
+    budget: int | None,
+    scores: Mapping[tuple[int, str], float | None],
+) -> tuple[Any, ...]:
+    if sort == "latest":
+        return (-job.id,)
+    if sort == "price":
+        return (budget is None, -(budget or 0), -job.id)
+    if sort == "score":
+        score = scores.get((job.id, FitMethod.ONTOLOGY))
+        return (score is None, -(score or 0), -job.id)
+    # 마감 임박순: 마감일이 가까운 것부터, 마감일 모름은 뒤로.
+    return (job.deadline is None, job.deadline or date.max, -job.id)
 
 
 def _latest_scores(session: Session, job_ids: list[int]) -> dict[tuple[int, str], float | None]:
@@ -278,3 +481,39 @@ def _where(location: Mapping[str, Any]) -> str:
     if "page" in location:
         return f"{where} {location['page']}쪽"
     return f"{where} 구역 {location.get('section')} 문단 {location.get('paragraph')}"
+
+
+# 대시보드 맨 위 "오늘 할 일"(ADR-081)
+
+URGENT_DAYS = 2
+
+
+@dataclass(frozen=True)
+class TodayCounts:
+    waiting: int
+    """결재 대기 탭(결재 필요 · 초안 완성 · 보류)."""
+    due_soon: int
+    """그 가운데 마감이 오늘부터 이틀 안인 것."""
+    failed: int
+    applied_this_week: int
+    """이번 주(월요일부터) 제출 기록."""
+
+
+def load_today(session: Session, *, today: date) -> TodayCounts:
+    waiting_statuses = [str(status) for status in TABS[DEFAULT_TAB][1]]
+    deadlines = list(session.scalars(select(Job.deadline).where(Job.status.in_(waiting_statuses))))
+    monday = today - timedelta(days=today.weekday())
+    applied = session.scalar(
+        select(func.count(Application.id)).where(
+            Application.submitted_at >= datetime.combine(monday, datetime.min.time())
+        )
+    )
+    failed = session.scalar(select(func.count(Job.id)).where(Job.status == str(JobStatus.FAILED)))
+    return TodayCounts(
+        waiting=len(deadlines),
+        due_soon=sum(
+            1 for d in deadlines if d is not None and 0 <= (d - today).days <= URGENT_DAYS
+        ),
+        failed=failed or 0,
+        applied_this_week=applied or 0,
+    )

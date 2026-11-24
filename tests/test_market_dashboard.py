@@ -1,7 +1,7 @@
 """시장 대시보드 시험(A-R25, ADR-051): 집계 규칙 · DB 읽기 · 화면 · 웹 보호(D20)."""
 
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -299,11 +299,43 @@ def test_dashboard_empty_state_and_bad_filters(engine: Engine) -> None:
     assert 'href="?days=30&amp;site=all" aria-current="true"' in response.text
 
 
-def test_home_redirects_to_inbox(engine: Engine) -> None:
-    response = client_for(engine).get("/", follow_redirects=False)
+def test_home_is_the_dashboard_and_the_logo_goes_home(engine: Engine) -> None:
+    """메인은 대시보드다. 좌상단 까치를 누르면 메인으로 간다(ADR-081)."""
+    client = client_for(engine)
+    response = client.get("/", follow_redirects=False)
+    page = client.get("/inbox").text
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/inbox"
+    assert response.headers["location"] == "/dashboard"
+    assert '<a class="app-name" href="/"' in page
+    assert page.index(">대시보드</a>") < page.index(">결재함</a>")
+
+
+def test_dashboard_starts_with_todays_work(engine: Engine) -> None:
+    with Session(engine) as session, session.begin():
+        for number, status, deadline in (
+            (1, "NEEDS_APPROVAL", TODAY + timedelta(days=1)),
+            (2, "DRAFTED", TODAY + timedelta(days=9)),
+            (3, "FAILED", None),
+        ):
+            session.add(
+                Job(
+                    site="wishket",
+                    external_id=f"t{number}",
+                    body="본문",
+                    status=status,
+                    version=1,
+                    deadline=deadline,
+                )
+            )
+
+    html = client_for(engine).get("/dashboard").text
+
+    today = html[html.index('aria-label="오늘 할 일"') : html.index("외주 시장</h2>")]
+    assert '결재 대기</span><span class="stat-value">2건' in today
+    assert '마감 이틀 안</span><span class="stat-value">1건' in today
+    assert '처리 실패</span><span class="stat-value">1건' in today
+    assert 'href="/inbox?tab=failed"' in today
 
 
 def test_foreign_host_is_refused(engine: Engine) -> None:

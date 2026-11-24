@@ -4,11 +4,13 @@ HTML 읽기는 v1 셀렉터 구조로 만든 고정본 HTML(tests/fixtures/wishk
 확인은 사람 작업이다. 가져오기(Playwright)는 로컬 HTTP 서버에 같은 고정본을 올려 시험한다.
 """
 
+import json
 import threading
 from collections.abc import Iterator
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs
 
 import pytest
@@ -20,11 +22,14 @@ from oax.application.collect import collect_and_store, run_collection, store_col
 from oax.application.intake import COLLECT_ACTION, register_job
 from oax.cli import EXIT_INPUT_REFUSED, main
 from oax.domain.job import Actor, JobStatus, Site
-from oax.domain.listing import CustomQuestion, SkipReason, read_site_date
+from oax.domain.listing import CustomQuestion, ListingMeta, SkipReason, read_site_date
 from oax.domain.registration import JobRegistration
 from oax.infrastructure.collectors.base import (
     CollectError,
+    ListingDetail,
     ListingPageError,
+    ListItem,
+    ListPage,
     LoginFailedError,
     LoginRequiredError,
     PageFetchError,
@@ -707,3 +712,112 @@ def test_pages_are_opened_at_least_the_interval_apart(fake_site: str, tmp_path: 
         elapsed = time.monotonic() - started
 
     assert elapsed >= 1.2
+
+
+# 두 번 훑기 · 30일 멈춤(v1 sort_by · days_back, ADR-081)
+
+
+@pytest.mark.parametrize(
+    ("text", "days"),
+    [
+        ("등록 3일 전", 3),
+        ("2주 전", 14),
+        ("1개월 전", 30),
+        ("방금 전", 0),
+        ("5시간 전", 0),
+        ("없음", None),
+    ],
+)
+def test_posted_days_ago(text: str, days: int | None) -> None:
+    from oax.infrastructure.collectors.wishket_html import posted_days_ago
+
+    assert posted_days_ago(text) == days
+
+
+def test_deadline_order_sorts_by_closing_soon(fake_site: str, tmp_path: Path) -> None:
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls_for(fake_site))
+        closing = pages.deadline_order()
+        closing.list_page(1)
+        closing.list_page(2)
+
+    assert "/project/?d=cls&page=2" in _FakeWishket.requested_paths
+
+
+_REGISTRY: dict[str, ListItem] = {}
+
+
+class _PassPages:
+    """목록 하나(최신순 또는 마감순)를 흉내 낸다. 첫 쪽에만 칸이 있다. 상세를 연 주소를 센다."""
+
+    def __init__(self, items: list[ListItem]) -> None:
+        self.items = items
+        self.opened: list[str] = []
+        for item in items:
+            _REGISTRY[item.listing_number] = item
+
+    def list_page(self, page_number: int) -> str:
+        return json.dumps([i.listing_number for i in self.items] if page_number == 1 else [])
+
+    def detail_page(self, url: str) -> str:
+        self.opened.append(url)
+        return url
+
+    def apply_form(self, url: str) -> str | None:
+        return None
+
+
+class _RegistryParser:
+    site = Site.WISHKET
+
+    def parse_list(self, html: str) -> ListPage:
+        return ListPage(tuple(_REGISTRY[number] for number in json.loads(html)))
+
+    def parse_detail(self, html: str, *, today: date) -> ListingDetail:
+        return ListingDetail(description=f"공고 본문 {html}", deadline=None, meta=ListingMeta())
+
+    def parse_apply_form(self, html: str) -> tuple[CustomQuestion, ...]:
+        return ()
+
+    def closed_reason(self, html: str, *, today: date) -> str | None:
+        return None
+
+
+def pass_item(number: int, **values: Any) -> ListItem:
+    return ListItem(
+        str(number), f"https://www.wishket.com/project/{number}/", f"공고 {number}", None, **values
+    )
+
+
+def test_collection_stops_at_listings_older_than_30_days(engine: Engine) -> None:
+    from oax.application.collect import collect_and_store
+
+    items = [pass_item(1, posted_days_ago=3), pass_item(2, posted_days_ago=31), pass_item(3)]
+    pages = _PassPages(items)
+    collect_and_store(engine, _RegistryParser(), pages, today=TODAY, max_per_run=30)
+
+    assert pages.opened == ["https://www.wishket.com/project/1/"]
+
+
+def test_wishket_reads_newest_then_closing_soon_without_opening_twice(engine: Engine) -> None:
+    from oax.application.collect import collect_and_store
+
+    newest = [pass_item(n) for n in range(1, 6)]
+    closing = [
+        pass_item(3),
+        pass_item(7, deadline_text="12.01(월)"),
+        pass_item(8, deadline_text="01.30(금)"),
+    ]
+
+    class Pages(_PassPages):
+        def deadline_order(self) -> _PassPages:
+            view = _PassPages(closing)
+            view.opened = self.opened
+            return view
+
+    pages = Pages(newest)
+    report = collect_and_store(engine, _RegistryParser(), pages, today=TODAY, max_per_run=6)
+
+    # 최신순 2/3(4건) → 마감순 나머지(2건): 3은 이미 넣었고, 8은 마감이 30일보다 멀어 멈춘다.
+    assert pages.opened == [f"https://www.wishket.com/project/{n}/" for n in (1, 2, 3, 4, 7)]
+    assert len(report.new_job_ids) == 5

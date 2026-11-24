@@ -1,20 +1,67 @@
 {% extends "base.html" %}
 {% block title %}결재함{% endblock %}
 {% block content %}
+{% set f = listing.filters %}
 <div class="page-head">
   <h1>결재함</h1>
-  <a class="button primary" href="/jobs/new">공고 등록</a>
+  <div class="button-row">
+    {% for site in collect_sites %}
+    <form method="post" action="/collect"><input type="hidden" name="site" value="{{ site }}">
+      <button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>{{ site_labels[site] }} 지금 수집</button></form>
+    {% endfor %}
+    <form method="post" action="/process"><button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>지금 처리</button></form>
+    <a class="button primary" href="/jobs/new">공고 등록</a>
+  </div>
 </div>
+{% if run_jobs.running %}<p class="notice">{{ run_jobs.running }} 진행 중. 끝나면 새로고침한다.</p>
+{% elif run_jobs.last %}<p class="notice">{{ run_jobs.last }}</p>{% endif %}
+{% if not collect_sites %}<p class="muted">수집이 꺼져 있어 "지금 수집" 단추가 없다(.env의 OAX_COLLECT_ENABLED).</p>{% endif %}
+
 <nav class="toolbar" aria-label="탭">
   <div class="seg">
     {% for key, (label, members) in tabs.items() %}
-    <a href="?tab={{ key }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>
+    <a href="?{{ f.query(tab=key) }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>
     {% endfor %}
   </div>
 </nav>
 
+<form class="toolbar filters" method="get" action="/inbox" role="search" aria-label="거르기">
+  <input type="hidden" name="tab" value="{{ listing.tab }}">
+  <label class="field">사이트
+    <select name="site">
+      <option value="all" {% if f.site == 'all' %}selected{% endif %}>전체</option>
+      {% for key in ['wishket', 'freemoa'] %}<option value="{{ key }}" {% if f.site == key %}selected{% endif %}>{{ site_labels[key] }}</option>{% endfor %}
+    </select></label>
+  <label class="field">금액
+    <select name="price">
+      <option value="all">전체</option>
+      {% for key, (label, low, high) in price_ranges.items() %}<option value="{{ key }}" {% if f.price == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+  <label class="field">기간
+    <select name="period">
+      <option value="all">전체</option>
+      {% for key, (label, low, high) in period_ranges.items() %}<option value="{{ key }}" {% if f.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+  <label class="field">분야
+    <select name="category">
+      <option value="all">전체</option>
+      {% for name in listing.categories %}<option value="{{ name }}" {% if f.category == name %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></label>
+  <label class="field">검색
+    <input type="text" name="q" value="{{ f.q }}" placeholder="제목 · 본문 · 기술" maxlength="100"></label>
+  <label class="field">정렬
+    <select name="sort">
+      {% for key, label in sorts.items() %}<option value="{{ key }}" {% if listing.sort == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+  <div class="button-row">
+    <button class="button" type="submit">거르기</button>
+    {% if f.active or f.sort %}<a class="button" href="?tab={{ listing.tab }}">초기화</a>{% endif %}
+  </div>
+</form>
+{% if f.active %}<p class="muted">{{ listing.tab_total }}건 중 {{ listing.total }}건</p>{% endif %}
+
 {% if not listing.rows %}
-<section class="card"><p class="muted">이 탭에 공고가 없다.</p></section>
+<section class="card"><p class="muted">{% if f.active %}거르기에 맞는 공고가 없다.{% else %}이 탭에 공고가 없다.{% endif %}</p></section>
 {% else %}
 <section class="card flush">
   <table class="table">
@@ -50,9 +97,9 @@
 </section>
 {% if listing.page_count > 1 %}
 <nav class="pager" aria-label="페이지">
-  {% if listing.page > 1 %}<a class="button" href="?tab={{ listing.tab }}&amp;page={{ listing.page - 1 }}">이전</a>{% endif %}
+  {% if listing.page > 1 %}<a class="button" href="?{{ f.query(tab=listing.tab, page=listing.page - 1) }}">이전</a>{% endif %}
   <span>{{ listing.page }} / {{ listing.page_count }}</span>
-  {% if listing.page < listing.page_count %}<a class="button" href="?tab={{ listing.tab }}&amp;page={{ listing.page + 1 }}">다음</a>{% endif %}
+  {% if listing.page < listing.page_count %}<a class="button" href="?{{ f.query(tab=listing.tab, page=listing.page + 1) }}">다음</a>{% endif %}
 </nav>
 {% endif %}
 {% endif %}

@@ -11,9 +11,13 @@ from oax.application.auto_apply import APPLY_ATTEMPT_ACTION
 from oax.application.inbox import (
     DEFAULT_TAB,
     KIND_LABELS,
+    PERIOD_RANGES,
+    PRICE_RANGES,
     REASON_LABELS,
+    SORTS,
     STATUS_LABELS,
     TABS,
+    InboxFilters,
     load_inbox,
     load_job_detail,
 )
@@ -85,9 +89,25 @@ def bid_defaults(meta: dict[str, object] | None) -> dict[str, int | None]:
 
 
 @router.get("/inbox")
-def inbox(request: Request, tab: str = DEFAULT_TAB, page: int = 1) -> Response:
+def inbox(
+    request: Request,
+    tab: str = DEFAULT_TAB,
+    page: int = 1,
+    site: str = "all",
+    price: str = "all",
+    period: str = "all",
+    category: str = "all",
+    q: str = "",
+    sort: str = "",
+) -> Response:
+    filters = InboxFilters.parse(
+        site=site, price=price, period=period, category=category, q=q, sort=sort
+    )
+    settings: Settings = request.app.state.settings
     with Session(request.app.state.engine) as session:
-        listing = load_inbox(session, tab=tab, page=page, today=request.app.state.today())
+        listing = load_inbox(
+            session, tab=tab, page=page, today=request.app.state.today(), filters=filters
+        )
     return templates.TemplateResponse(
         request,
         "inbox.html",
@@ -96,6 +116,15 @@ def inbox(request: Request, tab: str = DEFAULT_TAB, page: int = 1) -> Response:
             "listing": listing,
             "tabs": TABS,
             "status_labels": STATUS_LABELS,
+            "price_ranges": PRICE_RANGES,
+            "period_ranges": PERIOD_RANGES,
+            "sorts": SORTS,
+            "run_jobs": request.app.state.run_jobs,
+            "collect_sites": [
+                s
+                for s in ("wishket", "freemoa")
+                if settings.collect_enabled and settings.automates(s)
+            ],
         },
     )
 

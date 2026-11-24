@@ -1,9 +1,18 @@
 {% extends "base.html" %}
 {% from "_charts.html" import column_chart, count_table, bar_rows %}
 {% from "_mascot.html" import mascot %}
-{% block title %}외주 시장{% endblock %}
+{% block title %}대시보드{% endblock %}
 {% block content %}
-<div class="page-head"><h1>외주 시장</h1></div>
+<div class="page-head"><h1>대시보드</h1><a class="button primary" href="/inbox">결재함</a></div>
+
+<section class="grid-4 today" aria-label="오늘 할 일">
+  <a class="card stat" href="/inbox"><span class="stat-label">결재 대기</span><span class="stat-value">{{ today_counts.waiting }}건</span></a>
+  <a class="card stat{% if today_counts.due_soon %} hot{% endif %}" href="/inbox?sort=deadline"><span class="stat-label">마감 이틀 안</span><span class="stat-value">{{ today_counts.due_soon }}건</span></a>
+  <a class="card stat" href="/inbox?tab=failed"><span class="stat-label">처리 실패</span><span class="stat-value">{{ today_counts.failed }}건</span></a>
+  <a class="card stat" href="/applications"><span class="stat-label">이번 주 지원</span><span class="stat-value">{{ today_counts.applied_this_week }}건</span></a>
+</section>
+
+<div class="page-head section-head"><h2>외주 시장</h2></div>
 
 <div class="toolbar" role="group" aria-label="거르기">
   <div class="seg" aria-label="기간">
@@ -24,7 +33,7 @@
   {{ mascot(96) }}
   <div>
     <h2>이 기간에 수집한 공고가 없다</h2>
-    <p class="muted"><code>uv run oax collect wishket</code></p>
+    <p class="muted">결재함의 "지금 수집" 단추나 <code>uv run oax collect freemoa</code>로 모은다.</p>
   </div>
 </section>
 {% else %}

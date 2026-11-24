@@ -9,11 +9,11 @@
 {% from "_mascot.html" import mascot %}
 <body>
   <header class="app-header">
-    <span class="app-name">{{ mascot(24) }}oax</span>
+    <a class="app-name" href="/" aria-label="메인(대시보드)으로">{{ mascot(24) }}oax</a>
     <nav aria-label="화면">
+      <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
       <a href="/inbox" {% if active == 'inbox' %}aria-current="page"{% endif %}>결재함</a>
       <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
-      <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>외주 시장</a>
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
     </nav>
     {% if request.app.state.auth_enabled %}

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from oax.application.apply_command import apply_job
+from oax.application.inbox import load_today
 from oax.application.market import DEFAULT_PERIOD_DAYS, PERIOD_CHOICES, load_market
 from oax.domain.job import Site
 from oax.settings import Settings
@@ -46,6 +47,8 @@ from oax.web.auth import (
 from oax.web.auth_routes import router as auth_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
+from oax.web.run_routes import RunJobs
+from oax.web.run_routes import router as run_router
 from oax.web.template_routes import router as template_router
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
@@ -70,6 +73,7 @@ def create_app(
     app.state.settings = settings or Settings()
     # 자동 지원은 뒤에서 돈다. 시험은 실행기와 시작 방법을 바꿔 끼운다.
     app.state.apply_jobs = ApplyJobs()
+    app.state.run_jobs = RunJobs()
     app.state.apply_runner = apply_job
     app.state.start_background = start_in_thread
     current = app.state.settings
@@ -102,6 +106,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(api_router)
+    app.include_router(run_router)
     app.include_router(action_router)
     app.include_router(inbox_router)
     app.include_router(template_router)
@@ -110,7 +115,8 @@ def create_app(
 
     @app.get("/")
     def home() -> RedirectResponse:
-        return RedirectResponse("/inbox", status_code=303)
+        # 메인은 대시보드다(ADR-081). 좌상단 까치도 여기로 온다.
+        return RedirectResponse("/dashboard", status_code=303)
 
     @app.get("/dashboard")
     def dashboard(request: Request, days: int = DEFAULT_PERIOD_DAYS, site: str = "all") -> Response:
@@ -121,6 +127,7 @@ def create_app(
             market = load_market(
                 session, today=request.app.state.today(), days=days, site=chosen_site
             )
+            today_counts = load_today(session, today=request.app.state.today())
         labels = {s: SITE_LABELS[s] for s in market.sites}
         return templates.TemplateResponse(
             request,
@@ -128,6 +135,7 @@ def create_app(
             {
                 "active": "dashboard",
                 "market": market,
+                "today_counts": today_counts,
                 "days": days,
                 "site": chosen_site.value if chosen_site else "all",
                 "period_choices": PERIOD_CHOICES,

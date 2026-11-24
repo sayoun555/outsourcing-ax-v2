@@ -71,6 +71,10 @@ class ListItem:
     price_text: str | None = None
     period_text: str | None = None
     category: str | None = None
+    posted_days_ago: int | None = None
+    """목록에 보인 등록 시점("3일 전" → 3). 모르면 None(ADR-081)."""
+    deadline_text: str | None = None
+    """목록에 보인 마감일 글("01.26(월)"). 마감순 수집의 멈춤에 쓴다(ADR-081)."""
 
 
 @dataclass(frozen=True)
@@ -140,14 +144,17 @@ def collect(
     is_registered: Callable[[str], bool],
     max_per_run: int = DEFAULT_MAX_PER_RUN,
     max_list_pages: int = DEFAULT_MAX_LIST_PAGES,
+    stop_at: Callable[[ListItem], bool] | None = None,
 ) -> CollectRun:
     """목록을 앞에서부터 넘기며 거르고, 남은 공고의 상세와 지원 폼을 읽는다.
 
     is_registered는 공고 번호를 받아 이미 DB에 있는지 답한다. 있는 공고는 상세를 열지 않는다.
     상한(max_per_run)은 상세를 여는 수다. 상세에서 걸러진 공고도 센다(사이트 요청 수 상한, S8).
+    stop_at이 참인 칸을 만나면 그 뒤 목록을 넘기지 않는다(v1 days_back: 30일보다 오래된 공고 ·
+    30일보다 먼 마감, ADR-081).
     """
     candidates, skipped, unreadable = _candidates(
-        parser, pages, is_registered, max_per_run, max_list_pages
+        parser, pages, is_registered, max_per_run, max_list_pages, stop_at
     )
     listings: list[CollectedListing] = []
     failures: list[ListingFailure] = []
@@ -170,6 +177,7 @@ def _candidates(
     is_registered: Callable[[str], bool],
     max_per_run: int,
     max_list_pages: int,
+    stop_at: Callable[[ListItem], bool] | None = None,
 ) -> tuple[list[ListItem], Counter[SkipReason], int]:
     candidates: list[ListItem] = []
     seen: set[str] = set()
@@ -184,6 +192,8 @@ def _candidates(
         if not fresh:
             break
         for item in fresh:
+            if stop_at is not None and stop_at(item):
+                return candidates, skipped, unreadable
             seen.add(item.listing_number)
             reason = item.skip_reason
             if reason is None and is_registered(item.listing_number):

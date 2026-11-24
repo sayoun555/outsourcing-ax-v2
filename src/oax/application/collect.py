@@ -6,18 +6,19 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from oax.application.intake import is_registered, register_collected
 from oax.domain.job import JobKey, Site
-from oax.domain.listing import ListingFailure
+from oax.domain.listing import ListingFailure, read_site_date
 from oax.infrastructure.collectors.base import (
     DEFAULT_MAX_PER_RUN,
     CollectError,
     CollectRun,
+    ListItem,
     SitePages,
     SiteParser,
     collect,
@@ -51,15 +52,62 @@ def collect_and_store(
     today: date,
     max_per_run: int = DEFAULT_MAX_PER_RUN,
 ) -> CollectReport:
-    """수집 한 번을 돌려 새 공고를 넣는다. 로그인 실패 · 첫 목록 실패는 CollectError로 올라간다."""
-    run = collect(
+    """수집 한 번을 돌려 새 공고를 넣는다. 로그인 실패 · 첫 목록 실패는 CollectError로 올라간다.
+
+    v1처럼 최신순에서 30일보다 오래된 공고를 만나면 멈춘다(days_back). 마감순 목록이 있는
+    사이트(위시켓)는 상한의 2/3을 최신순, 나머지를 마감 임박순에 쓴다. 마감순은 30일보다 먼 마감을
+    만나면 멈춘다(v1 sort_by=deadline, ADR-081). 첫 판을 먼저 넣어서 두 판이 같은 공고를 두 번 열지
+    않는다.
+    """
+    registered = lambda number: is_registered(engine, JobKey(parser.site, number))  # noqa: E731
+    deadline_pages = getattr(pages, "deadline_order", None)
+    newest_share = max_per_run if deadline_pages is None else max(1, max_per_run * 2 // 3)
+    first = collect(
         parser,
         pages,
         today=today,
-        is_registered=lambda number: is_registered(engine, JobKey(parser.site, number)),
-        max_per_run=max_per_run,
+        is_registered=registered,
+        max_per_run=newest_share,
+        stop_at=lambda item: (item.posted_days_ago or 0) > DAYS_BACK,
     )
-    return store_collected(engine, run)
+    report = store_collected(engine, first)
+    if deadline_pages is None or newest_share >= max_per_run:
+        return report
+    latest = today + timedelta(days=DAYS_BACK)
+    second = collect(
+        parser,
+        deadline_pages(),
+        today=today,
+        is_registered=registered,
+        max_per_run=max_per_run - newest_share,
+        stop_at=lambda item: _deadline_after(item, today, latest),
+    )
+    return merge_reports(report, store_collected(engine, second))
+
+
+DAYS_BACK = 30
+"""v1 schemas.py `days_back = 30`."""
+
+
+def _deadline_after(item: ListItem, today: date, latest: date) -> bool:
+    if item.deadline_text is None:
+        return False
+    deadline = read_site_date(item.deadline_text, today=today)
+    return deadline is not None and deadline > latest
+
+
+def merge_reports(first: CollectReport, second: CollectReport) -> CollectReport:
+    skipped = dict(first.skipped)
+    for reason, count in second.skipped.items():
+        skipped[reason] = skipped.get(reason, 0) + count
+    return CollectReport(
+        site=first.site,
+        new_job_ids=first.new_job_ids + second.new_job_ids,
+        already_registered=first.already_registered + second.already_registered,
+        skipped=dict(sorted(skipped.items())),
+        failures=first.failures + second.failures,
+        unreadable_list_items=first.unreadable_list_items + second.unreadable_list_items,
+    )
 
 
 def store_collected(engine: Engine, run: CollectRun) -> CollectReport:
