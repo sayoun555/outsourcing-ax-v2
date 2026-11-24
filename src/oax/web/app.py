@@ -22,6 +22,7 @@ from oax.application.market import DEFAULT_PERIOD_DAYS, PERIOD_CHOICES, load_mar
 from oax.domain.job import Site
 from oax.settings import Settings
 from oax.web import charts
+from oax.web.action_routes import router as action_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
 
@@ -49,6 +50,8 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
 
+    # 행동 경로를 먼저 둔다: /jobs/new가 /jobs/{job_id}보다 앞서야 한다.
+    app.include_router(action_router)
     app.include_router(inbox_router)
 
     @app.get("/")

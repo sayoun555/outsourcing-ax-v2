@@ -12,10 +12,51 @@
 </p>
 {% for note in knowledge.notes %}<p class="notice">{{ note }}</p>{% endfor %}
 
+{% set can_request = job.status in ['NEEDS_APPROVAL', 'POLICY_REJECTED', 'PENDING'] %}
+{% set can_decide = job.status in ['NEEDS_APPROVAL', 'DRAFTED', 'PENDING'] %}
+{% if can_request or can_decide %}
+<section class="card actions">
+  <h2>결재</h2>
+  {% if can_request %}
+  <form class="inline-form" method="post" action="/jobs/{{ job.id }}/draft-request">
+    <input type="hidden" name="version" value="{{ job.version }}">
+    {% if template_names %}
+    <select name="template" aria-label="템플릿">
+      {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    <button class="button" type="submit">초안 요청</button>
+    {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
+  </form>
+  {% endif %}
+  {% if can_decide %}
+  <form class="decision-form" method="post" action="/jobs/{{ job.id }}/decision">
+    <input type="hidden" name="version" value="{{ job.version }}">
+    {% if picks %}
+    <fieldset><legend>포트폴리오</legend>
+      {% for pick in picks %}<label class="check"><input type="checkbox" name="portfolio" value="{{ pick.portfolio.id }}" checked> {{ pick.portfolio.title }}</label>{% endfor %}
+    </fieldset>
+    {% endif %}
+    {% if detail.proposal %}
+    <label class="check"><input type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
+    {% endif %}
+    <div class="button-row">
+      <button class="button primary" type="submit" name="decision" value="APPLY">지원</button>
+      <button class="button" type="submit" name="decision" value="REJECT">거절</button>
+      {% if job.status != 'PENDING' %}<button class="button" type="submit" name="decision" value="PENDING">보류</button>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if job.status == 'FAILED' %}
 <section class="card failure-box">
   <h2>실패</h2>
   <p>{{ job.failure_reason }} · {{ job.failure_attempts }}번째 · 단계 {{ status_labels.get(job.failure_stage, job.failure_stage) }}</p>
+  <form method="post" action="/jobs/{{ job.id }}/retry">
+    <input type="hidden" name="version" value="{{ job.version }}">
+    <button class="button" type="submit">다시 시도</button>
+  </form>
 </section>
 {% endif %}
 
@@ -92,21 +133,34 @@
 <section class="card">
   <h2>제안서</h2>
   {% if detail.proposal %}
-  <div class="proposal">
-    {% for sentence in detail.proposal.sentences %}
-    <p class="sentence {{ sentence.kind }}">{{ sentence.text }}
+  {% set proposal = detail.proposal %}
+  {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
+  <form class="proposal-form" method="post" action="/jobs/{{ job.id }}/proposal">
+    <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
+    <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
+    {% for sentence in proposal.sentences %}
+    <div class="sentence-edit {{ sentence.kind }}">
+      <textarea name="sentence" rows="2" aria-label="문장 {{ loop.index }}">{{ sentence.text }}</textarea>
       {% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}
-    </p>
+    </div>
+    {% endfor %}
+    {% for answer in proposal.custom_answers or [] %}
+    <p class="question">{{ answer.label }}{% if answer.required %} <span class="flag">필수</span>{% endif %}</p>
+    {% for sentence in answer.sentences %}
+    <div class="sentence-edit {{ sentence.kind }}">
+      <textarea name="answer__{{ answer.field_name }}" rows="2" aria-label="{{ answer.label }} 문장 {{ loop.index }}">{{ sentence.text }}</textarea>
+      {% for fact_id in sentence.fact_ids %}<span class="fact-chip">{{ fact_id }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+    {% endfor %}
+    <button class="button" type="submit">저장</button>
+  </form>
+  {% else %}
+  <div class="proposal">
+    {% for sentence in proposal.sentences %}
+    <p class="sentence {{ sentence.kind }}">{{ sentence.text }}{% for fact_id in sentence.fact_ids %}<span class="fact-chip">{{ fact_id }}</span>{% endfor %}</p>
     {% endfor %}
   </div>
-  {% if detail.proposal.custom_answers %}
-  <h3>추가 질문</h3>
-  {% for answer in detail.proposal.custom_answers %}
-  <div class="answer">
-    <p class="question">{{ answer.label }}{% if answer.required %} <span class="flag">필수</span>{% endif %}</p>
-    {% for sentence in answer.sentences %}<p class="sentence {{ sentence.kind }}">{{ sentence.text }}{% for fact_id in sentence.fact_ids %}<span class="fact-chip">{{ fact_id }}</span>{% endfor %}</p>{% endfor %}
-  </div>
-  {% endfor %}
   {% endif %}
   {% else %}<p class="muted">아직 없음</p>{% endif %}
 </section>

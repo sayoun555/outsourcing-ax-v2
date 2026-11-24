@@ -1,0 +1,201 @@
+"""사람의 결재 행동(설계 구성 요소 "웹 결재 화면", A-R10.3 · D14 · D19 · S1 · S2, ADR-057).
+
+초안 요청 · 결정(지원 · 거절 · 보류) · 다시 시도 · 제안서 수정. 모두 부른 쪽이 연 트랜잭션 안에서
+돌고, 행동마다 감사 로그 한 건을 남긴다.
+
+- 낙관적 락: 화면이 본 version과 지금 version이 다르면 VersionConflictError다(S1). 저장할 때
+  ORM version 검사가 한 번 더 막는다(StaleDataError).
+- 연타: 이미 지난 전이는 상태 기계가 거부한다(TransitionNotAllowedError → ActionRefusedError, S2).
+- AI 표시(D19 · ADR-013): 제안서가 있는 공고를 지원으로 옮기려면 "AI 초안을 직접 검토 · 수정함"
+  확인이 있어야 하고, 확인은 감사 로그에 남는다.
+- 감사 로그에는 글을 넣지 않는다. 고친 문장 수 · 고른 포트폴리오 id · 템플릿 이름만 둔다(S9).
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from oax.application.job_records import job_state, store_state
+from oax.application.templates import TemplateError, TemplateStore
+from oax.domain.job import Actor, JobStatus, TransitionNotAllowedError
+from oax.infrastructure.db.models import AuditLogEntry, Job, Proposal
+
+DRAFT_REQUEST_ACTION = "DRAFT_REQUEST"
+DECISION_ACTION = "DECISION"
+RETRY_ACTION = "RETRY"
+PROPOSAL_EDIT_ACTION = "PROPOSAL_EDIT"
+
+DECISIONS = (JobStatus.APPLY, JobStatus.REJECT, JobStatus.PENDING)
+
+
+class ActionRefusedError(ValueError):
+    """행동을 받지 않았다. 메시지는 화면에 그대로 보이는 이유다."""
+
+
+class VersionConflictError(ActionRefusedError):
+    """화면을 연 뒤 다른 곳(파이프라인 · 다른 탭)이 공고나 제안서를 바꿨다."""
+
+
+@dataclass(frozen=True)
+class EditedProposal:
+    """화면에서 고친 제안서. 문장 글만 바뀌고 종류 · 인용은 그대로다. 빈 글은 그 문장을 지운다."""
+
+    proposal_id: int
+    proposal_version: int
+    sentence_texts: Sequence[str]
+    answer_texts: Mapping[str, Sequence[str]]
+    """커스텀 질문 field_name → 그 답의 문장 글들."""
+
+
+def _job_at(session: Session, job_id: int, version: int) -> Job:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise ActionRefusedError(f"공고 #{job_id}가 없다")
+    if job.version != version:
+        raise VersionConflictError("다른 곳에서 공고가 바뀌었다. 새로고침한 뒤 다시 한다")
+    return job
+
+
+def _move(
+    session: Session, job: Job, target: JobStatus, action: str, detail: dict[str, Any]
+) -> None:
+    current = JobStatus(job.status)
+    try:
+        moved = job_state(job).move_to(target, Actor.HUMAN)
+    except TransitionNotAllowedError as error:
+        raise ActionRefusedError(
+            f"지금 상태({current})에서는 할 수 없다. 이미 처리됐을 수 있다"
+        ) from error
+    store_state(job, moved)
+    session.add(
+        AuditLogEntry(
+            job_id=job.id,
+            actor=Actor.HUMAN,
+            action=action,
+            from_status=current,
+            to_status=moved.status,
+            detail=detail,
+        )
+    )
+
+
+def request_draft(
+    session: Session, job_id: int, *, version: int, template: str, templates: TemplateStore
+) -> None:
+    """초안을 요청한다. 고른 템플릿은 있어야 하고, 파이프라인이 감사 로그에서 읽어 쓴다."""
+    job = _job_at(session, job_id, version)
+    try:
+        templates.read(template)
+    except TemplateError as error:
+        raise ActionRefusedError(str(error)) from error
+    _move(session, job, JobStatus.DRAFT_REQUESTED, DRAFT_REQUEST_ACTION, {"template": template})
+
+
+def decide(
+    session: Session,
+    job_id: int,
+    *,
+    version: int,
+    decision: JobStatus,
+    ai_reviewed: bool,
+    portfolio_ids: Sequence[str] = (),
+) -> None:
+    if decision not in DECISIONS:
+        raise ActionRefusedError(f"결정은 지원 · 거절 · 보류 가운데 하나다: {decision}")
+    job = _job_at(session, job_id, version)
+    proposal = _latest_proposal(session, job_id)
+    detail: dict[str, Any] = {"decision": str(decision)}
+    if decision is JobStatus.APPLY:
+        if proposal is not None and not ai_reviewed:
+            raise ActionRefusedError(
+                '지원하려면 "AI 초안을 직접 검토 · 수정함"을 확인한다(AI 생성물 표시, D19)'
+            )
+        detail |= {
+            "ai_reviewed": ai_reviewed,
+            "proposal_id": proposal.id if proposal else None,
+            "portfolio_ids": list(dict.fromkeys(portfolio_ids)),
+        }
+    _move(session, job, decision, DECISION_ACTION, detail)
+
+
+def retry_job(session: Session, job_id: int, *, version: int) -> None:
+    """실패한 공고를 실패한 단계로 돌린다. 실패 기록은 남겨 다음 실패에 횟수를 잇는다(ADR-021)."""
+    job = _job_at(session, job_id, version)
+    current = JobStatus(job.status)
+    try:
+        retried = job_state(job).retry(Actor.HUMAN)
+    except TransitionNotAllowedError as error:
+        raise ActionRefusedError("실패한 공고만 다시 시도한다. 이미 처리됐을 수 있다") from error
+    store_state(job, retried)
+    session.add(
+        AuditLogEntry(
+            job_id=job_id,
+            actor=Actor.HUMAN,
+            action=RETRY_ACTION,
+            from_status=current,
+            to_status=retried.status,
+        )
+    )
+
+
+def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise ActionRefusedError(f"공고 #{job_id}가 없다")
+    if JobStatus(job.status).is_final:
+        raise ActionRefusedError("끝난 공고의 제안서는 고치지 않는다")
+    proposal = session.get(Proposal, edited.proposal_id)
+    if proposal is None or proposal.job_id != job_id:
+        raise ActionRefusedError("이 공고의 제안서가 아니다")
+    if proposal.version != edited.proposal_version:
+        raise VersionConflictError("다른 곳에서 제안서가 바뀌었다. 새로고침한 뒤 다시 한다")
+    sentences, changed = _edited_sentences(proposal.sentences, edited.sentence_texts, "제안서")
+    if not sentences:
+        raise ActionRefusedError("제안서 문장이 모두 비었다. 지우려면 거절한다")
+    answers = []
+    for answer in proposal.custom_answers or []:
+        texts = edited.answer_texts.get(
+            answer["field_name"], [s["text"] for s in answer["sentences"]]
+        )
+        answer_sentences, answer_changed = _edited_sentences(
+            answer["sentences"], texts, f"질문 {answer['label']}"
+        )
+        if answer["required"] and not answer_sentences:
+            raise ActionRefusedError(f"필수 질문의 답이 비었다: {answer['label']}")
+        answers.append({**answer, "sentences": answer_sentences})
+        changed += answer_changed
+    proposal.sentences = sentences
+    proposal.custom_answers = answers
+    session.add(
+        AuditLogEntry(
+            job_id=job_id,
+            actor=Actor.HUMAN,
+            action=PROPOSAL_EDIT_ACTION,
+            detail={"proposal_id": proposal.id, "changed_sentences": changed},
+        )
+    )
+
+
+def _edited_sentences(
+    original: Sequence[Mapping[str, Any]], texts: Sequence[str], where: str
+) -> tuple[list[dict[str, Any]], int]:
+    if len(texts) != len(original):
+        raise VersionConflictError(f"{where}의 문장 수가 화면과 다르다. 새로고침한 뒤 다시 한다")
+    sentences = []
+    changed = 0
+    for sentence, text in zip(original, texts, strict=True):
+        text = text.strip()
+        if text != sentence["text"]:
+            changed += 1
+        if text:
+            sentences.append({**sentence, "text": text})
+    return sentences, changed
+
+
+def _latest_proposal(session: Session, job_id: int) -> Proposal | None:
+    return session.scalars(
+        select(Proposal).where(Proposal.job_id == job_id).order_by(Proposal.id.desc()).limit(1)
+    ).first()

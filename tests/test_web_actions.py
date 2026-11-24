@@ -1,0 +1,387 @@
+"""결재 행동 시험(A-R10.3 · A-R2.2 · D19 · D20 · S1 · S2 · S5, ADR-057)."""
+
+from collections.abc import Iterator
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from oax.application.templates import ProposalTemplate, TemplateStore
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job, Proposal
+from oax.settings import Settings
+from oax.web.app import create_app
+
+ORIGIN = {"origin": "http://127.0.0.1:8765"}
+ATTACHMENTS = Path(__file__).parent / "fixtures" / "attachments"
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+@pytest.fixture
+def client(engine: Engine, tmp_path: Path) -> TestClient:
+    store = TemplateStore(tmp_path / "templates")
+    store.write(ProposalTemplate("default", "기본"), create=True)
+    store.write(ProposalTemplate("short", "짧게"), create=True)
+    settings = Settings(
+        templates_dir=tmp_path / "templates",
+        facts_path=tmp_path / "facts.yaml",
+        portfolios_path=tmp_path / "portfolios.yaml",
+    )
+    app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
+    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False)
+
+
+def add_job(engine: Engine, status: str, *, proposal: bool = False, **values: Any) -> int:
+    with Session(engine) as session, session.begin():
+        job = Job(
+            site="wishket",
+            external_id=str(len(session.scalars(select(Job.id)).all()) + 1),
+            body="본문",
+            status=status,
+            version=FIRST_VERSION,
+            **values,
+        )
+        session.add(job)
+        session.flush()
+        if proposal:
+            session.add(
+                Proposal(
+                    job_id=job.id,
+                    version=FIRST_VERSION,
+                    sentences=[
+                        {"text": "안녕하세요.", "kind": "general", "fact_ids": []},
+                        {"text": "예약 API를 납품했습니다.", "kind": "claim", "fact_ids": ["a"]},
+                    ],
+                    custom_answers=[
+                        {
+                            "field_name": "q1",
+                            "label": "경험이 있나요?",
+                            "required": True,
+                            "sentences": [{"text": "네.", "kind": "general", "fact_ids": []}],
+                        }
+                    ],
+                )
+            )
+        return job.id
+
+
+def job_row(engine: Engine, job_id: int) -> Job:
+    with Session(engine) as session:
+        job = session.get_one(Job, job_id)
+        session.expunge(job)
+        return job
+
+
+def audit(engine: Engine, job_id: int) -> list[AuditLogEntry]:
+    with Session(engine) as session:
+        entries = session.scalars(
+            select(AuditLogEntry).where(AuditLogEntry.job_id == job_id).order_by(AuditLogEntry.id)
+        ).all()
+        for entry in entries:
+            session.expunge(entry)
+        return list(entries)
+
+
+# 초안 요청
+
+
+def test_draft_request_records_the_chosen_template(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(
+        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "short"}, headers=ORIGIN
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    assert job_row(engine, job_id).status == "DRAFT_REQUESTED"
+    (entry,) = audit(engine, job_id)
+    assert (entry.actor, entry.action, entry.from_status, entry.to_status) == (
+        "human",
+        "DRAFT_REQUEST",
+        "NEEDS_APPROVAL",
+        "DRAFT_REQUESTED",
+    )
+    assert entry.detail == {"template": "short"}
+
+
+def test_unknown_template_is_refused(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(
+        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "../etc"}, headers=ORIGIN
+    )
+
+    assert response.status_code == 409
+    assert "템플릿 이름" in response.text
+    assert job_row(engine, job_id).status == "NEEDS_APPROVAL"
+
+
+def test_double_submit_is_applied_once(engine: Engine, client: TestClient) -> None:
+    """같은 화면에서 두 번 누르면 두 번째는 version이 달라 거부된다(S1 · S2)."""
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+    form = {"version": 1, "template": "default"}
+
+    first = client.post(f"/jobs/{job_id}/draft-request", data=form, headers=ORIGIN)
+    second = client.post(f"/jobs/{job_id}/draft-request", data=form, headers=ORIGIN)
+
+    assert first.status_code == 303
+    assert second.status_code == 409
+    assert "다른 곳에서 공고가 바뀌었다" in second.text
+    assert len(audit(engine, job_id)) == 1
+
+
+def test_transition_not_allowed_now_is_refused(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "PARSED")
+
+    response = client.post(
+        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "default"}, headers=ORIGIN
+    )
+
+    assert response.status_code == 409
+    assert "할 수 없다" in response.text
+
+
+# 결정 · AI 확인(D19)
+
+
+def test_apply_with_a_draft_needs_the_ai_review_check(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    refused = client.post(
+        f"/jobs/{job_id}/decision", data={"version": 1, "decision": "APPLY"}, headers=ORIGIN
+    )
+    applied = client.post(
+        f"/jobs/{job_id}/decision",
+        data={
+            "version": 1,
+            "decision": "APPLY",
+            "ai_reviewed": "true",
+            "portfolio": ["booking-web", "ble-app"],
+        },
+        headers=ORIGIN,
+    )
+
+    assert refused.status_code == 409
+    assert "AI 초안을 직접 검토" in refused.text
+    assert applied.status_code == 303
+    assert job_row(engine, job_id).status == "APPLY"
+    (entry,) = audit(engine, job_id)
+    assert entry.action == "DECISION"
+    assert entry.detail is not None
+    assert entry.detail["ai_reviewed"] is True
+    assert entry.detail["portfolio_ids"] == ["booking-web", "ble-app"]
+    assert isinstance(entry.detail["proposal_id"], int)
+
+
+def test_apply_without_any_draft_needs_no_check(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(
+        f"/jobs/{job_id}/decision", data={"version": 1, "decision": "APPLY"}, headers=ORIGIN
+    )
+
+    assert response.status_code == 303
+    assert job_row(engine, job_id).status == "APPLY"
+
+
+@pytest.mark.parametrize(("decision", "status"), [("REJECT", "REJECT"), ("PENDING", "PENDING")])
+def test_reject_and_pending(engine: Engine, client: TestClient, decision: str, status: str) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    client.post(
+        f"/jobs/{job_id}/decision", data={"version": 1, "decision": decision}, headers=ORIGIN
+    )
+
+    assert job_row(engine, job_id).status == status
+
+
+def test_unknown_or_non_decision_is_refused(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    unknown = client.post(
+        f"/jobs/{job_id}/decision", data={"version": 1, "decision": "MAYBE"}, headers=ORIGIN
+    )
+    not_decision = client.post(
+        f"/jobs/{job_id}/decision", data={"version": 1, "decision": "OVER"}, headers=ORIGIN
+    )
+
+    assert unknown.status_code == 400
+    assert not_decision.status_code == 409
+    assert job_row(engine, job_id).status == "NEEDS_APPROVAL"
+
+
+# 다시 시도
+
+
+def test_retry_returns_to_the_failed_stage_and_keeps_the_count(
+    engine: Engine, client: TestClient
+) -> None:
+    job_id = add_job(
+        engine,
+        "FAILED",
+        failure_stage="PARSED",
+        failure_attempts=2,
+        failure_reason="시간 초과",
+    )
+
+    response = client.post(f"/jobs/{job_id}/retry", data={"version": 1}, headers=ORIGIN)
+
+    assert response.status_code == 303
+    job = job_row(engine, job_id)
+    assert (job.status, job.failure_stage, job.failure_attempts) == ("PARSED", "PARSED", 2)
+    assert audit(engine, job_id)[-1].action == "RETRY"
+
+
+def test_retry_on_a_job_that_did_not_fail_is_refused(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    assert (
+        client.post(f"/jobs/{job_id}/retry", data={"version": 1}, headers=ORIGIN).status_code == 409
+    )
+
+
+# 제안서 수정
+
+
+def edit_form(**overrides: Any) -> dict[str, Any]:
+    form: dict[str, Any] = {
+        "proposal_id": 1,
+        "proposal_version": 1,
+        "sentence": ["안녕하세요, 지원합니다.", "예약 API를 납품했습니다."],
+        "answer__q1": ["네, 있습니다."],
+    }
+    return form | overrides
+
+
+def test_edit_changes_texts_keeps_citations_and_audits_counts_only(
+    engine: Engine, client: TestClient
+) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    response = client.post(f"/jobs/{job_id}/proposal", data=edit_form(), headers=ORIGIN)
+
+    assert response.status_code == 303
+    with Session(engine) as session:
+        proposal = session.scalars(select(Proposal)).one()
+        assert proposal.version == 2
+        assert proposal.sentences[0]["text"] == "안녕하세요, 지원합니다."
+        assert proposal.sentences[1]["fact_ids"] == ["a"]
+        assert proposal.custom_answers is not None
+        assert proposal.custom_answers[0]["sentences"][0]["text"] == "네, 있습니다."
+    (entry,) = audit(engine, job_id)
+    assert entry.action == "PROPOSAL_EDIT"
+    assert entry.detail == {"proposal_id": 1, "changed_sentences": 2}
+
+
+def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    client.post(
+        f"/jobs/{job_id}/proposal",
+        data=edit_form(sentence=["안녕하세요.", "  "]),
+        headers=ORIGIN,
+    )
+
+    with Session(engine) as session:
+        assert [s["text"] for s in session.scalars(select(Proposal)).one().sentences] == [
+            "안녕하세요."
+        ]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"proposal_version": 7}, "다른 곳에서 제안서가 바뀌었다"),
+        ({"sentence": ["하나뿐"]}, "문장 수가 화면과 다르다"),
+        ({"answer__q1": [""]}, "필수 질문의 답이 비었다"),
+        ({"sentence": ["", ""]}, "모두 비었다"),
+    ],
+)
+def test_bad_edits_are_refused(
+    engine: Engine, client: TestClient, overrides: dict[str, Any], message: str
+) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    response = client.post(f"/jobs/{job_id}/proposal", data=edit_form(**overrides), headers=ORIGIN)
+
+    assert response.status_code == 409
+    assert message in response.text
+    with Session(engine) as session:
+        assert session.scalars(select(Proposal)).one().version == 1
+
+
+def test_finished_job_proposal_is_not_edited(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "APPLY", proposal=True)
+
+    assert (
+        client.post(f"/jobs/{job_id}/proposal", data=edit_form(), headers=ORIGIN).status_code == 409
+    )
+
+
+# 수동 등록 폼
+
+
+def test_manual_registration_form_registers_and_redirects(
+    engine: Engine, client: TestClient
+) -> None:
+    pdf = (ATTACHMENTS / "proposal-request.pdf").read_bytes()
+
+    response = client.post(
+        "/jobs",
+        data={"site": "wishket", "url": "https://www.wishket.com/project/4321/", "body": "본문"},
+        files=[("attachments", ("rfp.pdf", pdf, "application/pdf"))],
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 303
+    with Session(engine) as session:
+        job = session.scalars(select(Job)).one()
+        assert (job.external_id, job.status) == ("4321", "NEW")
+    assert response.headers["location"] == f"/jobs/{job.id}"
+
+
+def test_invalid_registration_shows_the_reason_and_keeps_input(client: TestClient) -> None:
+    response = client.post(
+        "/jobs",
+        data={"site": "wishket", "url": "https://example.com/x", "body": "남겨 둘 본문"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+    assert "wishket 공고 상세 주소가 아니다" in response.text
+    assert "남겨 둘 본문" in response.text
+
+
+def test_forms_render(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    detail = client.get(f"/jobs/{job_id}").text
+
+    assert client.get("/jobs/new").status_code == 200
+    assert 'action="/jobs/' in detail and 'name="ai_reviewed"' in detail
+    assert 'name="template"' not in detail  # 초안 완료 공고는 초안을 다시 요청하지 않는다(D14)
+    approval = client.get(f"/jobs/{add_job(engine, 'NEEDS_APPROVAL')}").text
+    assert '<option value="short"' in approval
+    assert 'name="answer__q1"' in detail
+
+
+def test_post_without_local_origin_is_refused(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(f"/jobs/{job_id}/decision", data={"version": 1, "decision": "REJECT"})
+
+    assert response.status_code == 403
+    assert job_row(engine, job_id).status == "NEEDS_APPROVAL"

@@ -16,6 +16,7 @@ from oax.application.inbox import (
 )
 from oax.application.portfolio_catalog import load_catalog
 from oax.application.portfolio_pick import recommend_portfolios
+from oax.application.templates import TemplateStore
 from oax.domain.facts import Fact, FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.ontology import InvalidOntologyError, Ontology, parse_ontology_yaml
 from oax.domain.portfolio import InvalidPortfolioError, PortfolioCatalog
@@ -109,6 +110,8 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "status_labels": STATUS_LABELS,
                 "reason_labels": REASON_LABELS,
                 "kind_labels": KIND_LABELS,
+                "template_names": TemplateStore(settings.templates_dir).names(),
+                "default_template": settings.default_template,
             },
         )
     return response

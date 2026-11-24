@@ -217,3 +217,31 @@ code { font-size: 13px; }
 .timeline summary h2 { display: inline; }
 .timeline ol { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
 h3 { font-size: 14px; margin: 16px 0 4px; }
+
+/* 결재 행동 · 폼(ADR-057) */
+.title-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.button {
+  display: inline-block; padding: 6px 14px; border: 1px solid var(--rule); background: var(--surface-1);
+  color: var(--text-primary); font: inherit; font-size: 14px; cursor: pointer; text-decoration: none;
+}
+.button:hover { background: var(--grid); }
+.button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #ffffff; font-weight: 700; }
+.button.primary:hover { filter: brightness(1.08); }
+.actions { margin-bottom: 16px; }
+.inline-form { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.decision-form { margin-top: 12px; }
+.decision-form fieldset { border: 1px solid var(--rule); margin: 0 0 8px; padding: 8px 12px; }
+.check { display: block; margin: 4px 0; font-size: 14px; }
+.button-row { display: flex; gap: 8px; margin-top: 8px; }
+select, input[type="url"], input[type="file"], textarea {
+  font: inherit; font-size: 14px; border: 1px solid var(--rule); background: var(--surface-1);
+  color: var(--text-primary); padding: 6px 8px;
+}
+.form { display: flex; flex-direction: column; gap: 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--text-secondary); }
+.form textarea, .form input[type="url"] { width: 100%; }
+.error-text { color: var(--accent-text); }
+.sentence-edit { margin-bottom: 8px; }
+.sentence-edit textarea { width: 100%; resize: vertical; }
+.sentence-edit.claim textarea { border-left: 3px solid var(--accent); }
+.proposal-form .button { margin-top: 8px; }
