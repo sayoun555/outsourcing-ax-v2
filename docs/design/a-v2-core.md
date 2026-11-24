@@ -95,7 +95,7 @@
 | D19 | 제안서의 AI 생성물 표시(COMMON §6) | 본문에는 표시하지 않고, 승인 전에 "AI 초안을 직접 검토·수정함" 확인 체크를 둔다. 체크 없이는 APPLY로 넘어가지 않고, 체크는 감사 로그에 남는다 | C2 | 사람 결정: 권고대로(2026-11-22) — (b), ADR-013 |
 | D20 | 로컬 웹 보호 | 인증은 없지만(D7) Host 허용 목록(127.0.0.1·localhost)과 상태를 바꾸는 POST의 Origin 검사를 둔다(다른 사이트의 CSRF·DNS 리바인딩 방지). 진입점은 `oax web`이고 호스트는 127.0.0.1로 고정 | B1, C2 | 결정됨 |
 | D21 | HWP 추출 | olefile + zlib로 BodyText 섹션의 문단 텍스트 레코드를 직접 읽는다(라이선스·의존성을 줄이려고 pyhwp를 쓰지 않음). 시험 고정본은 공개 HWP 문서 하나(출처 URL 기록). 세부는 ADR-029 | B1, C3 | 결정됨 |
-| D22 | 검색 구현 | 키워드: SQLite FTS5(trigram 토크나이저, 한국어 부분 일치). 의미: 로컬 다국어 소형 임베딩(후보 multilingual-e5-small, 도입 시 확인), 벡터는 SQLite에 두고 전수 비교(항목 수백 개). 융합: RRF. 시험은 가짜 임베더로 하고, 실모델 시험은 marker로 분리한다 | B1, B7, C3 | 결정됨 |
+| D22 | 검색 구현 | 키워드: SQLite FTS5(trigram 토크나이저, 한국어 부분 일치). 의미: 로컬 다국어 소형 임베딩(후보 multilingual-e5-small, 도입 시 확인), 벡터는 SQLite에 두고 전수 비교(항목 수백 개). 융합: RRF. 시험은 가짜 임베더로 하고, 실모델 시험은 marker로 분리한다. 세부 ADR-049 | B1, B7, C3 | 결정됨 |
 | D23 | 데이터 파일 위치 | `data/facts.yaml` · `data/ontology.yaml` · `data/templates/*.md` · `config/policy.yaml` · `eval/gold/*.jsonl` · `eval/baseline.json` | C3 | 결정됨 |
 
 ## 구성 요소

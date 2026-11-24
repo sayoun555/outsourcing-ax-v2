@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     portfolios_path: Path = Path("data/portfolios.yaml")
     """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
 
+    search_db_path: Path = Path("data/search.db")
+    """검색 색인 파일(D22, ADR-049). 사실 그래프와 수주한 제안서로 다시 만들 수 있다."""
+    embedding_model: str = "intfloat/multilingual-e5-small"
+    """검색 의미 벡터 모델(D22). 바꾸면 색인이 문서를 다시 벡터로 만든다."""
+    models_dir: Path = Path("data/models")
+    """내려받은 임베딩 모델 파일 폴더(git 무시)."""
+
     llm_model: str = "sonnet"
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
     llm_effort: LlmEffort = "medium"

@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "beautifulsoup4>=4.15.0",
+    "fastembed>=0.9.1",
     "olefile>=0.47",
     "playwright>=1.65.2",
     "pydantic-settings>=2.16.3",
@@ -30,6 +31,10 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 실제 임베딩 모델 시험은 모델 파일(수백 MB)을 받아야 해서 기본에서 뺀다(D22).
+# 돌릴 때: uv run pytest -q -m embedding_model
+addopts = "-m 'not embedding_model'"
+markers = ["embedding_model: 실제 로컬 임베딩 모델을 쓰는 시험(모델 내려받기 필요)"]
 
 [tool.ruff]
 line-length = 100

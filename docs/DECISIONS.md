@@ -1492,3 +1492,34 @@
 **대가**: 경력 말 목록에 없는 표현("개발 이력이 있습니다")은 general로 지나갈 수 있다. 평가(eval)와 실제 초안에서 보이면 목록에 더한다.
 
 **고칠 곳**: 설계 E8(이 ADR 번호), `src/oax/domain/cited_text.py`, `src/oax/application/custom_questions.py`, `src/oax/infrastructure/db/models.py` · 이관 `2e6f0a7c84d1`, `tests/test_custom_questions.py`
+
+### ADR-049 검색 색인: 본 DB와 다른 SQLite 파일, FTS5 trigram + 두 글자 낱말은 글 포함, 의미는 multilingual-e5-small(fastembed), RRF k=60 — 2026-11-24 확정
+
+**배경**: D22는 FTS5 trigram · 로컬 다국어 소형 임베딩(후보 multilingual-e5-small, 도입 시 확인) · RRF를 정했다. 색인을 어디에 둘지, 한국어 두 글자 낱말을 어떻게 찾을지, 모델을 어떻게 돌릴지가 남았다. trigram 토크나이저는 세 글자보다 짧은 말을 MATCH로 찾지 못한다. 한국어 핵심 낱말("예약" · "병원")은 두 글자가 많다.
+
+**결정**
+- 색인은 `data/search.db`(설정 `OAX_SEARCH_DB_PATH`)에 둔다. 본 DB(`data/oax.db`)와 다른 파일이다. 표는 색인 모듈이 만든다. 모양(`SCHEMA_VERSION`)이나 모델이 바뀌면 비우고 다시 채운다.
+- 넣는 문서는 둘이다: 검수된 사실(`fact:<id>`), 수주한 제안서(`proposal:<id>`). `sync`는 종류마다 주어진 문서와 같게 맞춘다. 글이 바뀐 문서만 다시 벡터로 만들고, 빠진 문서(검수 취소)는 지운다.
+- 키워드
+  - 세 글자 이상 낱말은 FTS5 MATCH(OR)로 찾고 bm25로 매긴다.
+  - 두 글자 낱말은 글 포함으로 찾아 맞은 낱말 수로 매기고, FTS5 결과 뒤에 둔다.
+- 의미: 문서 벡터를 저장하고 검색어 벡터와 코사인으로 전수 비교한다. 유사도 0 이하는 버린다.
+- 융합은 RRF(k = 60)다. 한쪽에만 잡힌 문서도 결과에 든다.
+- 모델은 `intfloat/multilingual-e5-small`이다. fastembed(ONNX) 기본 목록에 없어 README의 커스텀 모델 등록으로 쓴다(384차원, mean pooling, 정규화). e5 규칙대로 "query: " · "passage: "를 붙인다.
+- 모델 파일은 `data/models/`(git 무시)에 받는다. 기본 위치인 임시 폴더는 지워질 수 있다.
+- 시험은 가짜 임베더(낱말 → 뜻 축)로 한다. 실제 모델 시험은 marker `embedding_model`로 나눠 기본에서 뺀다. 2026-11-24에 실제 모델 시험을 한 번 돌려 통과했다: 내려받기 465 MB, 54초. "의료 기관 일정 관리" 검색에서 "병원 진료 예약 앱" 사실이 1위였다.
+
+**누가**: 에이전트 결정(D5 · D22 · D4, B7).
+
+**이유**
+- 색인은 언제든 다시 만들 수 있는 파생 자료다. 본 DB에 두면 FTS5 가상 표가 이관 · 모델 비교 시험(D4)과 엇갈리고, 모델을 바꿀 때 이관이 필요해진다. 파일을 지우면 다시 만들어진다.
+- 두 글자 낱말을 버리면 한국어 검색의 핵심어를 놓친다. 문서가 수백 개라 글 포함 검사는 충분히 빠르다.
+- fastembed는 torch 없이 ONNX로 돌아 맥에서 가볍고, 같은 라이브러리로 나중에 모델을 바꿀 수 있다.
+
+**버린 선택지**
+- 본 DB에 색인 표 · FTS5를 이관으로 두기: 위 이유.
+- sentence-transformers(torch): 설치가 수 GB이다.
+- 공식 지원 목록의 multilingual-e5-large(2.24 GB): 사용자 맥에서 무겁다. 평가에서 small의 검색 품질이 모자라면 바꾼다. 모델 id가 바뀌면 색인이 스스로 다시 만들어진다.
+- 키워드에 형태소 분석기: 외부 사전이 필요하다. trigram + 두 글자 포함으로 먼저 잰다.
+
+**고칠 곳**: 설계 D22(이 ADR 번호), `src/oax/infrastructure/retrieval/`(embedder · index), `src/oax/application/retrieval.py`, `src/oax/settings.py` · `.env.example` · `.gitignore`, `pyproject.toml`(fastembed, marker), `tests/test_retrieval.py`

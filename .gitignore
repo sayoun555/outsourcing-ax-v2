@@ -20,3 +20,6 @@ data/portfolios.yaml
 data/templates/
 data/cookies/
 data/screenshots/
+# 파생 자료: 검색 색인 · 내려받은 모델
+data/search.db
+data/models/
