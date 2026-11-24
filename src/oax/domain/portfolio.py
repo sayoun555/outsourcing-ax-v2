@@ -1,0 +1,240 @@
+"""포트폴리오 목록(설계 E2 · A-R18 · S5, ADR-036 · ADR-046): `data/portfolios.yaml`의 형식과 규칙.
+
+사용자가 직접 등록한 포트폴리오다. 사이트에서 긁어오지 않는다(ADR-036). 포트폴리오 하나는 제목 ·
+링크 · 사이트별 포트폴리오 번호 · 관련 사실 id를 갖는다. 추천기(portfolio-pick)는 관련 사실을 거쳐
+공고 요구와 잇고, 자동 지원은 사이트 번호로 지원 폼의 포트폴리오를 고른다.
+
+    portfolios:
+      - id: booking-web
+        title: 병원 예약 관리 웹
+        link: https://github.com/me/booking
+        site_numbers:
+          wishket: "12345"
+        fact_ids:
+          - booking-api-spring
+
+사실 그래프와 같은 원칙으로 읽는다: 키가 빠지거나 모르는 키가 있거나 형이 다르면 파일 전체를
+거부하고 기본값을 채우지 않는다. 링크가 없으면 `link: null`, 사이트 번호가 없으면
+`site_numbers: {}`로 적는다. 관련 사실은 하나 이상이고 사실 그래프에 있어야 한다(검수 전 사실도 둘
+수 있지만, 추천은 검수한 사실만 근거로 쓴다).
+"""
+
+import sys
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, Self
+from urllib.parse import urlsplit
+
+import yaml
+
+from oax.domain.facts import FACT_ID_PATTERN
+from oax.domain.job import Site
+from oax.domain.strict_yaml import load_strict_yaml
+
+PORTFOLIO_ID_PATTERN = FACT_ID_PATTERN
+"""포트폴리오 id 규칙은 사실 id와 같다(영문 소문자 · 숫자를 하이픈으로)."""
+
+MAX_TITLE_CHARS = 100
+
+_PORTFOLIOS_KEY = "portfolios"
+_FIELDS = ("id", "title", "link", "site_numbers", "fact_ids")
+
+FILE_HEADER = (
+    "# 포트폴리오 목록(ADR-046). `oax portfolio` 명령이 이 파일을 다시 쓴다.\n"
+    "# 손으로 고쳐도 되지만 주석은 다음에 명령을 쓸 때 지워진다.\n"
+)
+
+
+class InvalidPortfolioError(ValueError):
+    """포트폴리오 목록이 규칙에 맞지 않는다. 메시지는 사용자에게 그대로 보이는 거부 이유다."""
+
+
+@dataclass(frozen=True)
+class Portfolio:
+    id: str
+    title: str
+    link: str | None
+    site_numbers: Mapping[Site, str] = field(default_factory=dict)
+    """사이트의 포트폴리오 번호(위시켓 `data-portfolio`, 프리모아 `data-pfno`). 숫자만 쓴다."""
+    fact_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if PORTFOLIO_ID_PATTERN.fullmatch(self.id) is None:
+            raise InvalidPortfolioError(
+                f"id는 영문 소문자 · 숫자를 하이픈으로 이어 쓴다(예: booking-web): {self.id!r}"
+            )
+        if not self.title.strip():
+            raise InvalidPortfolioError("title이 비었다")
+        if len(self.title) > MAX_TITLE_CHARS:
+            raise InvalidPortfolioError(f"title은 {MAX_TITLE_CHARS}자 이하다: {len(self.title)}자")
+        if self.link is not None:
+            _check_link(self.link)
+        for site, number in self.site_numbers.items():
+            if not number.isascii() or not number.isdigit():
+                raise InvalidPortfolioError(f"{site} 포트폴리오 번호는 숫자만 쓴다: {number!r}")
+        if not self.fact_ids:
+            raise InvalidPortfolioError("fact_ids가 비었다. 관련 사실을 하나 이상 적는다")
+        if len(set(self.fact_ids)) != len(self.fact_ids):
+            raise InvalidPortfolioError("fact_ids에 같은 사실이 두 번 있다")
+
+    def as_yaml_item(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "link": self.link,
+            "site_numbers": {str(site): number for site, number in self.site_numbers.items()},
+            "fact_ids": list(self.fact_ids),
+        }
+
+
+def _check_link(link: str) -> None:
+    """링크는 http(s) 전체 주소만 받는다(S5). 지원서에 그대로 들어가므로 javascript: 같은 것을
+    막는다."""
+    parts = urlsplit(link)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or any(c.isspace() for c in link)
+    ):
+        raise InvalidPortfolioError(f"link는 http:// 또는 https:// 전체 주소다: {link!r}")
+
+
+@dataclass(frozen=True)
+class PortfolioCatalog:
+    """포트폴리오 목록. 파일에 적힌 차례를 따르고 id는 서로 다르다."""
+
+    portfolios: tuple[Portfolio, ...] = ()
+
+    def __post_init__(self) -> None:
+        seen: set[str] = set()
+        for portfolio in self.portfolios:
+            if portfolio.id in seen:
+                raise InvalidPortfolioError(f"id가 겹친다: {portfolio.id}")
+            seen.add(portfolio.id)
+
+    def get(self, portfolio_id: str) -> Portfolio:
+        for portfolio in self.portfolios:
+            if portfolio.id == portfolio_id:
+                return portfolio
+        raise InvalidPortfolioError(f"없는 포트폴리오다: {portfolio_id}")
+
+    def added(self, portfolio: Portfolio) -> Self:
+        return replace(self, portfolios=(*self.portfolios, portfolio))
+
+    def replaced(self, portfolio: Portfolio) -> Self:
+        self.get(portfolio.id)
+        return replace(
+            self,
+            portfolios=tuple(
+                portfolio if existing.id == portfolio.id else existing
+                for existing in self.portfolios
+            ),
+        )
+
+    def removed(self, portfolio_id: str) -> Self:
+        self.get(portfolio_id)
+        return replace(
+            self,
+            portfolios=tuple(p for p in self.portfolios if p.id != portfolio_id),
+        )
+
+
+def check_fact_links(catalog: PortfolioCatalog, known_fact_ids: Collection[str]) -> None:
+    """관련 사실이 모두 사실 그래프에 있는지 본다. 없는 사실 id가 있으면 거부한다."""
+    for portfolio in catalog.portfolios:
+        missing = [fact_id for fact_id in portfolio.fact_ids if fact_id not in known_fact_ids]
+        if missing:
+            raise InvalidPortfolioError(
+                f"포트폴리오 {portfolio.id}: 사실 그래프에 없는 사실이다: {', '.join(missing)}"
+            )
+
+
+# YAML 읽기 · 쓰기
+
+
+def parse_portfolios_yaml(yaml_text: str) -> PortfolioCatalog:
+    try:
+        document = load_strict_yaml(yaml_text)
+    except yaml.YAMLError as error:
+        raise InvalidPortfolioError(f"YAML로 읽을 수 없다: {error}") from error
+    if not isinstance(document, dict) or set(document) != {_PORTFOLIOS_KEY}:
+        raise InvalidPortfolioError(f"맨 위에는 {_PORTFOLIOS_KEY} 목록 하나만 둔다")
+    items = document[_PORTFOLIOS_KEY]
+    if not isinstance(items, list):
+        raise InvalidPortfolioError(f"{_PORTFOLIOS_KEY}는 목록이어야 한다")
+    return PortfolioCatalog(
+        tuple(_portfolio_from(position, item) for position, item in enumerate(items, 1))
+    )
+
+
+def _portfolio_from(position: int, item: object) -> Portfolio:
+    label = f"{position}번째 포트폴리오"
+    if not isinstance(item, dict):
+        raise InvalidPortfolioError(f"{label}가 키: 값 묶음이 아니다")
+    if isinstance(item.get("id"), str):
+        label = f"{label}(id {item['id']})"
+    try:
+        _check_keys(item)
+        return Portfolio(
+            id=_text(item, "id"),
+            title=_text(item, "title"),
+            link=_optional_text(item, "link"),
+            site_numbers=_site_numbers(item["site_numbers"]),
+            fact_ids=_fact_ids(item["fact_ids"]),
+        )
+    except InvalidPortfolioError as error:
+        raise InvalidPortfolioError(f"{label}: {error}") from error
+
+
+def _check_keys(item: dict[Any, Any]) -> None:
+    missing = [name for name in _FIELDS if name not in item]
+    if missing:
+        raise InvalidPortfolioError(f"키가 빠졌다: {', '.join(missing)}")
+    unknown = sorted(str(name) for name in item if name not in _FIELDS)
+    if unknown:
+        raise InvalidPortfolioError(f"모르는 키다: {', '.join(unknown)}")
+
+
+def _text(item: dict[Any, Any], name: str) -> str:
+    value = item[name]
+    if type(value) is not str:
+        raise InvalidPortfolioError(f"{name} 값은 문자열이어야 한다")
+    return value
+
+
+def _optional_text(item: dict[Any, Any], name: str) -> str | None:
+    if item[name] is None:
+        return None
+    return _text(item, name)
+
+
+def _site_numbers(value: object) -> dict[Site, str]:
+    if not isinstance(value, dict):
+        raise InvalidPortfolioError("site_numbers는 사이트: 번호 묶음이어야 한다(없으면 {})")
+    numbers: dict[Site, str] = {}
+    for site_name, number in value.items():
+        try:
+            site = Site(site_name)
+        except ValueError as error:
+            sites = ", ".join(Site)
+            raise InvalidPortfolioError(f"모르는 사이트다: {site_name!r}({sites})") from error
+        if type(number) is not str:
+            raise InvalidPortfolioError(
+                f'{site} 번호는 따옴표로 감싼 문자열이어야 한다(예: "12345")'
+            )
+        numbers[site] = number
+    return numbers
+
+
+def _fact_ids(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(type(item) is str for item in value):
+        raise InvalidPortfolioError("fact_ids는 사실 id 문자열 목록이어야 한다")
+    return tuple(value)
+
+
+def portfolios_yaml_text(catalog: PortfolioCatalog) -> str:
+    """목록을 파일 글로 적는다. parse_portfolios_yaml로 다시 읽으면 같은 목록이다."""
+    document = {_PORTFOLIOS_KEY: [portfolio.as_yaml_item() for portfolio in catalog.portfolios]}
+    return FILE_HEADER + yaml.safe_dump(
+        document, allow_unicode=True, sort_keys=False, width=sys.maxsize
+    )

@@ -1404,3 +1404,34 @@
 - "백 · 천"까지 금액 표시로 보기: "Java 17 백엔드"를 1,700원으로 읽어 맞는 요약을 버린다.
 
 **고칠 곳**: 설계 E9(이 ADR 번호), `src/oax/domain/summary.py`, `src/oax/domain/budget.py`(`mentioned_amounts`), `src/oax/domain/text.py`(`contains_contact`), `src/oax/application/summary.py`, `src/oax/infrastructure/db/models.py` · 이관 `8c1d5e93b047`, `tests/test_summary.py`
+
+### ADR-046 포트폴리오 목록은 DB가 아니라 `data/portfolios.yaml` 파일로 두고, 사실 그래프와 같은 엄격한 형식으로 읽는다 — 2026-11-24 확정
+
+**배경**: 사용자가 "목록은 직접 등록 + 공고마다 추천"을 골랐다(ADR-036). 목록을 어디에 둘지, 무엇을 검증할지가 남았다. v1 자동 지원은 위시켓 `data-portfolio`, 프리모아 `data-pfno` 번호로 지원 폼의 포트폴리오를 골랐다.
+
+**결정**
+- 목록은 `data/portfolios.yaml`(설정 `OAX_PORTFOLIOS_PATH`)에 둔다. git이 무시한다.
+- 포트폴리오 하나는 키 다섯 개다: `id` · `title` · `link` · `site_numbers` · `fact_ids`. 모두 있어야 한다. 링크가 없으면 `null`, 사이트 번호가 없으면 `{}`로 적는다.
+- 사실 그래프처럼 읽는다. 빠진 키 · 모르는 키 · 겹친 키 · 다른 형이 있으면 파일 전체를 거부한다.
+- 검증 규칙
+  - id는 사실 id 규칙과 같다.
+  - 링크는 http(s) 전체 주소만 받는다(S5).
+  - 사이트 번호는 따옴표로 감싼 숫자 문자열이다.
+  - 관련 사실은 하나 이상이고 사실 그래프에 있어야 한다. 검수 전 사실도 적을 수 있다. 추천기는 검수한 사실만 근거로 쓴다.
+- `oax portfolio list · add · edit · remove`가 파일을 다시 쓴다. 같은 폴더의 임시 파일에 쓰고 바꿔 끼우므로 반쯤 쓴 파일이 남지 않는다. 검증에 실패하면 파일을 건드리지 않는다.
+- 웹 화면(나중 기능)도 같은 응용 함수를 쓴다.
+
+**누가**: 에이전트 결정(설계 E2 · S5, D8 · D23의 사실 그래프 원칙).
+
+**이유**
+- 포트폴리오는 사용자가 직접 쓰고 고치는 개인 자료다. 경력 사실(`data/facts.yaml`), 제안서 템플릿(`data/templates/`, E12)과 같은 자리에 두면 "사람이 쓰는 자료는 파일, 처리 상태는 DB"로 나뉜다. 손으로 고치거나 백업하기도 쉽다.
+- 관련 사실이 사실 그래프에만 있어서, DB에 두어도 외래 키로 묶을 수 없다. 어차피 검증은 코드가 한다.
+- 지원서에 그대로 들어가는 링크라 형식을 막지 않으면 엉뚱한 주소가 제출된다.
+
+**버린 선택지**
+- DB `portfolios` 표: 웹 동시 수정에 강하지만 이관이 하나 늘고, 사실 그래프와 저장소가 갈린다. 사용자 한 명이 쓰는 목록이라 동시 수정이 드물다.
+- 사이트 번호 없이 제목만: 자동 지원이 폼에서 포트폴리오를 고를 열쇠가 없다.
+
+**대가**: CLI와 웹이 거의 같은 때에 고치면 나중에 쓴 쪽이 이긴다. 주석은 명령이 다시 쓸 때 지워진다(파일 맨 위에 적어 둔다).
+
+**고칠 곳**: 설계 E2(이 ADR 번호), `src/oax/domain/portfolio.py`, `src/oax/application/portfolio_catalog.py`, `src/oax/cli.py`(`oax portfolio`), `src/oax/settings.py` · `.env.example`, `tests/test_portfolio_catalog.py`

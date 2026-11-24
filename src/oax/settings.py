@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     facts_path: Path = Path("data/facts.yaml")
     """사실 그래프 파일(D23). 사실 초안 생성기가 만들고 사람이 검수한다(D8)."""
 
+    portfolios_path: Path = Path("data/portfolios.yaml")
+    """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
+
     llm_model: str = "sonnet"
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
     llm_effort: LlmEffort = "medium"

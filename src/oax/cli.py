@@ -1,18 +1,19 @@
 """명령줄 진입점 `oax`(pyproject의 `[project.scripts]`). 명령마다 입력을 읽어 응용 서비스에 넘기고
 결과를 알린다. 지금 있는 명령은 `oax add`(수동 등록, A-R2.1), `oax facts draft`(사실 그래프 초안,
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
-한 번, A-R1.x · E4)다.
+한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2)다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
 - `oax facts draft ~/.claude/skills/cover-letter/facts.md`
 - `oax export-facts facts-export.json`
 - `oax collect wishket --headed`(설정 OAX_COLLECT_ENABLED=true일 때만)
+- `oax portfolio add --id booking-web --title "예약 웹" --wishket 12345 --fact booking-api`
 """
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -20,9 +21,16 @@ from oax.application.collect import CollectReport, collect_and_store
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
+from oax.application.portfolio_catalog import (
+    add_portfolio,
+    load_catalog,
+    remove_portfolio,
+    replace_portfolio,
+)
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
+from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
 from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
 from oax.infrastructure.collectors.base import DEFAULT_MAX_PER_RUN, CollectError
 from oax.infrastructure.collectors.sites import open_site_collector
@@ -50,6 +58,7 @@ _ADD_REFUSED = "등록하지 않았다"
 _EXPORT_REFUSED = "내보내지 않았다"
 _DRAFT_REFUSED = "초안을 만들지 않았다"
 _COLLECT_REFUSED = "수집하지 않았다"
+_PORTFOLIO_REFUSED = "포트폴리오 목록을 바꾸지 않았다"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -68,6 +77,7 @@ def _build_parser() -> argparse.ArgumentParser:
         )
     )
     _configure_collect(commands.add_parser("collect", help="사이트 공고를 한 번 수집한다"))
+    _configure_portfolio(commands.add_parser("portfolio", help="포트폴리오 목록을 다룬다"))
     return parser
 
 
@@ -190,6 +200,135 @@ def _describe_collect(report: CollectReport) -> str:
         lines.append(f"목록에서 주소를 못 읽은 칸 {report.unreadable_list_items}개(셀렉터 확인)")
     lines.extend(f"- 실패 {failure.url}: {failure.reason}" for failure in report.failures)
     return "\n".join(lines)
+
+
+def _configure_portfolio(portfolio: argparse.ArgumentParser) -> None:
+    portfolio.description = (
+        "포트폴리오 목록(OAX_PORTFOLIOS_PATH, 기본 data/portfolios.yaml)을 보고 고친다. "
+        "관련 사실은 사실 그래프(OAX_FACTS_PATH)에 있어야 한다."
+    )
+    commands = portfolio.add_subparsers(title="포트폴리오 명령", dest="portfolio_command")
+    commands.required = True
+    commands.add_parser("list", help="등록한 포트폴리오를 보인다").set_defaults(
+        run=_run_portfolio_list
+    )
+    add = commands.add_parser("add", help="포트폴리오를 등록한다")
+    add.add_argument("--id", required=True, help="영문 소문자 · 숫자 · 하이픈(예: booking-web)")
+    add.add_argument("--title", required=True)
+    _add_portfolio_fields(add, editing=False)
+    add.set_defaults(run=_run_portfolio_add)
+    edit = commands.add_parser("edit", help="포트폴리오를 고친다. 준 값만 바꾼다")
+    edit.add_argument("id")
+    edit.add_argument("--title")
+    _add_portfolio_fields(edit, editing=True)
+    edit.set_defaults(run=_run_portfolio_edit)
+    remove = commands.add_parser("remove", help="포트폴리오를 지운다")
+    remove.add_argument("id")
+    remove.set_defaults(run=_run_portfolio_remove)
+
+
+def _add_portfolio_fields(command: argparse.ArgumentParser, *, editing: bool) -> None:
+    clear_hint = ". 빈 값('')이면 지운다" if editing else ""
+    command.add_argument("--link", help=f"http(s) 주소{clear_hint}")
+    command.add_argument("--wishket", metavar="번호", help=f"위시켓 포트폴리오 번호{clear_hint}")
+    command.add_argument("--freemoa", metavar="번호", help=f"프리모아 포트폴리오 번호{clear_hint}")
+    command.add_argument(
+        "--fact",
+        action="append",
+        required=not editing,
+        metavar="사실_ID",
+        help="관련 사실 id. 여러 번 준다" + (". 주면 목록 전체를 바꾼다" if editing else ""),
+    )
+
+
+def _run_portfolio_list(args: argparse.Namespace) -> int:
+    try:
+        catalog = load_catalog(Settings().portfolios_path)
+    except (InvalidPortfolioError, OSError) as error:
+        return _refuse("포트폴리오 목록을 읽지 못했다", str(error))
+    print(_describe_catalog(catalog))
+    return EXIT_OK
+
+
+def _describe_catalog(catalog: PortfolioCatalog) -> str:
+    if not catalog.portfolios:
+        return "등록한 포트폴리오가 없다. `oax portfolio add`로 등록한다"
+    lines = []
+    for portfolio in catalog.portfolios:
+        sites = ", ".join(f"{site} {number}" for site, number in portfolio.site_numbers.items())
+        lines.append(
+            f"- {portfolio.id}: {portfolio.title} | 사이트 번호: {sites or '없음'} | "
+            f"링크: {portfolio.link or '없음'} | 사실: {', '.join(portfolio.fact_ids)}"
+        )
+    return "\n".join(lines)
+
+
+def _run_portfolio_add(args: argparse.Namespace) -> int:
+    settings = Settings()
+
+    def change() -> None:
+        portfolio = Portfolio(
+            id=args.id,
+            title=args.title,
+            link=args.link or None,
+            site_numbers=_site_numbers_from(args, {}),
+            fact_ids=tuple(args.fact),
+        )
+        add_portfolio(settings.portfolios_path, settings.facts_path, portfolio)
+
+    return _change_catalog(change, f"등록했다: {args.id}")
+
+
+def _run_portfolio_edit(args: argparse.Namespace) -> int:
+    settings = Settings()
+
+    def change() -> None:
+        current = load_catalog(settings.portfolios_path).get(args.id)
+        link = current.link if args.link is None else (args.link or None)
+        portfolio = Portfolio(
+            id=current.id,
+            title=current.title if args.title is None else args.title,
+            link=link,
+            site_numbers=_site_numbers_from(args, current.site_numbers),
+            fact_ids=current.fact_ids if args.fact is None else tuple(args.fact),
+        )
+        replace_portfolio(settings.portfolios_path, settings.facts_path, portfolio)
+
+    return _change_catalog(change, f"고쳤다: {args.id}")
+
+
+def _run_portfolio_remove(args: argparse.Namespace) -> int:
+    settings = Settings()
+    return _change_catalog(
+        lambda: remove_portfolio(settings.portfolios_path, settings.facts_path, args.id),
+        f"지웠다: {args.id}",
+    )
+
+
+def _site_numbers_from(args: argparse.Namespace, current: Mapping[Site, str]) -> dict[Site, str]:
+    """명령줄의 사이트 번호를 지금 값에 덮는다. 빈 값('')은 그 사이트 번호를 지운다."""
+    numbers = dict(current)
+    for site, given in ((Site.WISHKET, args.wishket), (Site.FREEMOA, args.freemoa)):
+        if given is None:
+            continue
+        if given == "":
+            numbers.pop(site, None)
+        else:
+            numbers[site] = given
+    return numbers
+
+
+def _change_catalog(change: Callable[[], None], done: str) -> int:
+    try:
+        change()
+    except (InvalidPortfolioError, InvalidFactsError) as error:
+        return _refuse(_PORTFOLIO_REFUSED, str(error))
+    except UnicodeDecodeError:
+        return _refuse(_PORTFOLIO_REFUSED, "목록이나 사실 그래프가 UTF-8 글이 아니다")
+    except OSError as error:
+        return _refuse(_PORTFOLIO_REFUSED, f"파일을 읽거나 쓰지 못했다: {error}")
+    print(done)
+    return EXIT_OK
 
 
 def _run_add(args: argparse.Namespace) -> int:
