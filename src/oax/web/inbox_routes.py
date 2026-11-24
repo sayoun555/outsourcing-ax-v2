@@ -1,0 +1,114 @@
+"""결재 화면 읽기 경로(A-R10.2, ADR-056): 결재함 탭 목록과 공고 상세."""
+
+from dataclasses import dataclass
+
+from fastapi import APIRouter, Request, Response
+from sqlalchemy.orm import Session
+
+from oax.application.inbox import (
+    DEFAULT_TAB,
+    KIND_LABELS,
+    REASON_LABELS,
+    STATUS_LABELS,
+    TABS,
+    load_inbox,
+    load_job_detail,
+)
+from oax.application.portfolio_catalog import load_catalog
+from oax.application.portfolio_pick import recommend_portfolios
+from oax.domain.facts import Fact, FactGraph, InvalidFactsError, parse_facts_yaml
+from oax.domain.ontology import InvalidOntologyError, Ontology, parse_ontology_yaml
+from oax.domain.portfolio import InvalidPortfolioError, PortfolioCatalog
+from oax.settings import Settings
+from oax.web.render import templates
+
+router = APIRouter()
+
+
+@dataclass(frozen=True)
+class Knowledge:
+    """상세 화면이 읽는 파일들. 못 읽은 파일은 None이고, 이유를 notes에 둔다."""
+
+    facts: FactGraph | None
+    ontology: Ontology | None
+    catalog: PortfolioCatalog | None
+    notes: tuple[str, ...]
+
+    def fact(self, fact_id: str) -> Fact | None:
+        if self.facts is None:
+            return None
+        return next((fact for fact in self.facts.facts if fact.id == fact_id), None)
+
+
+def load_knowledge(settings: Settings) -> Knowledge:
+    notes = []
+    facts = ontology = catalog = None
+    try:
+        facts = parse_facts_yaml(settings.facts_path.read_text(encoding="utf-8"))
+    except (OSError, InvalidFactsError, UnicodeDecodeError):
+        notes.append(f"사실 그래프를 읽지 못했다({settings.facts_path})")
+    try:
+        ontology = parse_ontology_yaml(settings.ontology_path.read_text(encoding="utf-8"))
+    except (OSError, InvalidOntologyError, UnicodeDecodeError):
+        notes.append(f"온톨로지를 읽지 못했다({settings.ontology_path})")
+    try:
+        catalog = load_catalog(settings.portfolios_path)
+    except (OSError, InvalidPortfolioError, UnicodeDecodeError):
+        notes.append(f"포트폴리오 목록을 읽지 못했다({settings.portfolios_path})")
+    return Knowledge(facts, ontology, catalog, tuple(notes))
+
+
+@router.get("/inbox")
+def inbox(request: Request, tab: str = DEFAULT_TAB, page: int = 1) -> Response:
+    with Session(request.app.state.engine) as session:
+        listing = load_inbox(session, tab=tab, page=page, today=request.app.state.today())
+    return templates.TemplateResponse(
+        request,
+        "inbox.html",
+        {
+            "active": "inbox",
+            "listing": listing,
+            "tabs": TABS,
+            "status_labels": STATUS_LABELS,
+        },
+    )
+
+
+@router.get("/jobs/{job_id}")
+def job_detail(request: Request, job_id: int) -> Response:
+    settings: Settings = request.app.state.settings
+    knowledge = load_knowledge(settings)
+    with Session(request.app.state.engine) as session:
+        detail = load_job_detail(session, job_id)
+        if detail is None:
+            return templates.TemplateResponse(
+                request,
+                "error.html",
+                {"message": f"공고 #{job_id}가 없다"},
+                status_code=404,
+            )
+        picks = ()
+        if knowledge.facts and knowledge.ontology and knowledge.catalog:
+            picks = recommend_portfolios(
+                session,
+                job_id,
+                catalog=knowledge.catalog,
+                ontology=knowledge.ontology,
+                facts=knowledge.facts,
+            )
+        response = templates.TemplateResponse(
+            request,
+            "job.html",
+            {
+                "active": "inbox",
+                "detail": detail,
+                "job": detail.job,
+                "knowledge": knowledge,
+                "picks": picks,
+                "today": request.app.state.today(),
+                "status_labels": STATUS_LABELS,
+                "reason_labels": REASON_LABELS,
+                "kind_labels": KIND_LABELS,
+            },
+        )
+    return response

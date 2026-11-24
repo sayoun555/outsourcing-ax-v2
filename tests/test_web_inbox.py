@@ -1,0 +1,279 @@
+"""결재 화면(읽기) 시험(A-R10.2 · S7, ADR-056)."""
+
+from collections.abc import Iterator
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from oax.application.inbox import PAGE_SIZE
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import (
+    FIRST_VERSION,
+    AuditLogEntry,
+    FitResult,
+    Job,
+    Proposal,
+    Requirement,
+)
+from oax.settings import Settings
+from oax.web.app import create_app
+
+TODAY = date(2026, 11, 24)
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+FACTS = """\
+facts:
+  - id: booking-api
+    text: Spring Boot로 병원 예약 API를 만들어 납품했다
+    source_line: 1
+    source_quote: 예약 API
+    reviewed: true
+"""
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    facts = tmp_path / "facts.yaml"
+    facts.write_text(FACTS, encoding="utf-8")
+    return Settings(
+        facts_path=facts,
+        ontology_path=PROJECT_ROOT / "data" / "ontology.yaml",
+        portfolios_path=tmp_path / "portfolios.yaml",
+    )
+
+
+def client(engine: Engine, settings: Settings) -> TestClient:
+    app = create_app(engine, today=lambda: TODAY, settings=settings)
+    return TestClient(app, base_url="http://127.0.0.1:8765")
+
+
+def add_job(session: Session, number: int, status: str, **values: object) -> Job:
+    job = Job(
+        site="wishket",
+        external_id=str(number),
+        body=f"공고 본문 {number}",
+        status=status,
+        version=FIRST_VERSION,
+        **values,
+    )
+    session.add(job)
+    session.flush()
+    return job
+
+
+# 목록
+
+
+def test_tabs_show_counts_rows_deadlines_and_urgent_flags(
+    engine: Engine, settings: Settings
+) -> None:
+    with Session(engine) as session, session.begin():
+        urgent = add_job(
+            session,
+            1,
+            "NEEDS_APPROVAL",
+            title="예약 웹",
+            deadline=date(2026, 11, 26),
+            summary="요약 글",
+        )
+        session.add(
+            AuditLogEntry(
+                job_id=urgent.id,
+                actor="pipeline",
+                action="POLICY_DECISION",
+                from_status="SCORED",
+                to_status="NEEDS_APPROVAL",
+                detail={"reasons": ["deadline_near"], "urgent": True},
+            )
+        )
+        session.add(FitResult(job_id=urgent.id, method="ontology", score=80))
+        session.add(FitResult(job_id=urgent.id, method="llm_v1", score=65))
+        add_job(session, 2, "DRAFTED", title="쇼핑몰")
+        add_job(
+            session,
+            3,
+            "FAILED",
+            failure_stage="PARSED",
+            failure_attempts=2,
+            failure_reason="claude 호출 시간 초과",
+        )
+        add_job(session, 4, "PARSED")
+
+    approval = client(engine, settings).get("/inbox").text
+    failed = client(engine, settings).get("/inbox?tab=failed").text
+
+    assert "결재 대기 2" in approval and "실패 1" in approval and "처리 중 1" in approval
+    assert "예약 웹" in approval and "쇼핑몰" in approval
+    assert "D-2" in approval and "급함" in approval
+    assert "요약 글" in approval
+    assert ">80<" in approval and ">65<" in approval
+    assert "claude 호출 시간 초과" in failed
+    assert "공고 본문 3" in failed  # 제목 없는 공고는 본문 첫 줄
+
+
+def test_pages_of_twenty_and_out_of_range_page_is_clamped(
+    engine: Engine, settings: Settings
+) -> None:
+    with Session(engine) as session, session.begin():
+        for number in range(PAGE_SIZE + 5):
+            add_job(session, number, "NEEDS_APPROVAL", title=f"공고 {number:02d}")
+
+    first = client(engine, settings).get("/inbox").text
+    last = client(engine, settings).get("/inbox?page=999").text
+
+    assert first.count('class="job-link"') == PAGE_SIZE
+    assert "1 / 2" in first
+    assert last.count('class="job-link"') == 5
+    assert "2 / 2" in last
+
+
+def test_empty_tab_and_unknown_tab(engine: Engine, settings: Settings) -> None:
+    response = client(engine, settings).get("/inbox?tab=nope")
+
+    assert response.status_code == 200
+    assert "이 탭에 공고가 없다" in response.text
+
+
+# 상세
+
+
+def seed_detail(engine: Engine) -> int:
+    with Session(engine) as session, session.begin():
+        job = add_job(
+            session,
+            10,
+            "DRAFTED",
+            title="<b>병원</b> 예약 웹",
+            url="https://www.wishket.com/project/10/",
+            deadline=date(2026, 12, 1),
+            source_meta={
+                "version": 1,
+                "price_text": "1,500만원",
+                "skills": ["Spring Boot"],
+                "conditions": [{"label": "예상 시작일", "value": "12월 1일"}],
+                "client_info": {"rating": 4.8, "review_count": 12, "verified": True},
+            },
+        )
+        requirement = Requirement(
+            job_id=job.id,
+            kind="technology",
+            value="Spring Boot",
+            evidence_quote="Spring Boot로 만든다",
+            evidence_location={"source": "attachment", "attachment_id": 3, "page": 2},
+        )
+        session.add(requirement)
+        session.flush()
+        session.add(
+            FitResult(
+                job_id=job.id,
+                method="ontology",
+                score=100,
+                evidence_paths=[
+                    {
+                        "requirement_id": requirement.id,
+                        "requirement_term": "Spring Boot",
+                        "concepts": ["spring-boot"],
+                        "fact_id": "booking-api",
+                        "fact_term": "Spring Boot",
+                        "kind": "exact",
+                        "weight": 100,
+                    }
+                ],
+            )
+        )
+        session.add(
+            AuditLogEntry(
+                job_id=job.id,
+                actor="pipeline",
+                action="POLICY_DECISION",
+                from_status="SCORED",
+                to_status="NEEDS_APPROVAL",
+                detail={"reasons": ["auto_draft_off"], "urgent": False},
+            )
+        )
+        session.add(
+            Proposal(
+                job_id=job.id,
+                version=FIRST_VERSION,
+                sentences=[
+                    {"text": "안녕하세요.", "kind": "general", "fact_ids": []},
+                    {
+                        "text": "예약 API를 납품했습니다.",
+                        "kind": "claim",
+                        "fact_ids": ["booking-api"],
+                    },
+                ],
+                custom_answers=[
+                    {
+                        "field_name": "q1",
+                        "label": "비슷한 경험이 있나요?",
+                        "required": True,
+                        "sentences": [{"text": "네.", "kind": "general", "fact_ids": []}],
+                    }
+                ],
+            )
+        )
+        return job.id
+
+
+def test_detail_shows_requirements_evidence_paths_scores_and_proposal(
+    engine: Engine, settings: Settings
+) -> None:
+    job_id = seed_detail(engine)
+
+    html = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    assert "&lt;b&gt;병원&lt;/b&gt; 예약 웹" in html  # 공고 글은 이스케이프
+    assert "Spring Boot로 만든다" in html and "첨부 #3 2쪽" in html
+    assert "spring-boot" in html and "exact 100" in html
+    assert "Spring Boot로 병원 예약 API를 만들어 납품했다" in html  # 경로의 사실 글
+    assert "자동 초안 꺼짐" in html
+    assert "예약 API를 납품했습니다." in html and 'class="fact-chip"' in html
+    assert "비슷한 경험이 있나요?" in html
+    assert "1,500만원" in html and "평점 4.8(12) · 인증" in html
+    assert "D-7" in html
+    assert 'rel="noreferrer noopener"' in html
+
+
+def test_missing_job_is_404_and_unreadable_files_are_noted(
+    engine: Engine, settings: Settings, tmp_path: Path
+) -> None:
+    job_id = seed_detail(engine)
+    broken = Settings(
+        facts_path=tmp_path / "missing.yaml",
+        ontology_path=settings.ontology_path,
+        portfolios_path=settings.portfolios_path,
+    )
+
+    missing = client(engine, settings).get("/jobs/999")
+    noted = client(engine, broken).get(f"/jobs/{job_id}")
+
+    assert missing.status_code == 404
+    assert "공고 #999가 없다" in missing.text
+    assert noted.status_code == 200
+    assert "사실 그래프를 읽지 못했다" in noted.text
+
+
+def test_job_with_no_matchable_requirement_shows_no_score(
+    engine: Engine, settings: Settings
+) -> None:
+    with Session(engine) as session, session.begin():
+        job = add_job(session, 20, "NEEDS_APPROVAL", created_at=datetime(2026, 11, 20))
+        session.add(FitResult(job_id=job.id, method="ontology", score=None, evidence_paths=[]))
+        job_id = job.id
+
+    html = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    assert "점수 없음" in html

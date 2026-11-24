@@ -14,42 +14,46 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from oax.application.market import DEFAULT_PERIOD_DAYS, PERIOD_CHOICES, load_market
 from oax.domain.job import Site
+from oax.settings import Settings
 from oax.web import charts
+from oax.web.inbox_routes import router as inbox_router
+from oax.web.render import SITE_LABELS, templates
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-SITE_LABELS = {"wishket": "위시켓", "freemoa": "프리모아"}
 SITE_COLORS = {"wishket": "--series-1", "freemoa": "--series-2"}
 WIDE_CHART_WIDTH = 1080
 HALF_CHART_WIDTH = 520
 """차트 viewBox 폭을 카드의 실제 폭에 맞춘다. 늘리거나 줄이면 눈금 글자 크기가 함께 변한다."""
 
 _HERE = Path(__file__).parent
-templates = Jinja2Templates(directory=_HERE / "templates")
-templates.env.filters["won"] = charts.format_won
-templates.env.globals["column_path"] = charts.column_path
-templates.env.globals["bar_share"] = charts.bar_share
-templates.env.globals["site_labels"] = SITE_LABELS
 
 
-def create_app(engine: Engine, *, today: Callable[[], date] = date.today) -> FastAPI:
+def create_app(
+    engine: Engine,
+    *,
+    today: Callable[[], date] = date.today,
+    settings: Settings | None = None,
+) -> FastAPI:
     app = FastAPI(title="oax", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine = engine
     app.state.today = today
+    app.state.settings = settings or Settings()
     app.middleware("http")(_check_origin)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
 
+    app.include_router(inbox_router)
+
     @app.get("/")
     def home() -> RedirectResponse:
-        return RedirectResponse("/dashboard", status_code=303)
+        return RedirectResponse("/inbox", status_code=303)
 
     @app.get("/dashboard")
     def dashboard(request: Request, days: int = DEFAULT_PERIOD_DAYS, site: str = "all") -> Response:
@@ -65,6 +69,7 @@ def create_app(engine: Engine, *, today: Callable[[], date] = date.today) -> Fas
             request,
             "dashboard.html",
             {
+                "active": "dashboard",
                 "market": market,
                 "days": days,
                 "site": chosen_site.value if chosen_site else "all",

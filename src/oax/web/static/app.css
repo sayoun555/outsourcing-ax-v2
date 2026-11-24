@@ -169,3 +169,51 @@ code { font-size: 13px; }
 .viz-tooltip-row strong { font-weight: 700; }
 .viz-tooltip-row span { color: var(--text-secondary); }
 .viz-key { width: 12px; height: 2px; display: inline-block; }
+
+/* 결재함 · 공고 상세(ADR-056) */
+.app-header nav { display: flex; gap: 20px; }
+.job-table, .req-table { width: 100%; border-collapse: collapse; background: var(--surface-1); border: 1px solid var(--rule); }
+.job-table th, .job-table td, .req-table th, .req-table td { padding: 10px 12px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; }
+.job-table th, .req-table th { font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+.job-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.job-link { color: var(--text-primary); font-weight: 700; text-decoration: none; }
+.job-link:hover { color: var(--accent-text); text-decoration: underline; }
+.site-tag, .status-tag, .flag, .fact-chip, .path-kind {
+  display: inline-block; font-size: 12px; padding: 1px 6px; margin-left: 6px;
+  border: 1px solid var(--rule); color: var(--text-secondary); vertical-align: 1px;
+}
+.flag { border-color: var(--accent-strong); color: #ffffff; background: var(--accent-strong); font-weight: 700; }
+.fact-chip { border-color: var(--accent); color: var(--accent-text); cursor: help; }
+.row-summary { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; }
+.row-failure { margin: 4px 0 0; color: var(--accent-text); font-size: 13px; }
+.pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.empty-list { color: var(--text-secondary); }
+.crumb { margin: 0 0 4px; font-size: 13px; }
+.crumb a, .job-meta a, .picks a, .error-box a { color: var(--accent-text); }
+.job-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 16px; color: var(--text-secondary); font-size: 14px; }
+.job-meta .site-tag, .job-meta .status-tag, .job-meta .flag { margin-left: 0; }
+.notice { border-left: 3px solid var(--accent); padding: 4px 10px; background: var(--surface-1); font-size: 13px; }
+.card + .card, .cards + .card, .card + .cards { margin-top: 16px; }
+.cards > .card + .card { margin-top: 0; }
+.failure-box { border-left: 4px solid var(--accent-strong); margin-bottom: 16px; }
+.score-pair { display: flex; gap: 32px; margin: 8px 0; }
+.score-pair > div { display: flex; flex-direction: column; }
+.reasons { margin: 8px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 14px; }
+.paths, .picks { margin: 8px 0 0; padding-left: 22px; }
+.paths li, .picks li { margin-bottom: 8px; }
+.term { font-weight: 700; }
+.arrow { color: var(--text-muted); }
+.fact-text { margin: 2px 0 0; font-size: 13px; color: var(--text-secondary); }
+.req-table blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--rule); color: var(--text-secondary); }
+.req-table summary { cursor: pointer; color: var(--accent-text); font-size: 13px; }
+.proposal .sentence, .answer .sentence { margin: 0 0 6px; }
+.sentence.claim { border-left: 3px solid var(--accent); padding-left: 8px; }
+.question { font-weight: 700; margin: 12px 0 4px; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0 0; font-size: 14px; }
+.meta dt { color: var(--text-secondary); }
+.meta dd { margin: 0; }
+.attachments { margin: 8px 0 0; padding-left: 18px; }
+.timeline summary { cursor: pointer; list-style: none; }
+.timeline summary h2 { display: inline; }
+.timeline ol { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+h3 { font-size: 14px; margin: 16px 0 4px; }

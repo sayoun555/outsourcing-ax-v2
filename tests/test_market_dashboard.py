@@ -296,11 +296,11 @@ def test_dashboard_empty_state_and_bad_filters(engine: Engine) -> None:
     assert 'href="?days=30&amp;site=all" aria-current="true"' in response.text
 
 
-def test_home_redirects_to_dashboard(engine: Engine) -> None:
+def test_home_redirects_to_inbox(engine: Engine) -> None:
     response = client_for(engine).get("/", follow_redirects=False)
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/dashboard"
+    assert response.headers["location"] == "/inbox"
 
 
 def test_foreign_host_is_refused(engine: Engine) -> None:
