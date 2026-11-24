@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     llm_effort: LlmEffort = "medium"
     """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""
 
+    web_port: int = 8765
+    """`oax web`의 포트. 호스트는 127.0.0.1로 고정이고 설정으로 바꾸지 않는다(D7)."""
+
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
     cookies_dir: Path = Path("data/cookies")

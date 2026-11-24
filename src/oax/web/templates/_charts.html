@@ -1,0 +1,51 @@
+{# 차트 조각. 값 · 이름은 Jinja 자동 이스케이프와 tojson(작은따옴표 속성)으로만 넣는다. #}
+
+{% macro column_chart(chart, caption, unit) %}
+{% set peak = chart.columns | map(attribute='value') | max if chart.columns else 0 %}
+<svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ caption }}">
+  {% for tick in chart.ticks %}
+  <line class="grid{% if loop.first %} baseline{% endif %}" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
+  <text class="tick" x="{{ chart.left - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ '{:,}'.format(tick.value) }}</text>
+  {% endfor %}
+  {% for column in chart.columns %}
+  <g class="mark" tabindex="0" aria-label="{{ column.label }} {{ column.value }}{{ unit }}"
+     data-tip='{{ [{"value": "{:,}{}".format(column.value, unit), "label": column.label}] | tojson }}'>
+    <rect class="hit" x="{{ column.center - 20 }}" y="{{ chart.top }}" width="40" height="{{ chart.baseline - chart.top }}"/>
+    {% if column.height > 0 %}<path class="bar" d="{{ column_path(column) }}"/>{% endif %}
+  </g>
+  {% if column.value == peak and column.value > 0 %}
+  <text class="value" x="{{ column.center }}" y="{{ column.y - 6 }}" text-anchor="middle">{{ '{:,}'.format(column.value) }}</text>
+  {% endif %}
+  <text class="tick" x="{{ column.center }}" y="{{ chart.baseline + 18 }}" text-anchor="middle">{{ column.label }}</text>
+  {% endfor %}
+</svg>
+{% endmacro %}
+
+{% macro count_table(rows, label_header, value_header, unit) %}
+<details class="table-view">
+  <summary>표로 보기</summary>
+  <table>
+    <thead><tr><th scope="col">{{ label_header }}</th><th scope="col" class="num">{{ value_header }}</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr><td>{{ row.label }}</td><td class="num">{{ '{:,}'.format(row.count) }}{{ unit }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endmacro %}
+
+{% macro bar_rows(rows, unit, extra=None) %}
+{% set largest = rows | map(attribute='count') | max if rows else 0 %}
+<ul class="bar-list">
+  {% for row in rows %}
+  <li class="bar-row mark" tabindex="0"
+      data-tip='{{ [{"value": "{:,}{}".format(row.count, unit), "label": row.label or row.name}] | tojson }}'>
+    <span class="bar-name">{{ row.label or row.name }}</span>
+    <span class="bar-track"><span class="bar-fill" style="width: {{ bar_share(row.count, largest) }}%"></span></span>
+    <span class="bar-value">{{ '{:,}'.format(row.count) }}{{ unit }}</span>
+    {% if extra %}<span class="bar-extra">{{ extra(row) }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

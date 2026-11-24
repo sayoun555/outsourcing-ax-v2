@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}oax{% endblock %} · 외주 수주 자동화</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+</head>
+<body>
+  <header class="app-header">
+    <span class="app-name">oax</span>
+    <nav aria-label="화면">
+      <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>외주 시장</a>
+    </nav>
+  </header>
+  <main class="viz-root">
+    {% block content %}{% endblock %}
+  </main>
+  <script src="{{ url_for('static', path='charts.js') }}" defer></script>
+</body>
+</html>

@@ -26,6 +26,7 @@ SCHEMA_TABLES = {
     "proposals",
     "audit_log",
     "llm_runs",
+    "collect_runs",  # 수집 실행 기록(ADR-051)
 }
 RFP_PDF = b"%PDF-1.7\n"
 

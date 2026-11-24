@@ -10,7 +10,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 
 | 문서 | 판·날짜 | 종류 | 범위 |
 |---|---|---|---|
-| `PLAN.md` | 2026-11-24(§3 v1 기능 가져오기, §9 A-R1.x·A-R13.2·A-R14·A-R18~A-R24) | 1차 | 이 설계가 맡는 요구 |
+| `PLAN.md` | 2026-11-24(§3 v1 기능 가져오기, §9 A-R1.x·A-R13.2·A-R14·A-R18~A-R25) | 1차 | 이 설계가 맡는 요구 |
 | `docs/DECISIONS.md` | ADR-035~037 | 1차 | v1 기능 범위, 포트폴리오 방식, 자동 지원 제출 방식 |
 | `../docs/research/v1-survey-2026-11-22.md` | 2026-11-22 | 파생 | v1 기능 목록과 파일 위치 |
 
@@ -73,6 +73,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 | E10 | 알림 | 디스코드 웹훅(`OAX_DISCORD_WEBHOOK_URL`). 내용은 공고 제목 · 사이트 · 적합도 · 상태 · 로컬 결재 화면 주소만. 고객 연락처·본문은 넣지 않는다. 실패해도 흐름은 멈추지 않는다 | B4, C3 | 결정됨 |
 | E11 | 지원 이력 | `applications` 표(공고 · 제출 시각 · 제출 방식 · 결과=미팅·수주·탈락·응답 없음 · 메모)를 이관으로 더한다. 결과가 "수주"인 제안서는 검색 색인에 넣는다 1차 설계 D10의 7개 표에 하나를 더한다(사람이 승인한 v1 기능 가져오기 범위 안, ADR-035) | C2, B7 | 결정됨 |
 | E12 | 템플릿 관리 | 템플릿은 DB가 아니라 `data/templates/*.md` 파일로 두고 웹에서 목록 · 보기 · 수정 · 새로 만들기 · 삭제한다. 공고별로 적용할 템플릿을 고른다 | C3 | 결정됨 |
+| E13 | 시장 대시보드 | 수집한 공고에서 사이트가 보여 준 값만 모아 `/dashboard`에 보인다. 금액은 예산 규칙으로 읽고 못 읽으면 미기재로 따로 센다. 거른 공고는 수집 실행 기록(`collect_runs`)에서 센다. 웹 기본 틀(127.0.0.1 · Host · Origin)을 먼저 만든다 | F1, F3 | 사람 결정: "수집된 것들 종합해서 대시보드 만들어, 어떤 외주 어떤 금액에 형성 등등"(2026-11-24) — ADR-051 |
 
 ## 구성 요소
 
@@ -90,6 +91,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 | 프리모아 자동 지원 | 같은 구조 | A-R22.2 | B1, C2 |
 | 알림 | 디스코드 웹훅 | A-R24 | B4 |
 | 지원 이력 | 표 · 결과 기록 · 성공 제안서 색인 | A-R14 | B7 |
+| 시장 대시보드 | 수집한 공고 집계(분야 · 금액대 · 기간 · 기술 · 주별 추이 · 거른 공고)와 웹 화면, 수집 실행 기록 | A-R25 | F1, F3 |
 
 ## 검증 계획
 
@@ -107,6 +109,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 | 프리모아 자동 지원 | 같은 시험 | `uv run pytest -q tests/test_apply_freemoa.py` |
 | 알림 | 가짜 웹훅 서버로 보낸 내용에 연락처 · 본문이 없음, 실패해도 예외가 흐름을 멈추지 않음 | `uv run pytest -q tests/test_notify.py` |
 | 지원 이력 | 이관, 결과 기록, 수주 제안서가 색인에 들어감, 감사 로그 | `uv run pytest -q tests/test_apply_history.py` |
+| 시장 대시보드 | 금액 · 기간 읽기와 구간, 분야 상위 8 + 기타, 기술 대소문자 합치기, 빈 주 채우기, 거른 공고(중복 처리 제외), 기간 · 사이트 거르기, 빈 상태, 공고 글 이스케이프, Host · Origin 검사 | `uv run pytest -q tests/test_market_dashboard.py` |
 
 ## 기능 분해
 
@@ -124,6 +127,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 | apply-freemoa | 프리모아 자동 지원(submit_mode) | `uv run pytest -q tests/test_apply_freemoa.py` | - |
 | notify-discord | 디스코드 알림 | `uv run pytest -q tests/test_notify.py` | - |
 | apply-history | 지원 이력 · 결과 기록 · 수주 제안서 색인 | `uv run pytest -q tests/test_apply_history.py` | - |
+| market-dashboard | 시장 대시보드(수집 공고 집계 · 웹 화면 · 수집 실행 기록) | `uv run pytest -q tests/test_market_dashboard.py` | - |
 
 ## 기본 동작 점검
 
@@ -156,3 +160,4 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 | A-R22.2 | PLAN §9 | 프리모아 자동 지원 | apply-freemoa | `uv run pytest -q tests/test_apply_freemoa.py` |
 | A-R23 | PLAN §9 | 요약기 | summary | `uv run pytest -q tests/test_summary.py` |
 | A-R24 | PLAN §9 | 알림 | notify-discord | `uv run pytest -q tests/test_notify.py` |
+| A-R25 | PLAN §9 | 시장 대시보드 | market-dashboard | `uv run pytest -q tests/test_market_dashboard.py` |

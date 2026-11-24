@@ -4,21 +4,30 @@
 실패해도 다른 공고는 넣는다. 결과 보고에는 건수 · 실패 이유 · 공고 주소만 있고, 계정 · 본문은 없다.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from oax.application.intake import is_registered, register_collected
 from oax.domain.job import JobKey, Site
 from oax.domain.listing import ListingFailure
 from oax.infrastructure.collectors.base import (
     DEFAULT_MAX_PER_RUN,
+    CollectError,
     CollectRun,
     SitePages,
     SiteParser,
     collect,
 )
+from oax.infrastructure.db.models import CollectRun as CollectRunRecord
+
+
+def utc_now() -> datetime:
+    """DB의 다른 시각 열(SQLite CURRENT_TIMESTAMP)과 같은 UTC 시각(시간대 표시 없음)."""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @dataclass(frozen=True)
@@ -70,3 +79,52 @@ def store_collected(engine: Engine, run: CollectRun) -> CollectReport:
         failures=run.failures,
         unreadable_list_items=run.unreadable_list_items,
     )
+
+
+def run_collection(
+    engine: Engine,
+    parser: SiteParser,
+    pages: SitePages,
+    *,
+    today: date,
+    max_per_run: int = DEFAULT_MAX_PER_RUN,
+    clock: Callable[[], datetime] = utc_now,
+) -> CollectReport:
+    """수집 한 번을 돌리고, 성공하든 실패하든 실행 기록(collect_runs) 한 줄을 남긴다(S9).
+    실패(CollectError)는 기록한 뒤 다시 올린다."""
+    started_at = clock()
+    try:
+        report = collect_and_store(engine, parser, pages, today=today, max_per_run=max_per_run)
+    except CollectError as error:
+        _record_run(engine, parser.site, started_at, clock(), None, str(error))
+        raise
+    _record_run(engine, parser.site, started_at, clock(), report, None)
+    return report
+
+
+def _record_run(
+    engine: Engine,
+    site: Site,
+    started_at: datetime,
+    finished_at: datetime,
+    report: CollectReport | None,
+    error: str | None,
+) -> None:
+    with Session(engine) as session, session.begin():
+        session.add(
+            CollectRunRecord(
+                site=site,
+                started_at=started_at,
+                finished_at=finished_at,
+                is_successful=report is not None,
+                new_count=len(report.new_job_ids) if report else 0,
+                already_registered=report.already_registered if report else 0,
+                skipped=dict(report.skipped) if report else {},
+                failures=[
+                    {"url": failure.url, "reason": failure.reason}
+                    for failure in (report.failures if report else ())
+                ],
+                unreadable_list_items=report.unreadable_list_items if report else 0,
+                error=error,
+            )
+        )

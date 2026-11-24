@@ -6,7 +6,7 @@ HTML 읽기는 v1 셀렉터 구조로 만든 고정본 HTML(tests/fixtures/wishk
 
 import threading
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -16,7 +16,7 @@ from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from oax.application.collect import collect_and_store, store_collected
+from oax.application.collect import collect_and_store, run_collection, store_collected
 from oax.application.intake import COLLECT_ACTION, register_job
 from oax.cli import EXIT_INPUT_REFUSED, main
 from oax.domain.job import Actor, JobStatus, Site
@@ -43,6 +43,7 @@ from oax.infrastructure.collectors.wishket_html import (
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import AuditLogEntry, Job
+from oax.infrastructure.db.models import CollectRun as CollectRunRecord
 from oax.settings import Settings
 
 FIXTURES = Path(__file__).parent / "fixtures" / "wishket"
@@ -577,3 +578,37 @@ def test_blank_credentials_count_as_missing(
     monkeypatch.setenv("OAX_WISHKET_PASSWORD", password)
 
     assert site_credentials(Settings(), Site.WISHKET) == expected
+
+
+# 실행 기록
+
+
+def test_run_is_recorded_with_counts_but_no_body(engine: Engine) -> None:
+    times = iter([datetime(2026, 11, 24, 9, 0), datetime(2026, 11, 24, 9, 3)])
+
+    report = run_collection(
+        engine, WishketParser(), two_listing_pages(), today=TODAY, clock=lambda: next(times)
+    )
+
+    with Session(engine) as session:
+        (run,) = session.scalars(select(CollectRunRecord)).all()
+    assert (run.site, run.is_successful, run.new_count, run.error) == ("wishket", True, 2, None)
+    assert run.skipped == report.skipped
+    assert (run.started_at, run.finished_at) == (
+        datetime(2026, 11, 24, 9, 0),
+        datetime(2026, 11, 24, 9, 3),
+    )
+
+
+def test_failed_run_is_recorded_then_raised(engine: Engine) -> None:
+    pages = two_listing_pages()
+    pages.details[DETAIL_URL] = LoginFailedError("위시켓 로그인에 실패했다(계정 · 비밀번호 확인)")
+
+    with pytest.raises(LoginFailedError):
+        run_collection(engine, WishketParser(), pages, today=TODAY)
+
+    with Session(engine) as session:
+        (run,) = session.scalars(select(CollectRunRecord)).all()
+    assert run.is_successful is False
+    assert run.error == "위시켓 로그인에 실패했다(계정 · 비밀번호 확인)"
+    assert run.new_count == 0

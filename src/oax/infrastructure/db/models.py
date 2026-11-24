@@ -162,3 +162,25 @@ class LlmRun(Base):
     latency_ms: Mapped[int]
     is_successful: Mapped[bool]
     created_at: Mapped[CreatedAt]
+
+
+class CollectRun(Base):
+    """사이트 수집 한 번의 기록(설계 S9 · E7, ADR-051). 건수와 실패 이유만 두고, 공고 본문 · 계정은
+    두지 않는다. 시장 대시보드가 거른 공고(전용 · 월 단위 · 상주 …)의 수를 여기서 읽는다."""
+
+    __tablename__ = "collect_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site: Mapped[str]
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime]
+    is_successful: Mapped[bool]
+    new_count: Mapped[int]
+    already_registered: Mapped[int]
+    skipped: Mapped[dict[str, int]] = mapped_column(JSON)
+    """거른 이유 → 건수(oax.domain.listing.SkipReason 값)."""
+    failures: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    """상세를 못 읽은 공고마다 {url, reason}."""
+    unreadable_list_items: Mapped[int]
+    error: Mapped[str | None]
+    """수집 전체가 실패한 이유(로그인 실패 등). 성공한 실행은 비어 있다."""

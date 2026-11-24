@@ -1,7 +1,8 @@
 """명령줄 진입점 `oax`(pyproject의 `[project.scripts]`). 명령마다 입력을 읽어 응용 서비스에 넘기고
 결과를 알린다. 지금 있는 명령은 `oax add`(수동 등록, A-R2.1), `oax facts draft`(사실 그래프 초안,
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
-한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2)다.
+한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
+`oax web`(로컬 웹 화면, D7 · D20)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -17,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
-from oax.application.collect import CollectReport, collect_and_store
+from oax.application.collect import CollectReport, run_collection
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
@@ -78,6 +79,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _configure_collect(commands.add_parser("collect", help="사이트 공고를 한 번 수집한다"))
     _configure_portfolio(commands.add_parser("portfolio", help="포트폴리오 목록을 다룬다"))
+    web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
+    web.description = (
+        "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
+        "8765)다. 끄려면 Ctrl+C."
+    )
+    web.set_defaults(run=_run_web)
     return parser
 
 
@@ -180,7 +187,7 @@ def _run_collect(args: argparse.Namespace) -> int:
             migrated_engine(settings.db_path) as engine,
             open_site_collector(settings, args.site, headless=not args.headed) as collector,
         ):
-            report = collect_and_store(
+            report = run_collection(
                 engine, collector.parser, collector.pages, today=date.today(), max_per_run=args.max
             )
     except CollectError as error:
@@ -328,6 +335,22 @@ def _change_catalog(change: Callable[[], None], done: str) -> int:
     except OSError as error:
         return _refuse(_PORTFOLIO_REFUSED, f"파일을 읽거나 쓰지 못했다: {error}")
     print(done)
+    return EXIT_OK
+
+
+WEB_HOST = "127.0.0.1"
+"""웹 화면은 이 주소에만 연다(D7). 설정으로 바꾸지 않는다."""
+
+
+def _run_web(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from oax.web.app import create_app
+
+    settings = Settings()
+    with migrated_engine(settings.db_path) as engine:
+        print(f"웹 화면: http://{WEB_HOST}:{settings.web_port}/dashboard")
+        uvicorn.run(create_app(engine), host=WEB_HOST, port=settings.web_port, log_level="warning")
     return EXIT_OK
 
 

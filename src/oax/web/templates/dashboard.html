@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_charts.html" import column_chart, count_table, bar_rows %}
+{% set active = 'dashboard' %}
+{% block title %}외주 시장{% endblock %}
+{% block content %}
+<h1>외주 시장</h1>
+<p class="lede">수집한 공고에서 사이트가 보여 준 값(분야 · 예산 · 기간 · 기술)을 모았다. 금액은 범위면 큰 쪽이다.</p>
+
+<div class="filters" role="group" aria-label="거르기">
+  <div class="filter-group" aria-label="기간">
+    {% for choice in period_choices %}
+    <a class="pill" href="?days={{ choice }}&amp;site={{ site }}" {% if choice == days %}aria-current="true"{% endif %}>
+      {% if choice == 365 %}최근 1년{% else %}최근 {{ choice }}일{% endif %}</a>
+    {% endfor %}
+  </div>
+  <div class="filter-group" aria-label="사이트">
+    <a class="pill" href="?days={{ days }}&amp;site=all" {% if site == 'all' %}aria-current="true"{% endif %}>전체</a>
+    {% for key, label in site_labels.items() %}
+    <a class="pill" href="?days={{ days }}&amp;site={{ key }}" {% if site == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if market.is_empty %}
+<section class="card empty">
+  <h2>이 기간에 수집한 공고가 없다</h2>
+  <p>수집을 켜고(<code>OAX_COLLECT_ENABLED=true</code>) <code>uv run oax collect wishket</code> 또는
+    <code>uv run oax collect freemoa</code>로 한 번 수집하면 여기에 모인다. 기간을 넓혀 볼 수도 있다.</p>
+</section>
+{% else %}
+<section class="kpis" aria-label="요약">
+  <div class="stat"><span class="stat-label">수집한 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span></div>
+  <div class="stat"><span class="stat-label">중앙 금액</span><span class="stat-value">{{ market.median_budget_won | won }}</span>
+    <span class="stat-note">금액을 읽은 {{ market.budget_known_count }}건 기준</span></div>
+  <div class="stat"><span class="stat-label">금액 미기재 · 협의</span><span class="stat-value">{{ market.budget_missing_count }}건</span>
+    <span class="stat-note">전체의 {{ (market.budget_missing_count * 100 / market.listing_count) | round | int }}%</span></div>
+  <div class="stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span></div>
+</section>
+
+<div class="cards">
+  <figure class="card wide">
+    <figcaption><h2>주별 수집 공고</h2><p>주 시작(월요일) 기준</p></figcaption>
+    {% if weekly.series | length > 1 %}
+    <ul class="legend">
+      {% for line in weekly.series %}<li><span class="line-key" style="background: var({{ line.color_var }})"></span>{{ line.label }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <svg class="chart" viewBox="0 0 {{ weekly.width }} {{ weekly.height }}" role="img" aria-label="주별 수집 공고 수">
+      {% for tick in weekly.ticks %}
+      <line class="grid{% if loop.first %} baseline{% endif %}" x1="{{ weekly.left }}" x2="{{ weekly.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
+      <text class="tick" x="{{ weekly.left - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ '{:,}'.format(tick.value) }}</text>
+      {% endfor %}
+      {% for x, label in weekly.x_labels %}
+      <text class="tick" x="{{ x }}" y="{{ weekly.baseline + 18 }}" text-anchor="middle">{{ label }}</text>
+      {% endfor %}
+      <line class="crosshair" x1="0" x2="0" y1="{{ weekly.top }}" y2="{{ weekly.baseline }}" visibility="hidden"/>
+      {% for line in weekly.series %}
+      <path class="line" d="{{ line.path }}" style="stroke: var({{ line.color_var }})"/>
+      {% set last = line.points[-1] %}
+      <circle class="dot" cx="{{ last.x }}" cy="{{ last.y }}" r="4" style="fill: var({{ line.color_var }})"/>
+      {% endfor %}
+      {% for week in weekly.weeks %}
+      <rect class="hit week mark" tabindex="0" x="{{ week.hit_x }}" y="{{ weekly.top }}" width="{{ week.hit_width }}" height="{{ weekly.baseline - weekly.top }}"
+            data-crosshair-x="{{ week.x }}" aria-label="{{ week.label }} 주: {% for name, color, value in week.values %}{{ name }} {{ value }}건{% if not loop.last %}, {% endif %}{% endfor %}"
+            data-tip='{{ week.tip_rows | tojson }}'/>
+      {% endfor %}
+    </svg>
+    {% if weekly.series | length > 0 %}
+    <p class="end-labels">이번 주: {% for line in weekly.series %}{{ line.label }} {{ line.points[-1].value }}건{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    {% endif %}
+    <details class="table-view">
+      <summary>표로 보기</summary>
+      <table>
+        <thead><tr><th scope="col">주 시작</th>{% for line in weekly.series %}<th scope="col" class="num">{{ line.label }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for week in weekly.weeks %}<tr><td>{{ week.label }}</td>{% for name, color, value in week.values %}<td class="num">{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </details>
+  </figure>
+
+  <figure class="card">
+    <figcaption><h2>금액대</h2><p>금액을 읽은 {{ market.budget_known_count }}건. 미기재 · 협의 {{ market.budget_missing_count }}건은 빠졌다</p></figcaption>
+    {{ column_chart(budget_chart, "금액대별 공고 수", "건") }}
+    {{ count_table(market.budget_bins, "금액대", "공고", "건") }}
+  </figure>
+
+  <figure class="card">
+    <figcaption><h2>기간</h2><p>사이트에 적힌 진행 기간</p></figcaption>
+    {{ column_chart(period_chart, "기간별 공고 수", "건") }}
+    {{ count_table(market.period_bins, "기간", "공고", "건") }}
+  </figure>
+
+  <figure class="card">
+    <figcaption><h2>분야</h2><p>공고 수와 그 분야의 중앙 금액</p></figcaption>
+    {% macro median(row) %}{{ row.median_budget_won | won }}{% endmacro %}
+    {{ bar_rows(market.categories, "건", median) }}
+    <details class="table-view">
+      <summary>표로 보기</summary>
+      <table>
+        <thead><tr><th scope="col">분야</th><th scope="col" class="num">공고</th><th scope="col" class="num">중앙 금액</th></tr></thead>
+        <tbody>{% for row in market.categories %}<tr><td>{{ row.name }}</td><td class="num">{{ row.count }}건</td><td class="num">{{ row.median_budget_won | won }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </details>
+  </figure>
+
+  <figure class="card">
+    <figcaption><h2>기술 태그</h2><p>공고에 달린 기술 상위 {{ market.skills | length }}개(위시켓만 태그가 있다)</p></figcaption>
+    {% if market.skills %}
+    {{ bar_rows(market.skills, "건") }}
+    {{ count_table(market.skills, "기술", "공고", "건") }}
+    {% else %}<p class="muted">기술 태그가 있는 공고가 없다.</p>{% endif %}
+  </figure>
+
+  <figure class="card">
+    <figcaption><h2>수집기가 거른 공고</h2><p>저장하지 않은 공고의 이유별 수(수집 실행 기록)</p></figcaption>
+    {% if market.skipped %}
+    {{ bar_rows(market.skipped, "건") }}
+    {{ count_table(market.skipped, "이유", "공고", "건") }}
+    {% else %}<p class="muted">이 기간 수집 실행 기록에 거른 공고가 없다.</p>{% endif %}
+  </figure>
+</div>
+{% endif %}
+{% endblock %}
