@@ -11,11 +11,13 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 
+from oax.application.template_rename import rename_template
 from oax.application.templates import (
     ProposalTemplate,
     TemplateChangedError,
     TemplateError,
     TemplateStore,
+    check_template_text,
 )
 from oax.settings import Settings
 from oax.web.render import templates
@@ -87,20 +89,35 @@ def template_save(
     name: str,
     text: Annotated[str, Form()],
     base_hash: Annotated[str, Form()],
+    new_name: Annotated[str, Form()] = "",
 ) -> Response:
-    template = ProposalTemplate(name, text)
+    """내용을 고치고, 이름 칸이 바뀌었으면 이름도 바꾼다(ADR-064)."""
+    settings: Settings = request.app.state.settings
+    store = _store(request)
+    target = new_name.strip() or name
     try:
-        _store(request).write(template, create=False, base_hash=base_hash)
+        # 글을 먼저 검사하고, 이름을 바꾼 뒤 글을 쓴다. 어느 검사에서 막혀도 아무것도 바뀌지 않는다.
+        check_template_text(text)
+        if target != name:
+            rename_template(
+                request.app.state.engine,
+                store,
+                name,
+                target,
+                base_hash=base_hash,
+                default_template=settings.default_template,
+            )
+        store.write(ProposalTemplate(target, text), create=False, base_hash=base_hash)
     except TemplateChangedError as error:
         return _page(request, "error.html", {"message": str(error)}, status_code=409)
     except TemplateError as error:
         return _page(
             request,
             "template_edit.html",
-            {"template": template, "error": str(error)},
+            {"template": ProposalTemplate(name, text), "error": str(error), "new_name": target},
             status_code=400,
         )
-    return RedirectResponse(f"/templates/{name}", status_code=303)
+    return RedirectResponse(f"/templates/{target}", status_code=303)
 
 
 @router.post("/templates/{name}/delete")

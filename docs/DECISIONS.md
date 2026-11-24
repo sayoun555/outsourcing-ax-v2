@@ -1995,3 +1995,30 @@
 - 수주를 저장할 때 바로 색인: 위 이유.
 
 **고칠 곳**: 설계 E11(이 ADR 번호), `src/oax/application/applications.py` · `run_command.py`(`sync_search_index`) · `inbox.py`, `src/oax/infrastructure/db/models.py` · 이관 `d5a7c9e1f3b6`, `src/oax/web/application_routes.py` · `inbox_routes.py` · `app.py`, `src/oax/web/templates/`(applications · job · base), `tests/test_apply_history.py` · `tests/test_db.py`
+
+### ADR-064 템플릿 이름도 바꿀 수 있게 한다. 다만 기본 템플릿과, 초안 요청이 기다리는 템플릿은 막는다 — 2026-11-24 확정
+
+**배경**: 템플릿 관리 화면(ADR-060)은 만들기 · 보기 · 내용 고치기 · 지우기였고, 이름(제목)은 바꿀 수 없었다. 사용자가 "템플릿 제목 같은 것도 내가 다 수정 가능하지? 예를 들어 default를 수정한다든가, CRUD로 하고 있지?"라고 물었다. 이름에 기대는 곳이 둘 있다.
+- 템플릿을 고르지 않은 초안은 설정 `OAX_DEFAULT_TEMPLATE`의 이름으로 파일을 찾는다.
+- 초안 요청은 고른 이름을 감사 로그에 남기고, 파이프라인이 그 이름으로 파일을 찾는다(ADR-053 · ADR-057).
+
+**결정**
+- 고치기 화면에 이름 칸을 둔다. 이름을 바꾸면서 내용도 함께 고칠 수 있다.
+- 순서: 글 검사(빈 글 · 길이) → 이름 바꾸기 검사 → 이름 바꾸기 → 글 쓰기. 어느 검사에서 막혀도 아무것도 바뀌지 않는다.
+- 다음은 막고 이유를 보인다.
+  - 기본 템플릿의 이름 바꾸기. 내용은 고칠 수 있다. 바꾸려면 설정도 함께 바꾼다고 알린다.
+  - 초안 요청이 그 템플릿을 고른 채 기다리는 공고(DRAFT_REQUESTED)가 있을 때. 공고 번호를 알린다.
+  - 같은 이름의 템플릿이 이미 있을 때, 이름 규칙에 어긋날 때.
+  - 화면을 연 뒤 파일이 바뀌었을 때(글 지문, ADR-060).
+- 이미 끝난 초안의 감사 로그에 남은 옛 이름은 기록이라 그대로 둔다.
+
+**누가**: 사람 결정(이름도 고칠 수 있게). 막는 경우와 순서는 에이전트 결정(ADR-053 · ADR-057 · ADR-060).
+
+**이유**
+- 이름을 바꾸다 기본 템플릿이 사라지거나 기다리는 초안 요청이 파일을 못 찾으면, 그 공고가 "템플릿이 없다"로 FAILED가 된다. 화면에서 미리 막는 편이 실패를 고치는 것보다 싸다.
+
+**버린 선택지**
+- 기본 템플릿 이름을 바꾸면 설정 파일(`.env`)도 고쳐 주기: 웹이 비밀값이 든 설정 파일을 쓰게 된다.
+- 기다리는 초안 요청의 템플릿 이름도 함께 바꾸기: 감사 로그는 추가만 된다(지울 · 고칠 수 없다). 새 요청을 다시 넣어야 해서 사람이 하는 편이 낫다.
+
+**고칠 곳**: ADR-060(고치기에 이름 칸), `src/oax/application/templates.py`(`rename` · `check_template_text`), `src/oax/application/template_rename.py`, `src/oax/web/template_routes.py`, `src/oax/web/templates/template_edit.html`, `tests/test_templates_web.py`

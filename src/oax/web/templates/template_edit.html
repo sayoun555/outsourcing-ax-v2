@@ -14,6 +14,7 @@
   {% if template %}
   <form class="card form" method="post" action="/templates/{{ template.name }}">
     <input type="hidden" name="base_hash" value="{{ template.content_hash }}">
+    <label class="field">이름(한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄) <input type="text" name="new_name" value="{{ new_name or template.name }}" required></label>
     <label class="field">글 <textarea name="text" rows="24">{{ template.text }}</textarea></label>
     <div class="button-row"><button class="button primary" type="submit">저장</button></div>
   </form>

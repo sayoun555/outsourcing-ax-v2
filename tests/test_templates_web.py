@@ -156,3 +156,90 @@ def test_changes_need_a_local_origin_and_host(client: TestClient, tmp_path: Path
     assert refused.status_code == 403
     assert foreign.status_code == 400
     assert not (tmp_path / "templates").exists()
+
+
+# 이름 바꾸기(ADR-064)
+
+
+def test_rename_with_content_edit(client: TestClient, tmp_path: Path) -> None:
+    client.post("/templates", data={"name": "짧은-제안서", "text": "짧게"}, headers=ORIGIN)
+    base_hash = TemplateStore(tmp_path / "templates").read("짧은-제안서").content_hash
+
+    response = client.post(
+        "/templates/짧은-제안서",
+        data={"new_name": "간단", "text": "간단히 고친 글", "base_hash": base_hash},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/templates/%EA%B0%84%EB%8B%A8"
+    store = TemplateStore(tmp_path / "templates")
+    assert store.names() == ("간단",)
+    assert store.read("간단").text == "간단히 고친 글"
+
+
+@pytest.mark.parametrize(
+    ("setup_names", "old", "new", "message"),
+    [
+        (["기본"], "기본", "새-기본", "기본 템플릿"),
+        (["짧은", "긴"], "짧은", "긴", "이미 있다"),
+        (["짧은"], "짧은", "../밖", "템플릿 이름"),
+    ],
+)
+def test_rename_refusals_change_nothing(
+    client: TestClient,
+    tmp_path: Path,
+    setup_names: list[str],
+    old: str,
+    new: str,
+    message: str,
+) -> None:
+    for name in setup_names:
+        client.post("/templates", data={"name": name, "text": f"{name} 글"}, headers=ORIGIN)
+    base_hash = TemplateStore(tmp_path / "templates").read(old).content_hash
+
+    response = client.post(
+        f"/templates/{old}",
+        data={"new_name": new, "text": "바뀌면 안 되는 글", "base_hash": base_hash},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+    assert message in response.text
+    store = TemplateStore(tmp_path / "templates")
+    assert sorted(store.names()) == sorted(setup_names)
+    assert store.read(old).text == f"{old} 글"
+
+
+def test_rename_waits_for_pending_draft_requests(client: TestClient, tmp_path: Path) -> None:
+    from sqlalchemy.orm import Session
+
+    from oax.infrastructure.db.models import AuditLogEntry, Job
+
+    client.post("/templates", data={"name": "짧은", "text": "짧게"}, headers=ORIGIN)
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    with Session(engine) as session, session.begin():
+        job = Job(site="wishket", external_id="1", body="b", status="DRAFT_REQUESTED", version=1)
+        session.add(job)
+        session.flush()
+        session.add(
+            AuditLogEntry(
+                job_id=job.id,
+                actor="human",
+                action="DRAFT_REQUEST",
+                from_status="NEEDS_APPROVAL",
+                to_status="DRAFT_REQUESTED",
+                detail={"template": "짧은"},
+            )
+        )
+    base_hash = TemplateStore(tmp_path / "templates").read("짧은").content_hash
+
+    response = client.post(
+        "/templates/짧은",
+        data={"new_name": "다른", "text": "짧게", "base_hash": base_hash},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+    assert "초안 요청이 이 템플릿을 기다린다" in response.text
+    assert TemplateStore(tmp_path / "templates").names() == ("짧은",)

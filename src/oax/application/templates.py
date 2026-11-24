@@ -50,6 +50,13 @@ def check_template_name(name: str) -> str:
     return name
 
 
+def check_template_text(text: str) -> None:
+    if not text.strip():
+        raise TemplateError("템플릿 글이 비었다")
+    if len(text) > MAX_TEMPLATE_CHARS:
+        raise TemplateError(f"템플릿이 너무 길다: {len(text):,}자(최대 {MAX_TEMPLATE_CHARS:,}자)")
+
+
 class TemplateStore:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
@@ -80,12 +87,7 @@ class TemplateStore:
         """새로 만들거나(create) 있는 것을 고친다. 임시 파일에 다 쓴 뒤 바꿔 끼운다.
         base_hash를 주면 지금 파일의 지문과 같을 때만 고친다(그사이 바뀌었으면 거부)."""
         path = self._path(template.name)
-        if not template.text.strip():
-            raise TemplateError("템플릿 글이 비었다")
-        if len(template.text) > MAX_TEMPLATE_CHARS:
-            raise TemplateError(
-                f"템플릿이 너무 길다: {len(template.text):,}자(최대 {MAX_TEMPLATE_CHARS:,}자)"
-            )
+        check_template_text(template.text)
         if create and path.exists():
             raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {template.name}")
         if not create and not path.is_file():
@@ -109,3 +111,18 @@ class TemplateStore:
         if not path.is_file():
             raise TemplateError(f"템플릿이 없다: {name}")
         path.unlink()
+
+    def rename(self, old_name: str, new_name: str, *, base_hash: str) -> None:
+        """이름을 바꾼다. 화면이 본 글과 지금 글이 같아야 하고, 새 이름의 파일이 없어야 한다."""
+        old_path = self._path(old_name)
+        new_path = self._path(new_name)
+        if old_name == new_name:
+            return
+        current = self.read(old_name)
+        if current.content_hash != base_hash:
+            raise TemplateChangedError(
+                f"다른 곳에서 템플릿이 바뀌었다: {old_name}. 새로고침한 뒤 다시 고친다"
+            )
+        if new_path.exists():
+            raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {new_name}")
+        old_path.rename(new_path)
