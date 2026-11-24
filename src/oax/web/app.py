@@ -1,14 +1,19 @@
-"""웹 앱(설계 D2 · D7 · D20 · S6, A-R25 · ADR-051).
+"""웹 앱(설계 D2 · D7 · D20 · S6, A-R25 · ADR-051 · ADR-078).
 
-- 127.0.0.1에만 연다(`oax web`이 호스트를 고정한다, D7). 인증은 없다.
-- Host 허용 목록(127.0.0.1 · localhost): 다른 이름으로 들어온 요청(DNS 리바인딩)은 400이다.
-- 상태를 바꾸는 요청(POST 등)은 Origin이 허용 목록의 주소여야 한다. Origin이 없으면 거부한다
-  (다른 사이트의 CSRF 방지, D20). 브라우저 폼 제출은 Origin을 보낸다.
+- 앱은 127.0.0.1에서만 듣는다(`oax web` · `oax serve`가 호스트를 고정한다, D7). 웹사이트처럼 쓸 때는
+  터널(Cloudflare Tunnel · Tailscale Funnel)이 바깥 주소(`OAX_WEB_PUBLIC_URL`)를 이 앱에 이어 준다.
+- Host 허용 목록: 127.0.0.1 · localhost와 바깥 주소의 호스트. 다른 이름으로 들어온 요청(DNS
+  리바인딩)은 400이다.
+- 상태를 바꾸는 요청(POST 등)은 Origin이 이 앱의 주소(로컬 · 바깥 주소)여야 한다. Origin이 없으면
+  거부한다(다른 사이트의 CSRF 방지, D20). 브라우저 폼 제출은 Origin을 보낸다.
+- 비밀번호 해시(`OAX_WEB_PASSWORD_HASH`)가 있으면 로그인해야 들어온다. 바깥 주소를 정했는데
+  비밀번호가 없으면 앱을 만들지 않는다(`WebAuthConfigError`).
 """
 
 from collections.abc import Awaitable, Callable
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -27,6 +32,16 @@ from oax.web.action_routes import router as action_router
 from oax.web.application_routes import router as application_router
 from oax.web.apply_routes import ApplyJobs, start_in_thread
 from oax.web.apply_routes import router as apply_router
+from oax.web.auth import (
+    SESSION_COOKIE,
+    LoginLimiter,
+    SessionSigner,
+    WebAuthConfigError,
+    check_password_hash,
+    now_seconds,
+    session_key,
+)
+from oax.web.auth_routes import router as auth_router
 from oax.web.inbox_routes import router as inbox_router
 from oax.web.render import SITE_LABELS, templates
 from oax.web.template_routes import router as template_router
@@ -55,8 +70,16 @@ def create_app(
     app.state.apply_jobs = ApplyJobs()
     app.state.apply_runner = apply_job
     app.state.start_background = start_in_thread
-    app.middleware("http")(_origin_guard(app.state.settings.web_port))
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
+    current = app.state.settings
+    public_host = urlsplit(current.web_public_url).hostname if current.web_public_url else None
+    app.state.public_host = public_host
+    _configure_login(app, current)
+    app.state.clock = now_seconds
+    # 미들웨어는 나중에 단 것이 바깥이다: Host 검사 → Origin 검사 → 로그인 검사 순으로 돈다.
+    app.middleware("http")(_login_guard)
+    app.middleware("http")(_origin_guard(current.web_port, current.web_public_url))
+    hosts = [*ALLOWED_HOSTS, *([public_host] if public_host else [])]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
 
     # 행동 경로를 먼저 둔다: /jobs/new가 /jobs/{job_id}보다 앞서야 한다.
@@ -71,6 +94,7 @@ def create_app(
             status_code=400,
         )
 
+    app.include_router(auth_router)
     app.include_router(action_router)
     app.include_router(inbox_router)
     app.include_router(template_router)
@@ -112,7 +136,40 @@ def create_app(
     return app
 
 
-def _origin_guard(port: int) -> Callable[..., Awaitable[Response]]:
+def _configure_login(app: FastAPI, settings: Settings) -> None:
+    secret = settings.web_password_hash.get_secret_value() if settings.web_password_hash else ""
+    if settings.web_public_url and not secret:
+        raise WebAuthConfigError(
+            "바깥 주소(OAX_WEB_PUBLIC_URL)를 열려면 비밀번호가 있어야 한다. "
+            "`uv run oax web-password`로 해시를 만들어 .env의 OAX_WEB_PASSWORD_HASH에 넣는다"
+        )
+    app.state.auth_enabled = bool(secret)
+    app.state.signer = None
+    app.state.login_limiter = LoginLimiter()
+    if secret:
+        check_password_hash(secret)
+        app.state.signer = SessionSigner(session_key(settings.web_session_key_path), secret)
+
+
+_OPEN_PATHS = ("/login", "/static/")
+
+
+async def _login_guard(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """로그인이 켜져 있으면 로그인 화면 · 정적 파일 말고는 유효한 쿠키가 있어야 한다."""
+    state = request.app.state
+    if not state.auth_enabled or request.url.path.startswith(_OPEN_PATHS):
+        return await call_next(request)
+    if state.signer.valid(request.cookies.get(SESSION_COOKIE), state.clock()):
+        return await call_next(request)
+    if request.method in SAFE_METHODS:
+        target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(f"/login?next={quote(target, safe='')}", status_code=303)
+    return PlainTextResponse("로그인이 필요하다", status_code=401)
+
+
+def _origin_guard(port: int, public_url: str | None = None) -> Callable[..., Awaitable[Response]]:
     """상태를 바꾸는 요청은 이 앱 자신의 주소에서 온 것만 받는다(D20, ADR-070).
 
     - Origin이 정확히 `http://127.0.0.1:<포트>` 또는 `http://localhost:<포트>`여야 한다. 같은 PC의
@@ -121,6 +178,8 @@ def _origin_guard(port: int) -> Callable[..., Awaitable[Response]]:
       한다.
     """
     allowed = {f"http://{host}:{port}" for host in ALLOWED_HOSTS}
+    if public_url:
+        allowed.add(public_url)
 
     async def check(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]

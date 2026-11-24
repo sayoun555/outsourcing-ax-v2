@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · oax</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+{% from "_mascot.html" import mascot %}
+<body>
+  <header class="app-header"><span class="app-name">{{ mascot(24) }}oax</span></header>
+  <main>
+    <section class="card">
+      <header class="card-head"><h2>로그인</h2></header>
+      {% if error %}<p class="notice warn">{{ error }}</p>{% endif %}
+      <form method="post" action="/login" class="stack">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label>비밀번호 <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+        <button class="button primary" type="submit">들어가기</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

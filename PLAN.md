@@ -59,7 +59,7 @@
 | A-D2 | 온톨로지 저장소 | **확정: SQLite 관계 표**(Neo4j 기본안 대체) | ADR-005 — 사용자 한 명·소규모·2~3단계 경로라 Neo4j는 운영 부담만 늘린다 |
 | A-D3 | 첨부 파싱 | **확정**: PDF 텍스트 층 + HWPX(zip XML) + HWP(olefile·zlib 직접 읽기). 스캔본 OCR은 범위 밖 | ADR-017, 설계 D21 |
 | A-D4 | Hermes 두뇌 | 공식 CLI를 거친 구독(1순위 Claude 실험 플러그인 DirectSDK, 2순위 ChatGPT 로그인) | COMMON §2 |
-| A-D5 | 배포 | 공개 링크는 재생 데모, 실제 실행은 내 기기 한 대(지금 맥북 → 미니 PC 리눅스)에서 `oax serve` 서비스, 결재는 맥북에서 SSH 터널 | COMMON §2, ADR-077, `docs/deploy.md` |
+| A-D5 | 배포 | 공개 링크는 재생 데모, 실제 실행은 내 기기 한 대(지금 맥북 → 미니 PC 리눅스)에서 `oax serve` 서비스, 결재는 웹사이트 https://oax.example.com(로그인, Cloudflare Tunnel) | COMMON §2, ADR-077 · ADR-078, `docs/deploy.md` |
 | A-D6 | 이름 | 미정 | — |
 
 ## 8. 지원 연계: 지원 회사 AI FDE (마감 2026-12-19)

@@ -127,4 +127,5 @@ def notifier_from(settings: Settings) -> tuple[Notifier | None, str | None]:
 
 
 def web_base_url(settings: Settings) -> str:
-    return f"http://127.0.0.1:{settings.web_port}"
+    """알림 속 주소. 바깥 주소가 있으면 그 주소(어느 기기에서나 열린다, ADR-078)."""
+    return settings.web_public_url or f"http://127.0.0.1:{settings.web_port}"

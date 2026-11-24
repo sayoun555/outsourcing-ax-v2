@@ -19,6 +19,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -188,6 +189,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "(oax service install). 웹은 127.0.0.1에만 열린다. 다른 기기에서는 SSH 터널로 연다."
     )
     serve.set_defaults(run=_run_serve)
+    password = commands.add_parser(
+        "web-password", help="결재 화면 로그인 비밀번호의 해시를 만든다(.env에 넣는다)"
+    )
+    password.description = (
+        "비밀번호를 두 번 입력받아 scrypt 해시를 만들고, .env에 넣을 OAX_WEB_PASSWORD_HASH 줄을 "
+        "보인다. 비밀번호 글은 어디에도 저장하지 않는다. 바꾸면 이전 로그인이 모두 끝난다."
+    )
+    password.set_defaults(run=_run_web_password)
     _configure_service(
         commands.add_parser("service", help="oax serve를 맥(launchd) · 리눅스(systemd)에 올린다")
     )
@@ -745,19 +754,51 @@ def _run_eval_baseline(args: argparse.Namespace) -> int:
 
 
 WEB_HOST = "127.0.0.1"
-"""웹 화면은 이 주소에만 연다(D7). 설정으로 바꾸지 않는다."""
+"""앱은 이 주소에서만 듣는다(D7). 바깥 주소는 터널이 이 주소로 이어 준다(ADR-078)."""
 
 
 def _run_web(args: argparse.Namespace) -> int:
     import uvicorn
 
-    from oax.web.app import create_app
+    from oax.web.auth import WebAuthConfigError
 
     settings = Settings()
     with migrated_engine(settings.db_path) as engine:
-        print(f"웹 화면: http://{WEB_HOST}:{settings.web_port}/dashboard")
-        uvicorn.run(create_app(engine), host=WEB_HOST, port=settings.web_port, log_level="warning")
+        try:
+            app = _web_app(engine, settings)
+        except WebAuthConfigError as error:
+            return _refuse("웹을 켜지 않았다", str(error))
+        print(f"웹 화면: {_web_addresses(settings)}")
+        uvicorn.run(app, host=WEB_HOST, port=settings.web_port, log_level="warning")
     return EXIT_OK
+
+
+def _run_web_password(args: argparse.Namespace) -> int:
+    import getpass
+
+    from oax.web.auth import WebAuthConfigError, hash_password
+
+    first = getpass.getpass("비밀번호(12자 이상): ")
+    if getpass.getpass("한 번 더: ") != first:
+        return _refuse("해시를 만들지 않았다", "두 비밀번호가 다르다")
+    try:
+        hashed = hash_password(first)
+    except WebAuthConfigError as error:
+        return _refuse("해시를 만들지 않았다", str(error))
+    print(".env에 이 줄을 넣고 oax serve(서비스)를 다시 띄운다:")
+    print(f"OAX_WEB_PASSWORD_HASH={hashed}")
+    return EXIT_OK
+
+
+def _web_app(engine: Engine, settings: Settings) -> Any:
+    from oax.web.app import create_app
+
+    return create_app(engine, settings=settings)
+
+
+def _web_addresses(settings: Settings) -> str:
+    local = f"http://{WEB_HOST}:{settings.web_port}/dashboard"
+    return local + (f" · 바깥 주소 {settings.web_public_url}" if settings.web_public_url else "")
 
 
 def _run_serve(args: argparse.Namespace) -> int:
@@ -766,10 +807,14 @@ def _run_serve(args: argparse.Namespace) -> int:
 
     import uvicorn
 
-    from oax.web.app import create_app
+    from oax.web.auth import WebAuthConfigError
 
     settings = Settings()
     with migrated_engine(settings.db_path) as engine:
+        try:
+            app = _web_app(engine, settings)
+        except WebAuthConfigError as error:
+            return _refuse("웹을 켜지 않았다", str(error))
         tasks = scheduled_tasks(engine, settings)
         stop = threading.Event()
         if tasks:
@@ -779,14 +824,9 @@ def _run_serve(args: argparse.Namespace) -> int:
                 target=scheduler.serve, args=(stop, report), name="oax-scheduler", daemon=True
             ).start()
         names = ", ".join(task.name for task in tasks) or "없음(수집 · 처리 꺼짐)"
-        print(
-            f"웹 화면: http://{WEB_HOST}:{settings.web_port}/dashboard · 스케줄: {names}",
-            flush=True,
-        )
+        print(f"웹 화면: {_web_addresses(settings)} · 스케줄: {names}", flush=True)
         try:
-            uvicorn.run(
-                create_app(engine), host=WEB_HOST, port=settings.web_port, log_level="warning"
-            )
+            uvicorn.run(app, host=WEB_HOST, port=settings.web_port, log_level="warning")
         finally:
             stop.set()
     return EXIT_OK

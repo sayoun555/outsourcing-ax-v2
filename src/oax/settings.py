@@ -7,6 +7,7 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +31,18 @@ class Settings(BaseSettings):
         if unknown:
             raise ValueError(f"모르는 사이트다: {', '.join(unknown)} (wishket · freemoa)")
         return ",".join(names)
+
+    @field_validator("web_public_url")
+    @classmethod
+    def _public_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        parts = urlsplit(value.strip())
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            raise ValueError("OAX_WEB_PUBLIC_URL은 https://주소 꼴이다(계정 정보 없이)")
+        if parts.path not in ("", "/") or parts.query or parts.fragment:
+            raise ValueError("OAX_WEB_PUBLIC_URL에는 경로를 붙이지 않는다(https://주소 까지만)")
+        return f"https://{parts.netloc}"
 
     def automates(self, site: str) -> bool:
         """그 사이트를 브라우저로 자동화해도 되는가(ADR-074)."""
@@ -76,7 +89,15 @@ class Settings(BaseSettings):
     """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""
 
     web_port: int = 8765
-    """`oax web`의 포트. 호스트는 127.0.0.1로 고정이고 설정으로 바꾸지 않는다(D7)."""
+    """`oax web`의 포트. 앱은 127.0.0.1에서만 듣는다(D7). 바깥 주소는 터널이 이어 준다."""
+    web_public_url: str | None = None
+    """결재 화면을 웹사이트처럼 여는 바깥 주소(https, 예: Cloudflare Tunnel · Tailscale Funnel
+    주소). 정하면 그 주소로 온 요청을 받고, 로그인(`OAX_WEB_PASSWORD_HASH`)이 반드시 있어야 한다
+    (ADR-078)."""
+    web_password_hash: SecretStr | None = None
+    """결재 화면 비밀번호의 scrypt 해시(`oax web-password`가 만든다). 있으면 로그인해야 들어온다."""
+    web_session_key_path: Path = Path("data/web-session.key")
+    """로그인 쿠키 서명 열쇠 파일(처음 켤 때 만든다, 0600). git에 넣지 않는다(`data/`)."""
 
     discord_webhook_url: SecretStr | None = None
     """디스코드 알림 웹훅(E10). 비어 있으면 알림을 보내지 않는다. 비밀값이다."""

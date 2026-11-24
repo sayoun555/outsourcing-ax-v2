@@ -2516,7 +2516,7 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **고칠 곳**: `src/oax/web/apply_routes.py`(`start_auto_apply` · `ApplyJobs.note`) · `action_routes.py`(결정 뒤 시작), 시험 `tests/test_web_actions.py`. 설계 E3의 문구("승인하면 제출까지 끝남")는 이미 이 동작이다.
 
-### ADR-077 배포: 한 대에서 `oax serve`(웹 · 수집 · 마감 확인 · 처리) 하나를 서비스로 돌리고, 맥(launchd) · 리눅스 미니 PC(systemd) 둘 다 `oax service install`로 올린다. 결재는 맥북에서 SSH 터널로 — 2026-11-24 확정
+### ADR-077 배포: 한 대에서 `oax serve`(웹 · 수집 · 마감 확인 · 처리) 하나를 서비스로 돌리고, 맥(launchd) · 리눅스 미니 PC(systemd) 둘 다 `oax service install`로 올린다. 결재는 맥북에서 SSH 터널로 — 2026-11-24 확정 (결재는 SSH 터널로 연다는 부분은 대체됨 → ADR-078)
 
 **배경**
 - 사용자: "맥에서 안 돌릴건데? 내 미니pc에서 돌릴거야 물론 지금은 맥에서 돌릴지도 모르겠지만 둘 다 가능해야해", "크롤링은 꾸준히 스케줄링으로 되어야 해서", "배포를 해야해 미니 pc에서 키고 내가 맥북으로 지원할 예정이라 미니 pc로 이동하기전에는 일단 맥북으로 할거긴한데"
@@ -2566,4 +2566,53 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **남은 위험**: 처리가 사람 없이 구독을 쓴다. 공고 수에 따라 늘고, 한 번에 20번까지다. 맥북은 잠자기에 들어가면 멈춘다.
 
 **고칠 곳**: `src/oax/cli.py`(`oax serve` · `oax service` · schedule 도움말), `src/oax/__main__.py`(새), `src/oax/infrastructure/service_install.py`(새), `src/oax/application/schedule_tasks.py`(처리 일) · `scheduler.py`(`TaskFailedError`), `src/oax/settings.py` · `.env.example`(`OAX_PIPELINE_EVERY_MINUTES`), `docs/deploy.md`(새), `PLAN.md` A-D5, `CLAUDE.md`, 설계 D16, 시험 `tests/test_service.py`(새) · `tests/test_scheduler.py`
+
+### ADR-078 결재 화면을 웹사이트(https://oax.example.com)로: 앱에 로그인을 넣고, Cloudflare Tunnel이 바깥 주소를 잇는다 — 2026-11-24 확정
+
+**배경**
+- ADR-077은 결재 화면을 127.0.0.1에 두고 맥북에서 SSH 터널로 열게 했다.
+- 사용자가 바로잡았다: "아니 그냥 웹사이트처럼 쓸거라고 이해 안 갔어?", "https://www.example.com/ 이게 내 도메인이야".
+- 확인한 것: `example.com`의 DNS는 Cloudflare(네임서버 alaric · jean.ns.cloudflare.com)이고, `www`는 Vercel로 간다(2026-11-24 dig · curl).
+- 결재 화면에는 로그인이 없고, Host · Origin을 127.0.0.1 · localhost로만 받았다.
+
+**결정**
+- **바깥 주소**는 `OAX_WEB_PUBLIC_URL=https://oax.example.com`이다. https 주소만 받고, 경로 · 계정 정보는 받지 않는다.
+  - 그 호스트를 Host 허용 목록에, 그 주소를 Origin 허용 목록에 더한다. 다른 호스트는 400, 다른 출처의 POST는 403이다.
+  - 알림 속 주소도 바깥 주소다.
+- **로그인**
+  - 비밀번호는 scrypt 해시로만 `.env`(`OAX_WEB_PASSWORD_HASH`)에 둔다. `oax web-password`가 만들고, 12자 이상이다.
+  - 해시가 있으면 `/login` · `/static/` 말고 모든 화면이 로그인을 요구한다. GET은 로그인 화면으로 보내고 돌아올 곳을 기억한다. 그 밖의 요청은 401이다.
+  - 로그인 쿠키
+    - HMAC 서명(열쇠 `data/web-session.key` 0600 + 비밀번호 해시), 14일
+    - HttpOnly · SameSite=Lax, 바깥 주소로 들어오면 Secure
+    - 비밀번호를 바꾸면 이전 쿠키가 모두 끝난다.
+  - 15분 안에 5번 틀리면 15분 동안 막는다. 터널 뒤라 접속 주소로 가를 수 없어 전체로 센다.
+  - 돌아갈 곳은 사이트 안 경로만 받는다(`//` · 다른 주소 거부). 로그아웃 단추가 있다.
+- **열린 채로 나가지 않기**: 바깥 주소를 정했는데 해시가 없거나 형식이 틀리면 `oax serve` · `oax web`이 켜지지 않는다.
+- **앱은 여전히 127.0.0.1에서만 듣는다**: 바깥과의 연결은 Cloudflare Tunnel(`cloudflared`, 대시보드에서 만든 터널)이 한다. 공개 주소는 `oax.example.com` → `http://127.0.0.1:8765`이고, 공유기 포트를 열지 않는다. 미니 PC로 옮길 때는 cloudflared만 옮기고 주소는 그대로다.
+- **권장: Cloudflare Access를 앞에 하나 더 둔다**(이메일 확인 코드, 무료). 문서에 적었고, 코드가 기대지는 않는다.
+- **정적 파일은 상대 경로**(`/static/…`)로 부른다. https 페이지에서 http 주소의 css · js는 브라우저가 막는다.
+
+**누가**
+- 사람 결정: 웹사이트처럼 쓰기 · 도메인 example.com(위의 사용자 말).
+- 에이전트 결정
+  - 하위 주소 `oax`(지금 쓰는 www · quiz와 겹치지 않음)
+  - Cloudflare Tunnel(DNS가 이미 Cloudflare)
+  - 앱 안 로그인과 위의 안전장치(S6 · D20, ADR-070)
+
+**이유**
+- 웹사이트가 되면 주소를 아는 누구나 들어올 수 있다. 결재 화면은 지원 제출까지 누르는 곳이라 로그인 없이 열 수 없다.
+- 터널을 쓰면 집 공유기 · 미니 PC에 들어오는 포트가 없고, 인증서 갱신도 Cloudflare가 한다. 앱이 127.0.0.1에서만 들으니 같은 와이파이에서 직접 들어오는 길도 없다.
+- 해시 · 서명 열쇠만 두면 비밀번호 글이 디스크 · 로그 어디에도 남지 않는다.
+
+**버린 선택지**
+- SSH 터널(ADR-077): 사용자가 원한 "웹사이트처럼"이 아니다. 대체 방법으로 문서에만 남긴다.
+- Tailscale Funnel(*.ts.net 주소): 도메인이 있고 DNS가 Cloudflare라 터널이 더 단순하다.
+- 공유기 포트 열기 + 직접 HTTPS: 인증서 · 방화벽 · 집 IP 노출을 사람이 관리해야 한다.
+- Cloudflare Access만 쓰고 앱 로그인 없이: Access 설정을 하나 빠뜨리면 그대로 열린다. 앱이 스스로 지키고, Access는 바깥 문으로 더한다.
+- 사람별(IP) 로그인 막기: 터널 뒤에서는 모든 요청이 cloudflared에서 오는 것으로 보인다.
+
+**남은 위험**: 비밀번호 하나가 지키는 문이다(Access를 더하면 둘). Cloudflare 계정이 털리면 터널도 넘어간다.
+
+**고칠 곳**: `src/oax/web/auth.py` · `auth_routes.py`(새) · `app.py`(허용 목록 · 로그인 검사) · `templates/login.html`(새) · `templates/base.html`(상대 경로 · 로그아웃), `src/oax/settings.py`(`web_public_url` · `web_password_hash` · `web_session_key_path`) · `.env.example`, `src/oax/application/notify.py`(`web_base_url`), `src/oax/cli.py`(`oax web-password`, 켜기 전 확인), `docs/deploy.md` 4절, `PLAN.md` A-D5, `CLAUDE.md`, 시험 `tests/test_web_login.py`(새)
 

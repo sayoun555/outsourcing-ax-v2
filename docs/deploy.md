@@ -1,15 +1,18 @@
-# 배포: 맥북 → 미니 PC (ADR-077)
+# 배포: 웹사이트 https://oax.example.com, 맥북 → 미니 PC (ADR-077 · ADR-078)
 
 ## 구성
 - **도는 곳은 한 대**다. 지금은 맥북, 옮긴 뒤에는 미니 PC(리눅스)가 `oax serve` 하나를 계속 돌린다.
-  - 결재 화면: http://127.0.0.1:8765
+  - 결재 화면(웹)
   - 수집: 6시간마다
   - 마감 확인: 1시간마다
   - 처리(AI 단계): 30분마다
   - 자동 지원: 결재 화면에서 지원을 결정하면 그 기계가 제출한다
-- **결재 · 지원 결정은 맥북에서** 한다. 미니 PC로 옮긴 뒤에는 맥북에서 SSH 터널로 미니 PC의 결재 화면을 연다. 화면은 미니 PC 밖으로 열리지 않는다(127.0.0.1, 로그인 없음).
+- **웹사이트처럼 쓴다**: https://oax.example.com 을 맥북 · 휴대폰 어디서나 브라우저로 열고 비밀번호로 로그인한다.
+  - 앱은 그 기계 안(127.0.0.1:8765)에서만 듣는다.
+  - Cloudflare Tunnel(`cloudflared`)이 바깥 주소를 그 기계에 잇는다. 공유기 포트를 열지 않는다.
+  - HTTPS는 Cloudflare가 붙인다.
 - **두 대에서 동시에 돌리지 않는다.** DB가 기계마다 따로라, 둘 다 돌면 같은 공고를 두 번 수집하고 두 번 지원할 수 있다. 옮길 때는 맥북 서비스를 먼저 내린다.
-- **미니 PC에서는 `OAX_APPLY_SUBMIT_MODE=auto`(기본)를 쓴다.** manual은 채운 브라우저 창을 그 기계 화면에 띄우는데, 맥북에서는 그 창이 보이지 않는다.
+- **미니 PC에서는 `OAX_APPLY_SUBMIT_MODE=auto`(기본)를 쓴다.** manual은 채운 브라우저 창을 그 기계 화면에 띄워서, 웹으로 결재하는 맥북에서는 보이지 않는다.
 
 ## 1. 지금: 맥북에서 돌리기
 ```sh
@@ -58,20 +61,38 @@ sudo loginctl enable-linger "$USER"    # 로그인하지 않아도 켜지자마�
 journalctl --user -u oax.service -f    # 기록 보기
 ```
 
-## 4. 맥북에서 미니 PC 결재 화면 열기
+## 4. 웹사이트로 열기: https://oax.example.com
+`example.com`의 DNS는 Cloudflare에 있다(2026-11-24 확인). 지금 쓰는 `www`(Vercel)는 건드리지 않고, 하위 주소 `oax`만 쓴다.
+
+### 4-1. 로그인 비밀번호 (oax가 도는 기계)
 ```sh
-ssh -N -L 8765:127.0.0.1:8765 사용자@미니PC
+uv run oax web-password    # 12자 이상을 두 번 넣으면 해시 한 줄이 나온다
 ```
-- 터널을 연 채로 맥북 브라우저에서 http://127.0.0.1:8765 를 연다. 디스코드 알림의 주소도 그대로 열린다.
-- 매번 치기 싫으면 `~/.ssh/config`에 적는다.
-  ```
-  Host oax
-    HostName 미니PC주소
-    User 사용자
-    LocalForward 8765 127.0.0.1:8765
-  ```
-  이제 `ssh -N oax`로 연다.
-- 맥북에서 `oax serve`가 아직 돌고 있으면 8765 포트가 겹친다. 옮긴 뒤 맥북 서비스는 내려 둔다.
+`.env`에 두 줄을 넣는다(비밀번호 글은 적지 않는다).
+```
+OAX_WEB_PUBLIC_URL=https://oax.example.com
+OAX_WEB_PASSWORD_HASH=scrypt$…(위에서 나온 값)
+```
+- 바깥 주소를 넣었는데 해시가 없으면 oax가 켜지지 않는다. 열린 채로 나가지 않게 하려는 것이다.
+- 넣은 뒤 `uv run oax service install`로 다시 띄운다.
+
+### 4-2. Cloudflare Tunnel (한 번만, Cloudflare 대시보드)
+1. Cloudflare 대시보드 → Zero Trust → Networks → Tunnels → **Create a tunnel** → Cloudflared → 이름 `oax`
+2. 나온 설치 명령을 oax가 도는 기계에서 실행한다(`cloudflared` 설치 + `cloudflared service install <토큰>`). 맥은 `brew install cloudflared`, 리눅스는 대시보드가 보여 주는 패키지 명령을 쓴다.
+3. 공개 주소(Public hostname / Published application)를 더한다: 하위 도메인 `oax`, 도메인 `example.com`, 서비스 `HTTP` · `127.0.0.1:8765`
+4. 브라우저로 https://oax.example.com 을 열어 로그인 화면이 나오는지 본다.
+- 공식 안내: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/
+
+### 4-3. (권장) 문을 하나 더: Cloudflare Access
+Zero Trust → Access → Applications → Self-hosted → 주소 `oax.example.com`, 정책 "내 이메일만 허용"으로 둔다. 그러면 Cloudflare가 이메일 확인 코드를 먼저 묻고, 그다음 oax 비밀번호를 묻는다. 비밀번호가 새도 내 메일함 없이는 못 들어온다. 무료 범위다.
+
+### 4-4. 미니 PC로 옮길 때
+- 맥북: `sudo cloudflared service uninstall`
+- 미니 PC: 대시보드의 같은 터널 설치 명령(`cloudflared service install <토큰>`)을 실행한다.
+- 주소(https://oax.example.com)는 그대로다. 3번(데이터 옮기기)과 함께 한다.
+
+### 다른 방법(필요할 때만)
+웹사이트 대신 SSH 터널로도 열린다: `ssh -N -L 8765:127.0.0.1:8765 사용자@미니PC` 뒤 http://127.0.0.1:8765
 
 ## 5. 고친 코드 올리기
 ```sh
@@ -80,4 +101,3 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
 
 ## 아직 안 되는 것
 - **윈도우 미니 PC**: 잠금 코드가 유닉스 기능(`fcntl`)을 써서 돌지 않는다. 윈도우면 알려 주면 고친다. WSL2 안에서는 리눅스처럼 돈다.
-- **휴대폰에서 결재**: SSH 터널이 필요해서 불편하다. Tailscale 같은 사설망을 쓰려면 허용 호스트를 넓혀야 한다. 따로 정한다.

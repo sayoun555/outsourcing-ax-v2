@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}oax{% endblock %} · 외주 수주 자동화</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <link rel="stylesheet" href="/static/app.css">
 </head>
 {% from "_mascot.html" import mascot %}
 <body>
@@ -16,11 +16,14 @@
       <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>외주 시장</a>
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
     </nav>
+    {% if request.app.state.auth_enabled %}
+    <form method="post" action="/logout"><button class="button" type="submit">로그아웃</button></form>
+    {% endif %}
   </header>
   <main>
     {% block content %}{% endblock %}
   </main>
-  <script src="{{ url_for('static', path='charts.js') }}" defer></script>
-  <script src="{{ url_for('static', path='forms.js') }}" defer></script>
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/forms.js" defer></script>
 </body>
 </html>
