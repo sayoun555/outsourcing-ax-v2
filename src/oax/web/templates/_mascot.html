@@ -1,0 +1,13 @@
+{# 마스코트 "뚝딱이"(ADR-052): 외주를 뚝딱 짓는 작은 일꾼. 이 프로젝트를 위해 새로 그린 그림이다.
+   화면과 같은 색(주황 · 먹색 · 흰색)과 네모로만 그린 평면 도형이다. 색은 CSS 변수(--mascot-*)로 바꾼다. #}
+{% macro mascot(size=24, label="") %}
+<svg class="mascot" width="{{ size }}" height="{{ size }}" viewBox="0 0 12 12" shape-rendering="crispEdges"
+     {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true"{% endif %}>
+  <rect class="m-body" x="1" y="3" width="10" height="9"/>
+  <rect class="m-cap" x="0" y="1" width="12" height="3"/>
+  <rect class="m-body" x="5" y="0" width="2" height="2"/>
+  <rect class="m-eye" x="3" y="6" width="2" height="2"/>
+  <rect class="m-eye" x="7" y="6" width="2" height="2"/>
+  <rect class="m-cap" x="5" y="9" width="2" height="1"/>
+</svg>
+{% endmacro %}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_charts.html" import column_chart, count_table, bar_rows %}
+{% from "_mascot.html" import mascot %}
 {% set active = 'dashboard' %}
 {% block title %}외주 시장{% endblock %}
 {% block content %}
 <h1>외주 시장</h1>
-<p class="lede">수집한 공고에서 사이트가 보여 준 값(분야 · 예산 · 기간 · 기술)을 모았다. 금액은 범위면 큰 쪽이다.</p>
 
 <div class="filters" role="group" aria-label="거르기">
   <div class="filter-group" aria-label="기간">
@@ -23,23 +23,25 @@
 
 {% if market.is_empty %}
 <section class="card empty">
+  {{ mascot(80, "마스코트 뚝딱이") }}
+  <div>
   <h2>이 기간에 수집한 공고가 없다</h2>
-  <p>수집을 켜고(<code>OAX_COLLECT_ENABLED=true</code>) <code>uv run oax collect wishket</code> 또는
-    <code>uv run oax collect freemoa</code>로 한 번 수집하면 여기에 모인다. 기간을 넓혀 볼 수도 있다.</p>
+  <p><code>uv run oax collect wishket</code></p>
+  </div>
 </section>
 {% else %}
 <section class="kpis" aria-label="요약">
   <div class="stat"><span class="stat-label">수집한 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span></div>
   <div class="stat"><span class="stat-label">중앙 금액</span><span class="stat-value">{{ market.median_budget_won | won }}</span>
-    <span class="stat-note">금액을 읽은 {{ market.budget_known_count }}건 기준</span></div>
+    <span class="stat-note">{{ market.budget_known_count }}건 기준</span></div>
   <div class="stat"><span class="stat-label">금액 미기재 · 협의</span><span class="stat-value">{{ market.budget_missing_count }}건</span>
-    <span class="stat-note">전체의 {{ (market.budget_missing_count * 100 / market.listing_count) | round | int }}%</span></div>
+    <span class="stat-note">{{ (market.budget_missing_count * 100 / market.listing_count) | round | int }}%</span></div>
   <div class="stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span></div>
 </section>
 
 <div class="cards">
   <figure class="card wide">
-    <figcaption><h2>주별 수집 공고</h2><p>주 시작(월요일) 기준</p></figcaption>
+    <figcaption><h2>주별 수집 공고</h2></figcaption>
     {% if weekly.series | length > 1 %}
     <ul class="legend">
       {% for line in weekly.series %}<li><span class="line-key" style="background: var({{ line.color_var }})"></span>{{ line.label }}</li>{% endfor %}
@@ -78,19 +80,19 @@
   </figure>
 
   <figure class="card">
-    <figcaption><h2>금액대</h2><p>금액을 읽은 {{ market.budget_known_count }}건. 미기재 · 협의 {{ market.budget_missing_count }}건은 빠졌다</p></figcaption>
+    <figcaption><h2>금액대</h2>{% if market.budget_missing_count %}<p>미기재 {{ market.budget_missing_count }}건 제외</p>{% endif %}</figcaption>
     {{ column_chart(budget_chart, "금액대별 공고 수", "건") }}
     {{ count_table(market.budget_bins, "금액대", "공고", "건") }}
   </figure>
 
   <figure class="card">
-    <figcaption><h2>기간</h2><p>사이트에 적힌 진행 기간</p></figcaption>
+    <figcaption><h2>기간</h2></figcaption>
     {{ column_chart(period_chart, "기간별 공고 수", "건") }}
     {{ count_table(market.period_bins, "기간", "공고", "건") }}
   </figure>
 
   <figure class="card">
-    <figcaption><h2>분야</h2><p>공고 수와 그 분야의 중앙 금액</p></figcaption>
+    <figcaption><h2>분야 · 중앙 금액</h2></figcaption>
     {% macro median(row) %}{{ row.median_budget_won | won }}{% endmacro %}
     {{ bar_rows(market.categories, "건", median) }}
     <details class="table-view">
@@ -103,19 +105,19 @@
   </figure>
 
   <figure class="card">
-    <figcaption><h2>기술 태그</h2><p>공고에 달린 기술 상위 {{ market.skills | length }}개(위시켓만 태그가 있다)</p></figcaption>
+    <figcaption><h2>기술 태그</h2></figcaption>
     {% if market.skills %}
     {{ bar_rows(market.skills, "건") }}
     {{ count_table(market.skills, "기술", "공고", "건") }}
-    {% else %}<p class="muted">기술 태그가 있는 공고가 없다.</p>{% endif %}
+    {% else %}<p class="muted">없음</p>{% endif %}
   </figure>
 
   <figure class="card">
-    <figcaption><h2>수집기가 거른 공고</h2><p>저장하지 않은 공고의 이유별 수(수집 실행 기록)</p></figcaption>
+    <figcaption><h2>거른 공고</h2></figcaption>
     {% if market.skipped %}
     {{ bar_rows(market.skipped, "건") }}
     {{ count_table(market.skipped, "이유", "공고", "건") }}
-    {% else %}<p class="muted">이 기간 수집 실행 기록에 거른 공고가 없다.</p>{% endif %}
+    {% else %}<p class="muted">없음</p>{% endif %}
   </figure>
 </div>
 {% endif %}
