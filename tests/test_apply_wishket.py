@@ -396,7 +396,7 @@ def test_web_button_starts_the_runner_in_the_background(engine: Engine, tmp_path
     started: list[object] = []
     calls: list[int] = []
     client.app.state.start_background = started.append  # type: ignore[attr-defined]
-    client.app.state.apply_runner = lambda engine, settings, job: calls.append(job)  # type: ignore[attr-defined]
+    client.app.state.apply_runner = lambda engine, settings, job, **_: calls.append(job)  # type: ignore[attr-defined]
 
     page = client.get(f"/jobs/{job_id}").text
     response = client.post(
@@ -453,3 +453,74 @@ def test_cli_refuses_while_disabled(
 
     assert main(["apply", str(job_id)]) == EXIT_INPUT_REFUSED
     assert "자동 지원이 꺼져 있다" in capsys.readouterr().err
+
+
+# 제출 버튼을 누른 뒤 실패(ADR-070)
+
+
+def test_failure_after_clicking_submit_blocks_the_next_run_until_confirmed(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """누른 뒤 실패하면 사이트가 받았는지 모른다. 사람이 확인하기 전에는 다시 돌지 않는다."""
+    job_id = approved_job(engine, f"{site}/project/4/")
+    first = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+    assert (first.kind, first.submit_clicked) == (OutcomeKind.FAILED, True)
+    assert attempts(engine, job_id)[-1]["submit_clicked"] is True
+
+    with pytest.raises(ApplyRefusedError, match="제출 버튼을 누른 뒤 실패했다"):
+        run_auto_apply(
+            engine, job_id, NeverCalled(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+    urls = WishketUrls(home=f"{site}/", project_list=f"{site}/project/", login=f"{site}/login")
+    with BrowserSession(tmp_path / "cookies.json") as session:
+        applier = WishketApplier(session, WishketPages(session, None, urls), tmp_path / "s", 1500)
+        run_auto_apply(
+            engine,
+            job_id,
+            applier,
+            enabled=True,
+            mode="auto",
+            catalog=CATALOG,
+            now=NOW,
+            confirmed_not_submitted=True,
+        )
+    assert len(_FakeWishket.posts) == 2
+
+
+def test_failure_before_clicking_does_not_block(engine: Engine, site: str, tmp_path: Path) -> None:
+    job_id = approved_job(engine, f"{site}/project/3/")
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert (outcome.kind, outcome.submit_clicked) == (OutcomeKind.FAILED, False)
+    with Session(engine) as session:
+        from oax.application.auto_apply import clicked_then_failed
+
+        assert not clicked_then_failed(session, job_id)
+
+
+def test_self_record_is_refused_while_auto_apply_runs(engine: Engine, tmp_path: Path) -> None:
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    client = web_client(engine, tmp_path, enabled=True)
+    client.app.state.start_background = lambda work: None  # type: ignore[attr-defined]
+    origin = {"origin": "http://127.0.0.1:8765"}
+
+    client.post(f"/jobs/{job_id}/auto-apply", headers=origin)
+    page = client.get(f"/jobs/{job_id}").text
+    refused = client.post(f"/jobs/{job_id}/application", headers=origin)
+
+    assert "사이트에서 직접 지원했음" not in page
+    assert refused.status_code == 409 and "자동 지원이 도는 중" in refused.text
+    assert application_of(engine, job_id) is None
+
+
+def test_confirm_checkbox_appears_only_after_a_clicked_failure(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/4/")
+    client = web_client(engine, tmp_path, enabled=True)
+    assert "지원 안 됨 확인" not in client.get(f"/jobs/{job_id}").text
+
+    apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert 'name="confirmed_not_submitted"' in client.get(f"/jobs/{job_id}").text

@@ -133,10 +133,15 @@ def load_inbox(session: Session, *, tab: str, page: int, today: date) -> InboxPa
     total = session.scalar(select(func.count(Job.id)).where(Job.status.in_(statuses))) or 0
     page_count = max(1, min(MAX_PAGE, math.ceil(total / PAGE_SIZE)))
     page = min(max(page, 1), page_count)
+    # 끝난 공고는 최근 것부터, 나머지는 마감이 가까운 것부터 본다(끝남 탭이 쌓여도 최근 것에
+    # 닿는다).
+    order = (
+        (Job.id.desc(),) if tab == "done" else (Job.deadline.is_(None), Job.deadline, Job.id.desc())
+    )
     jobs = session.scalars(
         select(Job)
         .where(Job.status.in_(statuses))
-        .order_by(Job.deadline.is_(None), Job.deadline, Job.id.desc())
+        .order_by(*order)
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     ).all()

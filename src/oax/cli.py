@@ -149,6 +149,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "돈다. 제출 단계가 실패하면 다시 시도하지 않는다."
     )
     apply.add_argument("job_id", type=int, metavar="공고_번호", help="결재함의 공고 번호(#)")
+    apply.add_argument(
+        "--confirmed-not-submitted",
+        action="store_true",
+        help="지난 자동 지원이 제출 버튼을 누른 뒤 실패했을 때, 사이트에서 지원 안 됨을 확인했다",
+    )
     apply.set_defaults(run=_run_apply)
     _configure_eval(commands.add_parser("eval", help="정답셋으로 평가 지표를 내고 회귀를 막는다"))
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
@@ -502,7 +507,12 @@ def _run_apply(args: argparse.Namespace) -> int:
     settings = Settings()
     try:
         with migrated_engine(settings.db_path) as engine:
-            outcome = apply_job(engine, settings, args.job_id)
+            outcome = apply_job(
+                engine,
+                settings,
+                args.job_id,
+                confirmed_not_submitted=args.confirmed_not_submitted,
+            )
     except ApplyRefusedError as error:
         return _refuse(_APPLY_REFUSED, str(error))
     except RunLockedError as error:

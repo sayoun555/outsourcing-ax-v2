@@ -9,9 +9,9 @@
 from collections.abc import Awaitable, Callable
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
@@ -55,11 +55,22 @@ def create_app(
     app.state.apply_jobs = ApplyJobs()
     app.state.apply_runner = apply_job
     app.state.start_background = start_in_thread
-    app.middleware("http")(_check_origin)
+    app.middleware("http")(_origin_guard(app.state.settings.web_port))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
 
     # 행동 경로를 먼저 둔다: /jobs/new가 /jobs/{job_id}보다 앞서야 한다.
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, error: RequestValidationError) -> Response:
+        # 폼 · 주소의 형식이 틀렸다(빠진 칸 · 숫자 아님). 오류 화면 하나로 보인다(S5). 받은 값은
+        # 되풀이하지 않는다.
+        return templates.TemplateResponse(
+            request,
+            "error.html",
+            {"message": "입력 형식이 맞지 않다. 화면을 새로고침한 뒤 다시 한다"},
+            status_code=400,
+        )
+
     app.include_router(action_router)
     app.include_router(inbox_router)
     app.include_router(template_router)
@@ -101,16 +112,28 @@ def create_app(
     return app
 
 
-async def _check_origin(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]
-) -> Response:
-    if request.method not in SAFE_METHODS and not _is_allowed_origin(request.headers.get("origin")):
-        return PlainTextResponse("허용하지 않는 출처의 요청이다(Origin 검사)", status_code=403)
-    return await call_next(request)
+def _origin_guard(port: int) -> Callable[..., Awaitable[Response]]:
+    """상태를 바꾸는 요청은 이 앱 자신의 주소에서 온 것만 받는다(D20, ADR-070).
 
+    - Origin이 정확히 `http://127.0.0.1:<포트>` 또는 `http://localhost:<포트>`여야 한다. 같은 PC의
+      다른 포트(개발 서버 · 열어 둔 HTML)도 다른 출처다. Origin이 없으면 거부한다.
+    - 브라우저가 붙이는 `Sec-Fetch-Site`가 있으면 same-origin(또는 사용자가 직접 연 none)이어야
+      한다.
+    """
+    allowed = {f"http://{host}:{port}" for host in ALLOWED_HOSTS}
 
-def _is_allowed_origin(origin: str | None) -> bool:
-    if not origin:
-        return False
-    parts = urlsplit(origin)
-    return parts.scheme in ("http", "https") and parts.hostname in ALLOWED_HOSTS
+    async def check(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if request.method not in SAFE_METHODS:
+            origin = request.headers.get("origin")
+            fetch_site = request.headers.get("sec-fetch-site")
+            if origin not in allowed or (
+                fetch_site is not None and fetch_site not in ("same-origin", "none")
+            ):
+                return PlainTextResponse(
+                    "허용하지 않는 출처의 요청이다(Origin 검사)", status_code=403
+                )
+        return await call_next(request)
+
+    return check

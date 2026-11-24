@@ -540,3 +540,19 @@ def test_oax_command_is_installed_and_runs_add(cli_db_path: Path) -> None:
     engine = create_db_engine(cli_db_path)
     assert [job.site for job in stored_jobs(engine)] == [Site.FREEMOA]
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:pw@www.wishket.com/project/1/",
+        "https://user@www.wishket.com/project/1/",
+    ],
+)
+def test_url_with_credentials_is_refused_without_echoing_them(url: str) -> None:
+    """계정 정보가 든 주소는 저장하지 않고, 거부 문구에 그 주소를 되풀이하지 않는다(ADR-070)."""
+    with pytest.raises(InvalidRegistrationError) as caught:
+        JobRegistration(site=Site.WISHKET, url=url, body="본문")
+
+    assert "계정 정보" in str(caught.value)
+    assert "pw" not in str(caught.value) and "user" not in str(caught.value)

@@ -122,23 +122,25 @@ def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
 
 
 def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
+    clicked = False
     try:
         review = page.locator("#proposal_review_btn")
         if review.count() == 0:
             review = page.locator("button:has-text('프로젝트 지원')")
         review.first.click()
         page.wait_for_selector("#confirm_apply_btn", state="visible", timeout=_MODAL_MS)
+        # 이 뒤로는 사이트가 제출을 받았을 수 있다. 실패해도 "누른 뒤"로 남긴다.
+        clicked = True
         page.locator("#confirm_apply_btn").first.click()
     except PlaywrightError as error:
-        return failed(
-            page, screenshots_dir, label, f"제출 버튼을 누르지 못했다({type(error).__name__})"
-        )
+        reason = f"제출 버튼을 누르지 못했다({type(error).__name__})"
+        return failed(page, screenshots_dir, label, reason, submit_clicked=clicked)
     if wait_to_leave(page, APPLY_PATH, _LEAVE_AFTER_SUBMIT_MS):
-        return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다")
+        return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다", submit_clicked=True)
     errors = [
         text.strip()
         for text in page.locator(".form-error, .help-block-error, .text-danger").all_inner_texts()
         if text.strip()
     ]
     reason = "제출 뒤에도 지원 페이지에 남았다" + (f": {errors[0][:80]}" if errors else "")
-    return failed(page, screenshots_dir, label, reason)
+    return failed(page, screenshots_dir, label, reason, submit_clicked=True)

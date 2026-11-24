@@ -66,6 +66,8 @@ class ApplyOutcome:
     kind: OutcomeKind
     reason: str | None = None
     screenshot: Path | None = None
+    submit_clicked: bool = False
+    """제출 버튼을 누른 뒤의 결과인가. 누른 뒤 실패면 사이트가 받았는지 모른다(ADR-070)."""
 
 
 class SiteApplier(Protocol):
@@ -80,7 +82,12 @@ def strip_non_bmp(text: str) -> str:
 
 
 def prepare_apply(
-    session: Session, job_id: int, *, enabled: bool, catalog: PortfolioCatalog
+    session: Session,
+    job_id: int,
+    *,
+    enabled: bool,
+    catalog: PortfolioCatalog,
+    confirmed_not_submitted: bool = False,
 ) -> ApplyForm:
     if not enabled:
         raise ApplyRefusedError(
@@ -96,6 +103,12 @@ def prepare_apply(
         raise ApplyRefusedError("공고 주소가 없어 지원 폼을 열 수 없다")
     if session.scalar(select(Application.id).where(Application.job_id == job_id)) is not None:
         raise ApplyRefusedError("이미 제출 기록이 있다. 두 번 제출하지 않는다")
+    if not confirmed_not_submitted and clicked_then_failed(session, job_id):
+        raise ApplyRefusedError(
+            "지난 자동 지원이 제출 버튼을 누른 뒤 실패했다(사이트가 받았는지 모른다). 사이트에서 "
+            "지원 여부를 확인하고, 지원됐으면 '사이트에서 직접 지원했음'을, 안 됐으면 "
+            "'지원 안 됨 확인'을 체크해 다시 시작한다"
+        )
     choice = apply_choice(session, job_id)
     if choice is None or choice.bid_price_won is None or choice.bid_period_days is None:
         raise ApplyRefusedError("지원 결정에 지원 금액 · 기간이 없다. 결재 화면에서 다시 정한다")
@@ -124,6 +137,18 @@ def prepare_apply(
     )
 
 
+def clicked_then_failed(session: Session, job_id: int) -> bool:
+    """마지막 자동 지원이 제출 버튼을 누른 뒤 실패했는가."""
+    entry = session.scalars(
+        select(AuditLogEntry)
+        .where(AuditLogEntry.job_id == job_id, AuditLogEntry.action == APPLY_ATTEMPT_ACTION)
+        .order_by(AuditLogEntry.id.desc())
+        .limit(1)
+    ).first()
+    detail = (entry.detail or {}) if entry else {}
+    return detail.get("outcome") == str(OutcomeKind.FAILED) and bool(detail.get("submit_clicked"))
+
+
 def record_outcome(
     session: Session, job_id: int, outcome: ApplyOutcome, *, mode: str, now: datetime
 ) -> int | None:
@@ -143,6 +168,7 @@ def record_outcome(
                 "mode": mode,
                 "reason": outcome.reason,
                 "screenshot": str(outcome.screenshot) if outcome.screenshot else None,
+                "submit_clicked": outcome.submit_clicked,
             },
         )
     )
@@ -158,10 +184,17 @@ def run_auto_apply(
     mode: str,
     catalog: PortfolioCatalog,
     now: datetime,
+    confirmed_not_submitted: bool = False,
 ) -> ApplyOutcome:
     """확인 → 채우기 · 제출 → 기록. 확인에서 막히면 ApplyRefusedError(브라우저를 쓰지 않음)."""
     with Session(engine) as session:
-        form = prepare_apply(session, job_id, enabled=enabled, catalog=catalog)
+        form = prepare_apply(
+            session,
+            job_id,
+            enabled=enabled,
+            catalog=catalog,
+            confirmed_not_submitted=confirmed_not_submitted,
+        )
     outcome = applier.apply(form, submit=mode == "auto")
     with Session(engine) as session, session.begin():
         record_outcome(session, job_id, outcome, mode=mode, now=now)

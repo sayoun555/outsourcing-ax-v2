@@ -113,9 +113,12 @@ def test_empty_list_then_create_view_edit_delete(client: TestClient, tmp_path: P
     assert saved.status_code == 303
     assert (tmp_path / "templates" / "기본.md").read_text(encoding="utf-8") == "고친 글"
 
-    deleted = client.post("/templates/기본/delete", headers=ORIGIN)
+    # 기본 템플릿은 지우지 않는다(ADR-070). 다른 템플릿은 지운다.
+    client.post("/templates", data={"name": "짧은", "text": "짧게"}, headers=ORIGIN)
+    short_hash = TemplateStore(tmp_path / "templates").read("짧은").content_hash
+    deleted = client.post("/templates/짧은/delete", data={"base_hash": short_hash}, headers=ORIGIN)
     assert deleted.status_code == 303
-    assert not (tmp_path / "templates" / "기본.md").exists()
+    assert not (tmp_path / "templates" / "짧은.md").exists()
 
 
 def test_bad_name_is_shown_back_with_the_input(client: TestClient) -> None:
@@ -243,3 +246,76 @@ def test_rename_waits_for_pending_draft_requests(client: TestClient, tmp_path: P
     assert response.status_code == 400
     assert "초안 요청이 이 템플릿을 기다린다" in response.text
     assert TemplateStore(tmp_path / "templates").names() == ("짧은",)
+
+
+# 일괄 검증에서 나온 고침(ADR-070)
+
+
+def test_delete_is_guarded_like_rename(client: TestClient, tmp_path: Path) -> None:
+    client.post("/templates", data={"name": "기본", "text": "기본 글"}, headers=ORIGIN)
+    store = TemplateStore(tmp_path / "templates")
+
+    response = client.post(
+        "/templates/기본/delete",
+        data={"base_hash": store.read("기본").content_hash},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 409 and "기본 템플릿" in response.text
+    assert store.names() == ("기본",)
+
+
+def test_delete_from_a_stale_screen_is_refused(client: TestClient, tmp_path: Path) -> None:
+    client.post("/templates", data={"name": "짧은", "text": "처음"}, headers=ORIGIN)
+    seen = TemplateStore(tmp_path / "templates").read("짧은").content_hash
+    (tmp_path / "templates" / "짧은.md").write_text("편집기에서 고친 글", encoding="utf-8")
+
+    response = client.post("/templates/짧은/delete", data={"base_hash": seen}, headers=ORIGIN)
+
+    assert response.status_code == 409
+    assert (tmp_path / "templates" / "짧은.md").exists()
+
+
+def test_refused_save_can_be_resent_after_fixing(client: TestClient, tmp_path: Path) -> None:
+    client.post("/templates", data={"name": "짧은", "text": "처음"}, headers=ORIGIN)
+    seen = TemplateStore(tmp_path / "templates").read("짧은").content_hash
+    refused = client.post(
+        "/templates/짧은",
+        data={"new_name": "잘못 된 이름", "text": "고친 글", "base_hash": seen},
+        headers=ORIGIN,
+    )
+    assert refused.status_code == 400
+    assert f'name="base_hash" value="{seen}"' in refused.text
+    assert "고친 글" in refused.text
+
+    resent = client.post(
+        "/templates/짧은",
+        data={"new_name": "짧은", "text": "고친 글", "base_hash": seen},
+        headers=ORIGIN,
+    )
+
+    assert resent.status_code == 303
+    assert TemplateStore(tmp_path / "templates").read("짧은").text == "고친 글"
+
+
+def test_non_utf8_file_is_reported_not_a_crash(client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "옛날.md").write_bytes("예전 글".encode("cp949"))
+
+    listing = client.get("/templates")
+    page = client.get("/templates/옛날")
+
+    assert listing.status_code == 200 and "읽을 수 없는 파일" in listing.text
+    assert page.status_code == 404 and "UTF-8" in page.text
+
+
+def test_reserved_and_racing_names(tmp_path: Path) -> None:
+    store = TemplateStore(tmp_path)
+    with pytest.raises(TemplateError, match="화면 주소와 겹친다"):
+        store.write(ProposalTemplate("new", "글"), create=True)
+
+    store.write(ProposalTemplate("가", "가 글"), create=True)
+    store.write(ProposalTemplate("나", "나 글"), create=True)
+    with pytest.raises(TemplateError, match="이미 있다"):
+        store.rename("가", "나", base_hash=store.read("가").content_hash)
+    assert store.read("나").text == "나 글" and store.read("가").text == "가 글"

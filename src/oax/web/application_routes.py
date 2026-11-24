@@ -28,9 +28,9 @@ def _refused(request: Request, message: str) -> Response:
 
 
 @router.get("/applications")
-def applications(request: Request) -> Response:
+def applications(request: Request, page: int = 1) -> Response:
     with Session(request.app.state.engine) as session:
-        rows, counts = load_applications(session)
+        rows, counts, page, page_count = load_applications(session, page=page)
         return templates.TemplateResponse(
             request,
             "applications.html",
@@ -40,13 +40,18 @@ def applications(request: Request) -> Response:
                 "summary": result_summary(counts),
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
+                "page": page,
+                "page_count": page_count,
             },
         )
 
 
 @router.post("/jobs/{job_id}/application")
 def record_self_submission(request: Request, job_id: int) -> Response:
-    """사람이 사이트에서 직접 지원한 것을 기록한다(제출 방식 self)."""
+    """사람이 사이트에서 직접 지원한 것을 기록한다(제출 방식 self). 자동 지원이 도는 동안에는
+    받지 않는다(그 결과와 겹쳐 기록이 어긋난다, ADR-070)."""
+    if job_id in request.app.state.apply_jobs.running:
+        return _refused(request, "자동 지원이 도는 중이다. 끝난 뒤 다시 확인한다")
     try:
         with Session(request.app.state.engine) as session, session.begin():
             record_submission(session, job_id, mode="self", submitted_at=utc_now())

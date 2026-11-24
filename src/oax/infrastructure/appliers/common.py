@@ -22,7 +22,14 @@ def won_text(won: int) -> str:
     return f"{won:,}"
 
 
-def failed(page: Page | None, screenshots_dir: Path, label: str, reason: str) -> ApplyOutcome:
+def failed(
+    page: Page | None,
+    screenshots_dir: Path,
+    label: str,
+    reason: str,
+    *,
+    submit_clicked: bool = False,
+) -> ApplyOutcome:
     """실패 화면을 남기고 실패 결과를 돌려준다. 화면을 못 찍어도 실패 이유는 그대로다."""
     screenshot = None
     if page is not None:
@@ -33,7 +40,7 @@ def failed(page: Page | None, screenshots_dir: Path, label: str, reason: str) ->
             screenshot = path
         except PlaywrightError:
             screenshot = None
-    return ApplyOutcome(OutcomeKind.FAILED, reason, screenshot)
+    return ApplyOutcome(OutcomeKind.FAILED, reason, screenshot, submit_clicked)
 
 
 def wait_to_leave(page: Page, marker: str, timeout_ms: int) -> bool:

@@ -41,7 +41,13 @@ class TemplateChangedError(TemplateError):
     """화면을 연 뒤 다른 곳(편집기 · 다른 탭)에서 템플릿이 바뀌었다."""
 
 
+RESERVED_NAMES = frozenset({"new"})
+"""화면 주소(`/templates/new`)와 겹치는 이름. 그 이름의 템플릿은 열 수 없어 받지 않는다."""
+
+
 def check_template_name(name: str) -> str:
+    if name in RESERVED_NAMES:
+        raise TemplateError(f"템플릿 이름으로 쓸 수 없다(화면 주소와 겹친다): {name}")
     if TEMPLATE_NAME_PATTERN.fullmatch(name) is None:
         raise TemplateError(
             "템플릿 이름은 한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄로 1~60자다"
@@ -79,7 +85,12 @@ class TemplateStore:
         path = self._path(name)
         if not path.is_file():
             raise TemplateError(f"템플릿이 없다: {name}({path})")
-        return ProposalTemplate(name, path.read_text(encoding="utf-8"))
+        try:
+            return ProposalTemplate(name, path.read_text(encoding="utf-8"))
+        except UnicodeDecodeError as error:
+            raise TemplateError(
+                f"템플릿 파일이 UTF-8 글이 아니다: {name}. 편집기에서 UTF-8로 다시 저장한다"
+            ) from error
 
     def write(
         self, template: ProposalTemplate, *, create: bool, base_hash: str | None = None
@@ -106,10 +117,15 @@ class TemplateStore:
             Path(temporary).unlink(missing_ok=True)
             raise
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str, *, base_hash: str | None = None) -> None:
+        """지운다. base_hash를 주면 화면이 본 글과 지금 글이 같을 때만 지운다."""
         path = self._path(name)
         if not path.is_file():
             raise TemplateError(f"템플릿이 없다: {name}")
+        if base_hash is not None and self.read(name).content_hash != base_hash:
+            raise TemplateChangedError(
+                f"다른 곳에서 템플릿이 바뀌었다: {name}. 새로고침한 뒤 다시 지운다"
+            )
         path.unlink()
 
     def rename(self, old_name: str, new_name: str, *, base_hash: str) -> None:
@@ -123,6 +139,10 @@ class TemplateStore:
             raise TemplateChangedError(
                 f"다른 곳에서 템플릿이 바뀌었다: {old_name}. 새로고침한 뒤 다시 고친다"
             )
-        if new_path.exists():
-            raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {new_name}")
-        old_path.rename(new_path)
+        # 새 이름으로 하드 링크를 만든 뒤 옛 이름을 지운다. 링크는 같은 이름이 이미 있으면 실패해서,
+        # 확인과 바꾸기 사이에 다른 곳이 같은 이름을 만들어도 덮어쓰지 않는다.
+        try:
+            os.link(old_path, new_path)
+        except FileExistsError as error:
+            raise TemplateError(f"같은 이름의 템플릿이 이미 있다: {new_name}") from error
+        old_path.unlink()

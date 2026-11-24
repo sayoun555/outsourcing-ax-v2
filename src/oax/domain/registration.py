@@ -141,6 +141,12 @@ def _split_web_url(url: str) -> SplitResult:
         raise InvalidRegistrationError(
             f"공고 주소는 http:// 또는 https://로 시작하는 전체 주소여야 한다: {url!r}"
         )
+    if parts.username is not None or parts.password is not None:
+        # 계정 정보가 든 주소는 저장하면 화면 · 자동 지원에 그대로 쓰인다. 거부 문구에 주소를
+        # 되풀이하지 않는다(계정 정보가 들어 있다, ADR-070).
+        raise InvalidRegistrationError(
+            "공고 주소에 계정 정보(아이디:비밀번호@)가 들어 있다. 계정 정보를 뺀 주소를 넣는다"
+        )
     return parts
 
 

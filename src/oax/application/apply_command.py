@@ -18,13 +18,21 @@ from oax.infrastructure.run_lock import run_lock
 from oax.settings import Settings
 
 
-def apply_job(engine: Engine, settings: Settings, job_id: int) -> ApplyOutcome:
+def apply_job(
+    engine: Engine, settings: Settings, job_id: int, *, confirmed_not_submitted: bool = False
+) -> ApplyOutcome:
     """확인이 막히면 ApplyRefusedError, 다른 자동 지원이 돌면 RunLockedError다."""
     catalog = load_catalog(settings.portfolios_path)
     mode = settings.apply_submit_mode
     with Session(engine) as session:
         # 브라우저를 열기 전에 한 번 확인한다(설정 · 상태 · 제출 기록 · 금액).
-        prepare_apply(session, job_id, enabled=settings.apply_enabled, catalog=catalog)
+        prepare_apply(
+            session,
+            job_id,
+            enabled=settings.apply_enabled,
+            catalog=catalog,
+            confirmed_not_submitted=confirmed_not_submitted,
+        )
         site = Site(session.get_one(Job, job_id).site)
     with (
         run_lock(settings.run_lock_path.with_name("oax-apply.lock")),
@@ -38,4 +46,5 @@ def apply_job(engine: Engine, settings: Settings, job_id: int) -> ApplyOutcome:
             mode=mode,
             catalog=catalog,
             now=utc_now(),
+            confirmed_not_submitted=confirmed_not_submitted,
         )

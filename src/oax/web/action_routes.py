@@ -5,6 +5,7 @@
 입력 형식은 400이다.
 """
 
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request, Response, UploadFile
@@ -23,13 +24,20 @@ from oax.application.decisions import (
 from oax.application.intake import register_job
 from oax.application.templates import TemplateStore
 from oax.domain.job import JobStatus, Site
-from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
+from oax.domain.registration import (
+    MAX_ATTACHMENT_BYTES,
+    AttachmentFile,
+    InvalidRegistrationError,
+    JobRegistration,
+)
 from oax.settings import Settings
 from oax.web.render import templates
 
 router = APIRouter()
 
 ANSWER_FIELD_PREFIX = "answer__"
+MAX_ATTACHMENTS = 10
+"""수동 등록 한 번에 받는 첨부 수(S5)."""
 
 
 def _refused(request: Request, message: str, status_code: int) -> Response:
@@ -82,11 +90,16 @@ def decision(
     portfolio: Annotated[list[str] | None, Form()] = None,
     bid_price: Annotated[str, Form()] = "",
     bid_period: Annotated[str, Form()] = "",
+    proposal_id: Annotated[str, Form()] = "",
+    proposal_version: Annotated[str, Form()] = "",
 ) -> Response:
     try:
         target = JobStatus(decision)
         price = _optional_number(bid_price)
         period = _optional_number(bid_period)
+        seen = (
+            (int(proposal_id), int(proposal_version)) if proposal_id and proposal_version else None
+        )
     except ValueError:
         return _refused(request, "결정 · 금액 · 기간의 형식이 맞지 않다(금액과 기간은 숫자)", 400)
     return _act(
@@ -101,14 +114,23 @@ def decision(
             portfolio_ids=portfolio or [],
             bid_price_won=price,
             bid_period_days=period,
+            proposal_seen=seen,
         ),
     )
 
 
+_NUMBER_FIELD = re.compile(r"[0-9][0-9,]{0,15}")
+
+
 def _optional_number(text: str) -> int | None:
-    """ "15,000,000" · "60" 같은 칸. 비었으면 None, 숫자가 아니면 ValueError다."""
-    digits = text.replace(",", "").strip()
-    return int(digits) if digits else None
+    """금액 · 기간 칸("15,000,000" · "60"). 비었으면 None이다. ASCII 숫자와 쉼표만 받는다
+    (전각 숫자 · 밑줄 · 부호 · 소수점 · 아주 긴 숫자는 ValueError)."""
+    text = text.strip()
+    if not text:
+        return None
+    if _NUMBER_FIELD.fullmatch(text) is None:
+        raise ValueError("숫자와 쉼표만 받는다")
+    return int(text.replace(",", ""))
 
 
 @router.post("/jobs/{job_id}/retry")
@@ -150,17 +172,19 @@ async def create_job(
 ) -> Response:
     """수동 등록 폼(A-R2.2, S5). `oax add`와 같은 규칙(JobRegistration)으로 검증한다."""
     try:
+        files = [upload for upload in attachments or [] if upload.filename]
+        if len(files) > MAX_ATTACHMENTS:
+            raise InvalidRegistrationError(f"첨부는 {MAX_ATTACHMENTS}개까지 받는다: {len(files)}개")
+        contents = []
+        for upload in files:
+            # 상한보다 1바이트만 더 읽는다. 큰 파일을 통째로 메모리에 올리지 않는다.
+            content = await upload.read(MAX_ATTACHMENT_BYTES + 1)
+            contents.append(AttachmentFile(upload.filename or "첨부", content))
         registration = JobRegistration(
             site=Site(site),
             url=url.strip() or None,
             body=body,
-            attachments=tuple(
-                [
-                    AttachmentFile(upload.filename or "첨부", await upload.read())
-                    for upload in attachments or []
-                    if upload.filename
-                ]
-            ),
+            attachments=tuple(contents),
         )
     except (InvalidRegistrationError, ValueError) as error:
         return templates.TemplateResponse(

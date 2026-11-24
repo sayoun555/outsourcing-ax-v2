@@ -320,3 +320,24 @@ def test_state_changing_request_needs_a_local_origin(engine: Engine) -> None:
     assert client.post("/dashboard", headers={"origin": "https://evil.example"}).status_code == 403
     # 허용된 출처는 Origin 검사를 지나 라우터까지 간다(이 주소에는 POST가 없어 405).
     assert client.post("/dashboard", headers={"origin": "http://127.0.0.1:8765"}).status_code == 405
+
+
+@pytest.mark.parametrize(
+    ("origin", "fetch_site", "status"),
+    [
+        ("http://localhost:3000", None, 403),  # 같은 PC의 다른 포트
+        ("http://127.0.0.1:9999", None, 403),
+        ("https://127.0.0.1:8765", None, 403),  # 이 앱은 https가 아니다
+        ("null", None, 403),
+        ("http://127.0.0.1:8765", "cross-site", 403),
+        ("http://127.0.0.1:8765", "same-site", 403),
+        ("http://127.0.0.1:8765", "same-origin", 405),  # 검사를 지나 라우터까지 간다
+        ("http://localhost:8765", None, 405),
+    ],
+)
+def test_origin_must_be_this_app_exactly(
+    engine: Engine, origin: str, fetch_site: str | None, status: int
+) -> None:
+    headers = {"origin": origin} | ({"sec-fetch-site": fetch_site} if fetch_site else {})
+
+    assert client_for(engine).post("/dashboard", headers=headers).status_code == status

@@ -22,8 +22,9 @@ def load_market(session: Session, *, today: date, days: int, site: Site | None) 
     since = today - timedelta(days=days - 1)
     since_at = datetime.combine(since, time.min)
     sites = [site] if site is not None else list(Site)
-    jobs = session.scalars(
-        select(Job).where(
+    # 본문(최대 5만 자)은 읽지 않는다. 집계에 쓰는 열만 고른다(S7).
+    rows = session.execute(
+        select(Job.site, Job.created_at, Job.source_meta).where(
             Job.source_meta.is_not(None),
             Job.created_at >= since_at,
             Job.site.in_([str(s) for s in sites]),
@@ -37,7 +38,7 @@ def load_market(session: Session, *, today: date, days: int, site: Site | None) 
         )
     ).all()
     return summarize_market(
-        [_listing(job) for job in jobs],
+        [_listing(site_name, created_at, meta) for site_name, created_at, meta in rows],
         sites=[str(s) for s in sites],
         since=since,
         until=today,
@@ -45,16 +46,16 @@ def load_market(session: Session, *, today: date, days: int, site: Site | None) 
     )
 
 
-def _listing(job: Job) -> MarketListing:
-    meta = job.source_meta or {}
+def _listing(site: str, created_at: datetime, meta: dict[str, object] | None) -> MarketListing:
+    meta = meta or {}
     skills = meta.get("skills") or []
     return MarketListing(
-        site=job.site,
-        collected_on=job.created_at.date(),
+        site=site,
+        collected_on=created_at.date(),
         category=_text(meta.get("category")),
         price_text=_text(meta.get("price_text")),
         period_text=_text(meta.get("period_text")),
-        skills=tuple(skill for skill in skills if isinstance(skill, str)),
+        skills=tuple(skill for skill in skills if isinstance(skill, str)),  # type: ignore[union-attr]
     )
 
 

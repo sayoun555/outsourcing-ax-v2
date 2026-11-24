@@ -29,6 +29,9 @@ RETRY_ACTION = "RETRY"
 PROPOSAL_EDIT_ACTION = "PROPOSAL_EDIT"
 
 DECISIONS = (JobStatus.APPLY, JobStatus.REJECT, JobStatus.PENDING)
+MAX_BID_PRICE_WON = 10_000_000_000
+"""지원 금액 상한(100억 원). 자릿수 오타가 자동 지원 폼에 들어가지 않게 한다."""
+MAX_BID_PERIOD_DAYS = 3_650
 
 
 class ActionRefusedError(ValueError):
@@ -104,6 +107,7 @@ def decide(
     portfolio_ids: Sequence[str] = (),
     bid_price_won: int | None = None,
     bid_period_days: int | None = None,
+    proposal_seen: tuple[int, int] | None = None,
 ) -> None:
     """결정을 기록한다. 지원이면 지원 폼에 넣을 금액(원) · 기간(일)을 함께 받는다. 자동 지원이 이
     값을 쓰고, 사람이 직접 지원하면 비워 둘 수 있다(ADR-063)."""
@@ -117,9 +121,17 @@ def decide(
             raise ActionRefusedError(
                 '지원하려면 "AI 초안을 직접 검토 · 수정함"을 확인한다(AI 생성물 표시, D19)'
             )
-        for name, value in (("지원 금액", bid_price_won), ("기간", bid_period_days)):
-            if value is not None and value <= 0:
-                raise ActionRefusedError(f"{name}은 0보다 커야 한다: {value}")
+        if proposal is not None and proposal_seen != (proposal.id, proposal.version):
+            # 사람이 본(검토한) 제안서와 지금 제안서가 같아야 지원한다(ADR-070).
+            raise VersionConflictError(
+                "화면을 연 뒤 제안서가 바뀌었다. 새로고침해 지금 제안서를 확인한 뒤 지원한다"
+            )
+        for name, value, upper in (
+            ("지원 금액", bid_price_won, MAX_BID_PRICE_WON),
+            ("기간", bid_period_days, MAX_BID_PERIOD_DAYS),
+        ):
+            if value is not None and not 0 < value <= upper:
+                raise ActionRefusedError(f"{name}은 1~{upper:,}이다: {value:,}")
         detail |= {
             "ai_reviewed": ai_reviewed,
             "proposal_id": proposal.id if proposal else None,

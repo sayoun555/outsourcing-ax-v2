@@ -5,6 +5,7 @@
   <div><p class="crumb"><a href="/templates">템플릿</a></p><h1>{{ template.name if template else '새 템플릿' }}</h1></div>
   {% if template %}
   <form method="post" action="/templates/{{ template.name }}/delete" onsubmit="return confirm('템플릿 파일을 지운다. 되돌릴 수 없다.')">
+    <input type="hidden" name="base_hash" value="{{ base_hash or template.content_hash }}">
     <button class="button" type="submit">지우기</button>
   </form>
   {% endif %}
@@ -13,7 +14,7 @@
   {% if error %}<p class="notice warn">{{ error }}</p>{% endif %}
   {% if template %}
   <form class="card form" method="post" action="/templates/{{ template.name }}">
-    <input type="hidden" name="base_hash" value="{{ template.content_hash }}">
+    <input type="hidden" name="base_hash" value="{{ base_hash or template.content_hash }}">
     <label class="field">이름(한글 · 영문 소문자 · 숫자 · 하이픈 · 밑줄) <input type="text" name="new_name" value="{{ new_name or template.name }}" required></label>
     <label class="field">글 <textarea name="text" rows="24">{{ template.text }}</textarea></label>
     <div class="button-row"><button class="button primary" type="submit">저장</button></div>

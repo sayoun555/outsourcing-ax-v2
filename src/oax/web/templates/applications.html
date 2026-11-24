@@ -29,6 +29,13 @@
     </tbody>
   </table>
 </section>
+{% if page_count > 1 %}
+<nav class="pager" aria-label="페이지">
+  {% if page > 1 %}<a class="button" href="?page={{ page - 1 }}">이전</a>{% endif %}
+  <span>{{ page }} / {{ page_count }}</span>
+  {% if page < page_count %}<a class="button" href="?page={{ page + 1 }}">다음</a>{% endif %}
+</nav>
+{% endif %}
 {% endif %}
 </div>
 {% endblock %}

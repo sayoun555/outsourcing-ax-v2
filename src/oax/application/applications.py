@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -179,19 +179,32 @@ class ApplicationRow:
     site: str
 
 
-def load_applications(session: Session) -> tuple[list[ApplicationRow], dict[str, int]]:
-    """지원 이력 목록(최근 제출부터)과 결과별 수."""
+APPLICATIONS_PAGE_SIZE = 20
+
+
+def load_applications(
+    session: Session, *, page: int = 1
+) -> tuple[list[ApplicationRow], dict[str, int], int, int]:
+    """(한 페이지의 지원 이력(최근 제출부터), 결과별 수, 페이지, 페이지 수)."""
+    counts = dict.fromkeys(RESULTS, 0)
+    for result, count in session.execute(
+        select(Application.result, func.count(Application.id)).group_by(Application.result)
+    ):
+        counts[result] = count
+    total = sum(counts.values())
+    page_count = max(1, -(-total // APPLICATIONS_PAGE_SIZE))
+    page = min(max(page, 1), page_count)
     rows = session.execute(
         select(Application, Job)
         .join(Job, Job.id == Application.job_id)
-        .order_by(Application.submitted_at.desc())
+        .order_by(Application.submitted_at.desc(), Application.id.desc())
+        .offset((page - 1) * APPLICATIONS_PAGE_SIZE)
+        .limit(APPLICATIONS_PAGE_SIZE)
     ).all()
-    counts = dict.fromkeys(RESULTS, 0)
-    listing = []
-    for application, job in rows:
-        counts[application.result] = counts.get(application.result, 0) + 1
-        listing.append(ApplicationRow(application, display_title(job), job.site))
-    return listing, counts
+    listing = [
+        ApplicationRow(application, display_title(job), job.site) for application, job in rows
+    ]
+    return listing, counts, page, page_count
 
 
 def result_summary(counts: Mapping[str, int]) -> dict[str, Any]:

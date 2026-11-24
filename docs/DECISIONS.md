@@ -2255,3 +2255,41 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 내보낼 때 기존 파일에 덧붙이기: 사람이 고치던 파일과 섞인다.
 
 **고칠 곳**: 구성 요소 "평가 실행기"(이 ADR 번호), `src/oax/eval/run.py` · `gold.py`(null 판정) · `metrics.py` · `judge.py`, `src/oax/application/pipeline_steps.py`(`segment_from` 공개), `src/oax/cli.py`(`oax eval export · run`), `tests/test_eval_run.py`
+
+### ADR-070 일괄 검증 ① 웹 검토: 출처는 정확히 맞추고, 결재는 본 제안서에만, 제출 버튼을 누른 뒤 실패하면 사람이 확인할 때까지 다시 돌지 않는다 — 2026-11-24 확정
+
+**배경**: 일괄 검증(ADR-033 · ADR-041)에서 독립 검토 넷을 돌렸다. 웹 검토는 높음 1 · 중간 4 · 낮음 7을 냈다. 하네스 기능 원장 메모에 남아 있던 "공고 주소의 계정 정보" 건도 함께 정리했다. 하나씩 다시 재현해 보고 맞는 것만 고쳤다.
+
+**결정**
+1. **출처 검사**: Origin은 `http://127.0.0.1:<포트>` 또는 `http://localhost:<포트>`와 정확히 같아야 한다(앞부분 일치는 안 됨). Origin이 없으면 `Sec-Fetch-Site`가 `same-origin` · `none`일 때만 받는다.
+2. **본 제안서에만 결재**: 지원(APPLY) 결정은 화면이 보여 준 제안서의 id · version(`proposal_seen`)을 함께 보내야 하고, DB와 다르면 409다. 제안서 칸을 고치고 저장하지 않은 채 지원을 누르면 `forms.js`가 막는다.
+3. **템플릿 삭제**: 결재 대기 중인 공고가 요청한 템플릿은 지우지 않는다. 지울 때도 연 때의 내용 지문(base_hash)이 같아야 한다.
+4. **거부된 저장**: 저장이 거부되면 화면은 처음 연 때의 base_hash를 그대로 들고 있는다(고친 글의 지문으로 바꾸지 않는다). 다음 저장이 남의 수정을 덮지 않게 하려는 것이다.
+5. **목록 크기**: 완료 탭은 최신 것부터 보인다. 지원 이력은 20건씩 쪽을 나눈다. 시장 대시보드는 필요한 열만 읽는다.
+6. **입력 형식 오류**: FastAPI의 검증 오류도 오류 화면(400)으로 보인다. JSON 원문을 보이지 않는다.
+7. **금액 · 기간**: 입찰 금액은 `[0-9][0-9,]{0,15}`만 받는다. 상한은 100억 원 · 3,650일이다.
+8. **UTF-8이 아닌 템플릿**: 앱을 멈추지 않고 "UTF-8로 저장한다"고 알린다.
+9. **두 번 제출 막기**
+   - 지원기가 제출 버튼을 누른 뒤 실패하면 감사 로그에 `submit_clicked: true`를 남긴다. 사이트가 그 지원을 받았는지 모르는 상태다.
+   - 그 뒤의 자동 지원은 사람이 "사이트에서 지원 안 됨 확인"(웹 체크 상자 · `oax apply --confirmed-not-submitted`)을 해야 돈다.
+   - 자동 지원이 도는 동안에는 "사이트에서 직접 지원했음" 기록을 받지 않는다(409). 그 단추도 감춘다.
+10. **예약 이름**: 템플릿 이름 `new`는 `/templates/new` 주소와 겹쳐서 받지 않는다.
+11. **첨부**: 한 번에 10개까지 받는다. 파일마다 크기 상한까지만 읽는다(넘으면 거부).
+12. **이름 바꾸기**: `os.link` 뒤 옛 이름을 지운다. 같은 이름의 파일이 생겨도 덮지 않는다(기존 `rename`은 덮었다).
+13. **공고 주소의 계정 정보**: `https://아이디:비밀번호@…` 꼴의 주소는 등록을 거부한다. 거부 문구에도 주소를 되풀이하지 않는다(기능 원장 메모 건).
+
+**누가**: 에이전트 결정(검토 결과 재현, COMMON §1 · §3, ADR-036 · ADR-037 · ADR-053 · ADR-057, S9).
+
+**이유**
+- 1: 앞부분만 맞추면 `http://127.0.0.1:8765.evil.example`이 통과한다. 사이트를 바꾸는 요청은 지원 제출까지 이어지므로 정확히 맞춘다.
+- 2: 다른 창에서 초안을 다시 만든 뒤, 예전 화면에서 지원을 누르면 보지 않은 제안서가 나간다. 결재는 "무엇을 승인했는가"가 남아야 한다.
+- 9: 누른 뒤 창이 닫히거나 응답이 늦으면 결과를 모른다. 다시 돌리면 같은 공고에 두 번 지원할 수 있다. 사이트 화면만 보고 판정하면 놓칠 수 있다(이미 지원 표시가 늦게 그려지는 경우). 그래서 사람이 한 번 확인하게 한다. 실패해도 누르기 전이면 막지 않는다(시험).
+- 나머지는 실제로 앱이 멈추거나(6 · 8), 남의 수정을 덮거나(3 · 4 · 12), 기록이 틀어지는(5 · 7 · 10 · 11) 경로를 막는다.
+
+**버린 선택지**
+- 9를 "다시 돌 때 사이트에서 이미 지원 표시를 보고 판단"으로만: 표시를 못 찾으면 두 번 낸다. 화면 판정은 그대로 두되 사람 확인을 앞에 둔다.
+- 9를 "누른 뒤 실패면 제출로 기록": 실제로 안 나간 지원이 "제출함"이 되고 이후 지원이 막힌다.
+- 2를 "결재 때 제안서를 다시 보여 주고 한 번 더 확인": 클릭이 늘고, 다른 창 문제는 그대로다.
+- 12를 "있으면 확인 뒤 rename": 확인과 바꾸기 사이에 생긴 파일을 덮는다.
+
+**고칠 곳**: `src/oax/web/app.py`(출처 · 검증 오류) · `action_routes.py`(proposal_seen · 첨부 · 금액) · `template_routes.py` · `application_routes.py` · `apply_routes.py` · `static/forms.js` · `templates/job.html` · `applications.html` · `template_edit.html`, `src/oax/application/auto_apply.py`(`clicked_then_failed`) · `apply_command.py` · `decisions.py` · `templates.py` · `template_rename.py` · `inbox.py` · `market.py` · `applications.py`, `src/oax/infrastructure/appliers/common.py` · `wishket.py` · `freemoa.py`(`submit_clicked`), `src/oax/domain/registration.py`, `src/oax/cli.py`(`--confirmed-not-submitted`), 시험 `tests/test_web_actions.py` · `test_templates_web.py` · `test_apply_wishket.py` · `test_market_dashboard.py` · `test_intake.py`

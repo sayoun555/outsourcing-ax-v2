@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 
-from oax.application.template_rename import rename_template
+from oax.application.template_rename import delete_template, rename_template
 from oax.application.templates import (
     ProposalTemplate,
     TemplateChangedError,
@@ -44,7 +44,11 @@ def template_list(request: Request) -> Response:
     settings: Settings = request.app.state.settings
     items = []
     for name in store.names():
-        text = store.read(name).text
+        try:
+            text = store.read(name).text
+        except TemplateError:
+            items.append({"name": name, "preview": "읽을 수 없는 파일(UTF-8 아님)", "chars": 0})
+            continue
         first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
         items.append({"name": name, "preview": first_line[:80], "chars": len(text)})
     return _page(
@@ -114,16 +118,34 @@ def template_save(
         return _page(
             request,
             "template_edit.html",
-            {"template": ProposalTemplate(name, text), "error": str(error), "new_name": target},
+            {
+                "template": ProposalTemplate(name, text),
+                "error": str(error),
+                "new_name": target,
+                # 화면이 처음 본 글의 지문을 그대로 둔다. 보낸 글의 지문으로 바꾸면 다시 보낼 때
+                # "다른 곳에서 바뀜"으로 잘못 막힌다.
+                "base_hash": base_hash,
+            },
             status_code=400,
         )
     return RedirectResponse(f"/templates/{target}", status_code=303)
 
 
 @router.post("/templates/{name}/delete")
-def template_delete(request: Request, name: str) -> Response:
+def template_delete(
+    request: Request, name: str, base_hash: Annotated[str, Form()] = ""
+) -> Response:
+    settings: Settings = request.app.state.settings
     try:
-        _store(request).delete(name)
+        delete_template(
+            request.app.state.engine,
+            _store(request),
+            name,
+            base_hash=base_hash,
+            default_template=settings.default_template,
+        )
+    except TemplateChangedError as error:
+        return _page(request, "error.html", {"message": str(error)}, status_code=409)
     except TemplateError as error:
-        return _page(request, "error.html", {"message": str(error)}, status_code=404)
+        return _page(request, "error.html", {"message": str(error)}, status_code=409)
     return RedirectResponse("/templates", status_code=303)

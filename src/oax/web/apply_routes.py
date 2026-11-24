@@ -7,8 +7,9 @@
 
 import threading
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -50,7 +51,9 @@ def start_in_thread(work: Callable[[], None]) -> None:
 
 
 @router.post("/jobs/{job_id}/auto-apply")
-def auto_apply(request: Request, job_id: int) -> Response:
+def auto_apply(
+    request: Request, job_id: int, confirmed_not_submitted: Annotated[bool, Form()] = False
+) -> Response:
     settings: Settings = request.app.state.settings
     engine = request.app.state.engine
     jobs: ApplyJobs = request.app.state.apply_jobs
@@ -61,6 +64,7 @@ def auto_apply(request: Request, job_id: int) -> Response:
                 job_id,
                 enabled=settings.apply_enabled,
                 catalog=load_catalog(settings.portfolios_path),
+                confirmed_not_submitted=confirmed_not_submitted,
             )
     except (ApplyRefusedError, InvalidPortfolioError) as error:
         return templates.TemplateResponse(
@@ -73,7 +77,7 @@ def auto_apply(request: Request, job_id: int) -> Response:
     def work() -> None:
         note = None
         try:
-            runner(engine, settings, job_id)
+            runner(engine, settings, job_id, confirmed_not_submitted=confirmed_not_submitted)
         except (ApplyRefusedError, RunLockedError) as error:
             note = str(error)
         except Exception as error:

@@ -170,6 +170,8 @@ def test_apply_with_a_draft_needs_the_ai_review_check(engine: Engine, client: Te
             "decision": "APPLY",
             "ai_reviewed": "true",
             "portfolio": ["booking-web", "ble-app"],
+            "proposal_id": 1,
+            "proposal_version": 1,
         },
         headers=ORIGIN,
     )
@@ -385,3 +387,120 @@ def test_post_without_local_origin_is_refused(engine: Engine, client: TestClient
 
     assert response.status_code == 403
     assert job_row(engine, job_id).status == "NEEDS_APPROVAL"
+
+
+def test_apply_needs_the_proposal_version_the_human_saw(engine: Engine, client: TestClient) -> None:
+    """화면을 연 뒤 제안서가 바뀌었으면(다른 탭 저장 · 새 초안) 지원하지 않는다(ADR-070)."""
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+    form = {"version": 1, "decision": "APPLY", "ai_reviewed": "true"}
+
+    missing = client.post(f"/jobs/{job_id}/decision", data=form, headers=ORIGIN)
+    stale = client.post(
+        f"/jobs/{job_id}/decision",
+        data=form | {"proposal_id": 1, "proposal_version": 0},
+        headers=ORIGIN,
+    )
+
+    assert missing.status_code == 409 and stale.status_code == 409
+    assert "제안서가 바뀌었다" in stale.text
+    assert job_row(engine, job_id).status == "DRAFTED"
+    assert 'name="proposal_version" value="1"' in client.get(f"/jobs/{job_id}").text
+
+
+# 일괄 검증에서 나온 고침(ADR-070)
+
+
+@pytest.mark.parametrize("bad", ["1_000", "１２３", "1" * 20, "-5", "1.5"])
+def test_bid_numbers_take_ascii_digits_and_commas_only(
+    engine: Engine, client: TestClient, bad: str
+) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(
+        f"/jobs/{job_id}/decision",
+        data={"version": 1, "decision": "APPLY", "bid_price": bad},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+    assert job_row(engine, job_id).status == "NEEDS_APPROVAL"
+
+
+def test_bid_upper_limits(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+
+    response = client.post(
+        f"/jobs/{job_id}/decision",
+        data={"version": 1, "decision": "APPLY", "bid_price": "50,000,000,000"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 409 and "지원 금액은 1~10,000,000,000" in response.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "data"),
+    [
+        ("post", "/jobs/1/decision", {"decision": "APPLY"}),  # version 빠짐
+        ("post", "/jobs/1/decision", {"version": "x", "decision": "APPLY"}),
+        ("get", "/jobs/abc", None),
+        ("get", "/inbox?page=x", None),
+        ("get", "/dashboard?days=abc", None),
+    ],
+)
+def test_malformed_input_shows_the_error_page(
+    client: TestClient, method: str, path: str, data: dict[str, str] | None
+) -> None:
+    response = (
+        getattr(client, method)(path, data=data, headers=ORIGIN)
+        if data
+        else getattr(client, method)(path)
+    )
+
+    assert response.status_code == 400
+    assert "입력 형식이 맞지 않다" in response.text
+    assert response.headers["content-type"].startswith("text/html")
+
+
+def test_too_many_attachments_are_refused(client: TestClient) -> None:
+    pdf = (ATTACHMENTS / "proposal-request.pdf").read_bytes()
+    files = [("attachments", (f"f{n}.pdf", pdf, "application/pdf")) for n in range(11)]
+
+    response = client.post(
+        "/jobs", data={"site": "wishket", "body": "본문"}, files=files, headers=ORIGIN
+    )
+
+    assert response.status_code == 400 and "10개까지" in response.text
+
+
+def test_done_tab_shows_newest_first_and_history_is_paged(
+    engine: Engine, client: TestClient
+) -> None:
+    from datetime import datetime
+
+    from oax.application.applications import APPLICATIONS_PAGE_SIZE
+    from oax.infrastructure.db.models import Application
+
+    ids = [add_job(engine, "REJECT", title=f"끝난 {n}") for n in range(3)]
+    done = client.get("/inbox?tab=done").text
+    with Session(engine) as session, session.begin():
+        for number in range(APPLICATIONS_PAGE_SIZE + 2):
+            job_id = add_job(engine, "APPLY", title=f"지원 {number}")
+            session.add(
+                Application(
+                    job_id=job_id,
+                    submit_mode="self",
+                    portfolio_ids=[],
+                    submitted_at=datetime(2026, 11, 1 + number % 20),
+                    result="submitted",
+                    version=1,
+                )
+            )
+
+    first = client.get("/applications").text
+    second = client.get("/applications?page=2").text
+
+    assert done.index("끝난 2") < done.index("끝난 0")
+    assert first.count('class="job-link"') == APPLICATIONS_PAGE_SIZE
+    assert "1 / 2" in first and second.count('class="job-link"') == 2
+    assert ids

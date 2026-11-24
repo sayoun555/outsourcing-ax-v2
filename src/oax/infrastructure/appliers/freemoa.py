@@ -118,16 +118,21 @@ def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
         return failed(page, screenshots_dir, label, "제출 버튼을 찾지 못했다")
     try:
         button.first.evaluate("element => element.click()")
+    except PlaywrightError as error:
+        reason = f"제출 버튼을 누르지 못했다({type(error).__name__})"
+        return failed(page, screenshots_dir, label, reason)
+    # 이 뒤로는 사이트가 제출을 받았을 수 있다. 실패해도 "누른 뒤"로 남긴다.
+    try:
         page.wait_for_timeout(500)
         confirm = page.locator(_CONFIRM)
         if confirm.count() > 0 and confirm.first.is_visible():
             confirm.first.click()
     except PlaywrightError as error:
-        reason = f"제출 버튼을 누르지 못했다({type(error).__name__})"
-        return failed(page, screenshots_dir, label, reason)
+        reason = f"확인 창을 누르지 못했다({type(error).__name__})"
+        return failed(page, screenshots_dir, label, reason, submit_clicked=True)
     if wait_until(page, _shows_success, _RESULT_MS):
-        return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다")
+        return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다", submit_clicked=True)
     shown = page.locator(f"{_ERROR} >> visible=true").all_inner_texts()
     errors = [text.strip() for text in shown if text.strip()]
     reason = "제출 결과를 확인하지 못했다" + (f": {errors[0][:80]}" if errors else "")
-    return failed(page, screenshots_dir, label, reason)
+    return failed(page, screenshots_dir, label, reason, submit_clicked=True)
