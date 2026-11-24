@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block back %}/dashboard{% endblock %}
 {% block title %}결재함{% endblock %}
 {% block content %}
 {% set f = listing.filters %}
@@ -64,7 +65,7 @@
 <section class="card"><p class="muted">{% if f.active %}거르기에 맞는 공고가 없다.{% else %}이 탭에 공고가 없다.{% endif %}</p></section>
 {% else %}
 <section class="card flush">
-  <table class="table">
+  <table class="table list-table">
     <thead>
       <tr>
         <th scope="col">공고</th>
@@ -86,10 +87,10 @@
           {% if row.summary %}<p class="row-note">{{ row.summary }}</p>{% endif %}
           {% if row.failure_reason %}<p class="row-note">{{ row.failure_reason }}</p>{% endif %}
         </td>
-        <td>{{ status_labels.get(row.status, row.status) }}</td>
-        <td class="num">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
-        <td class="num">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
-        <td class="num">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
+        <td class="meta" data-label="상태">{{ status_labels.get(row.status, row.status) }}</td>
+        <td class="num meta" data-label="마감">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
+        <td class="num meta" data-label="적합도">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
+        <td class="num meta" data-label="v1">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

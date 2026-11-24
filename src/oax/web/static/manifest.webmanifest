@@ -1,0 +1,15 @@
+{
+  "name": "oax 외주 수주 자동화",
+  "short_name": "oax",
+  "description": "외주 공고 결재 · 대시보드",
+  "lang": "ko",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d0d0d",
+  "theme_color": "#0d0d0d",
+  "icons": [
+    { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -14,3 +14,20 @@
     }
   });
 })();
+
+// 뒤로 가기(ADR-082): 이 사이트 안에서 왔으면 브라우저 기록으로 돌아가고(거르기 · 쪽이 그대로),
+// 앱 화면처럼 기록이 없거나 다른 곳에서 왔으면 위 화면(href)으로 간다.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-back]");
+  if (!link) return;
+  let sameSite = false;
+  try {
+    sameSite = document.referrer !== "" && new URL(document.referrer).origin === location.origin;
+  } catch (error) {
+    sameSite = false;
+  }
+  if (sameSite && history.length > 1) {
+    event.preventDefault();
+    history.back();
+  }
+});

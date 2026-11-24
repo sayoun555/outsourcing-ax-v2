@@ -104,8 +104,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 24px; }
 .page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--text-secondary); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; align-items: start; }
-.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
+.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; }
 
 /* 카드 */
 .card { background: var(--surface-1); border: 1px solid var(--rule); padding: 16px 20px 20px; margin: 0; }
@@ -254,4 +254,44 @@ details > summary:hover { color: var(--text-primary); }
 .today a.card:hover { border-color: var(--axis); }
 .today a.card.hot { border-left: 3px solid var(--accent-strong); }
 .section-head { margin-top: 8px; }
+
+/* 뒤로 가기(ADR-082): 앱 화면(홈 화면에 추가)에는 브라우저 뒤로 단추가 없다 */
+.back {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; margin-left: -8px;
+  color: #ffffff; text-decoration: none; font-size: 22px; line-height: 1;
+}
+.back:hover { color: var(--accent); }
+
+/* 앱 화면: 아이폰 노치 · 홈 막대를 피한다(viewport-fit=cover) */
+.app-header { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
+main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+
+/* 휴대폰(ADR-082) */
+@media (max-width: 720px) {
+  .app-header { gap: 12px; padding-left: 12px; padding-right: 12px; }
+  .app-header nav { gap: 16px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  .app-header nav::-webkit-scrollbar { display: none; }
+  .app-header form .button { padding: 4px 8px; font-size: 13px; }
+  main { padding: 16px 12px calc(24px + env(safe-area-inset-bottom)); }
+  .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .page-head h1 { white-space: nowrap; }
+  .page-head > .button-row { width: 100%; }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat-value { font-size: 22px; }
+  .card { padding: 12px 14px 14px; }
+  .seg { display: flex; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+  .seg a { flex: 0 0 auto; }
+  .filters .field { flex: 1 1 calc(50% - 12px); }
+  .filters .field select, .filters .field input[type="text"] { width: 100%; }
+  /* 결재함 표 → 카드 목록 */
+  .list-table thead { display: none; }
+  .list-table, .list-table tbody, .list-table tr, .list-table td { display: block; width: 100%; }
+  .list-table tr { padding: 12px 14px; border-bottom: 1px solid var(--grid); }
+  .list-table td, .card.flush .list-table td:first-child, .card.flush .list-table td:last-child { padding: 0; border: none; }
+  .list-table td.meta { display: inline-block; width: auto; margin: 6px 12px 0 0; font-size: 13px; color: var(--text-secondary); text-align: left; }
+  .list-table td.meta::before { content: attr(data-label) " "; color: var(--text-muted); }
+  .table-scroll { overflow-x: auto; }
+  .card { overflow-x: auto; }
+}
 

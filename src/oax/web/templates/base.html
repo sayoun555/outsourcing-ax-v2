@@ -2,13 +2,24 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="oax">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <title>{% block title %}oax{% endblock %} · 외주 수주 자동화</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 {% from "_mascot.html" import mascot %}
-<body>
+{# 뒤로 가기가 갈 곳(앞 화면 기록이 없을 때, ADR-082). 메인(대시보드)에는 없다. #}
+<body data-back="{% block back %}{% endblock %}">
   <header class="app-header">
+    {% set back_href = self.back() | trim %}
+    {% if back_href %}<a class="back" href="{{ back_href }}" data-back aria-label="뒤로">&#8592;</a>{% endif %}
     <a class="app-name" href="/" aria-label="메인(대시보드)으로">{{ mascot(24) }}oax</a>
     <nav aria-label="화면">
       <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
