@@ -23,6 +23,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
+from oax.application.job_records import job_state, store_state
 from oax.application.pipeline_steps import (
     STEPS,
     LlmBudget,
@@ -30,7 +31,7 @@ from oax.application.pipeline_steps import (
     Step,
     StepFailure,
 )
-from oax.domain.job import Actor, JobFailure, JobState, JobStatus
+from oax.domain.job import Actor, JobState, JobStatus
 from oax.infrastructure.db.models import AuditLogEntry, Job
 
 DEFAULT_MAX_LLM_CALLS = 20
@@ -141,9 +142,11 @@ def _run_step(
             if JobStatus(job.status) is not status:
                 raise StaleDataError("다른 곳에서 상태가 바뀌었다")
             target = save(session, job)
-            if status is not JobStatus.SCORED:
+            if status is JobStatus.SCORED:
+                # 정책 응용이 전이와 감사 로그를 남겼다. 실패 기록만 지운다.
+                store_state(job, JobState(JobStatus(job.status)))
+            else:
                 _move(session, job, status, target)
-            _clear_failure(job)
     except StaleDataError:
         report.conflicts.append(job_id)
         return False
@@ -152,8 +155,8 @@ def _run_step(
 
 
 def _move(session: Session, job: Job, current: JobStatus, target: JobStatus) -> None:
-    next_state = _state_of(job).move_to(target, Actor.PIPELINE)
-    job.status = next_state.status
+    next_state = job_state(job).move_to(target, Actor.PIPELINE)
+    store_state(job, next_state)
     session.add(
         AuditLogEntry(
             job_id=job.id,
@@ -165,21 +168,6 @@ def _move(session: Session, job: Job, current: JobStatus, target: JobStatus) -> 
     )
 
 
-def _state_of(job: Job) -> JobState:
-    failure = None
-    if job.failure_stage is not None:
-        failure = JobFailure(
-            JobStatus(job.failure_stage), job.failure_attempts or 1, job.failure_reason or "?"
-        )
-    return JobState(JobStatus(job.status), failure)
-
-
-def _clear_failure(job: Job) -> None:
-    job.failure_stage = None
-    job.failure_attempts = None
-    job.failure_reason = None
-
-
 def _record_failure(
     engine: Engine, job_id: int, status: JobStatus, reason: str, report: RunReport
 ) -> None:
@@ -188,12 +176,9 @@ def _record_failure(
             job = session.get_one(Job, job_id)
             if JobStatus(job.status) is not status:
                 raise StaleDataError("다른 곳에서 상태가 바뀌었다")
-            failed = _state_of(job).fail(reason, Actor.PIPELINE)
+            failed = job_state(job).fail(reason, Actor.PIPELINE)
             assert failed.failure is not None
-            job.status = failed.status
-            job.failure_stage = failed.failure.stage
-            job.failure_attempts = failed.failure.attempts
-            job.failure_reason = failed.failure.reason
+            store_state(job, failed)
             session.add(
                 AuditLogEntry(
                     job_id=job_id,
@@ -222,9 +207,7 @@ def _close_overdue(engine: Engine, today: date, report: RunReport) -> None:
             with Session(engine) as session, session.begin():
                 job = session.get_one(Job, job_id)
                 current = JobStatus(job.status)
-                next_state = _state_of(job).move_to(JobStatus.OVER, Actor.PIPELINE)
-                job.status = next_state.status
-                _clear_failure(job)
+                store_state(job, job_state(job).move_to(JobStatus.OVER, Actor.PIPELINE))
                 session.add(
                     AuditLogEntry(
                         job_id=job_id,

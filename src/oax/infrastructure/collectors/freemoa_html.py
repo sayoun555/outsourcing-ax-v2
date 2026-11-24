@@ -73,6 +73,16 @@ class FreemoaParser:
     def parse_detail(self, html: str, *, today: date) -> ListingDetail:
         return parse_detail_page(html, today=today)
 
+    def closed_reason(self, html: str, *, today: date) -> str | None:
+        """상세가 지원 마감을 보이거나 마감일이 지났으면 그 이유. 로그인 여부는 보지 않는다(마감
+        표시는 로그인하지 않아도 보인다)."""
+        if any(mark in html for mark in _CLOSED_MARKS):
+            return "마감된 공고"
+        deadline = _deadline(parse_html(html), html, today)
+        if deadline is not None and deadline < today:
+            return "마감일 지남"
+        return None
+
     def parse_apply_form(self, html: str) -> tuple[CustomQuestion, ...]:
         # 프리모아 지원 폼에는 추가 질문 칸이 없다(v1도 읽지 않았다). 페이지 가져오기가 폼을
         # 열지 않으므로 여기에 오지 않는다.

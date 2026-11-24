@@ -133,6 +133,9 @@ class WishketParser:
     def parse_apply_form(self, html: str) -> tuple[CustomQuestion, ...]:
         return parse_apply_form(html)
 
+    def closed_reason(self, html: str, *, today: date) -> str | None:
+        return closed_reason(html)
+
 
 # 목록
 
@@ -317,6 +320,25 @@ def parse_client_info(html: str) -> dict[str, bool | int | float]:
     if total_amount is not None:
         info["completed_amount_10k_won"] = int(total_amount["value"].replace(",", ""))
     return info
+
+
+# 마감 확인
+
+
+_CLOSED_PAGE_PHRASES = ("마감된 프로젝트", "종료된 프로젝트")
+_DELETED_PAGE_SELECTOR = ".error-page, .not-found"
+
+
+def closed_reason(html: str) -> str | None:
+    """상세 페이지가 마감 · 삭제를 보이면 그 이유(v1 scraper.fetch_single_wishket_project의 판정).
+    열려 있으면 None이다."""
+    document = parse_html(html)
+    if document.select_one(_DELETED_PAGE_SELECTOR) is not None:
+        return "삭제된 공고"
+    text = inline_text(document) or ""
+    if any(phrase in text for phrase in _CLOSED_PAGE_PHRASES):
+        return "마감된 공고"
+    return None
 
 
 # 지원 폼

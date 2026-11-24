@@ -3,7 +3,7 @@
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
 한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
 `oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16),
-`oax stats`(처리 현황, A-R4.3)이다.
+`oax stats`(처리 현황, A-R4.3), `oax schedule`(주기 수집 · 마감 확인, E7)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -33,6 +33,8 @@ from oax.application.portfolio_catalog import (
     replace_portfolio,
 )
 from oax.application.run_command import RunRefusedError, pipeline_context
+from oax.application.schedule_tasks import scheduled_tasks
+from oax.application.scheduler import Scheduler, TaskResult
 from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
@@ -110,6 +112,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="완성 정의 1을 채우지 못했으면 종료 코드 1로 끝낸다",
     )
     stats.set_defaults(run=_run_stats)
+    schedule = commands.add_parser(
+        "schedule", help="수집(6시간) · 마감 확인(1시간)을 주기로 돈다(Ctrl+C로 끈다)"
+    )
+    schedule.description = (
+        "사이트마다 수집을 6시간에 한 번(30건), 마감 확인을 1시간에 한 번(50건) 돈다. "
+        "OAX_COLLECT_ENABLED가 true일 때만 돈다. oax run과 같은 잠금을 써서 겹치지 않는다."
+    )
+    schedule.set_defaults(run=_run_schedule)
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
@@ -415,6 +425,33 @@ def _run_stats(args: argparse.Namespace) -> int:
     if args.check_completion and not stats.completion_met:
         return EXIT_INPUT_REFUSED
     return EXIT_OK
+
+
+def _run_schedule(args: argparse.Namespace) -> int:
+    import threading
+
+    settings = Settings()
+    with migrated_engine(settings.db_path) as engine:
+        tasks = scheduled_tasks(engine, settings)
+        if not tasks:
+            return _refuse(
+                "스케줄을 돌리지 않았다",
+                "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 약관 · robots를 확인하고 v1 "
+                "저장소에 비밀번호를 바꾼 뒤 켠다",
+            )
+        scheduler = Scheduler(tasks, settings.run_lock_path)
+        print("스케줄 시작: " + ", ".join(task.name for task in tasks) + " (Ctrl+C로 끈다)")
+        stop = threading.Event()
+        try:
+            scheduler.serve(stop, lambda result: print(_describe_task(result), flush=True))
+        except KeyboardInterrupt:
+            stop.set()
+    return EXIT_OK
+
+
+def _describe_task(result: TaskResult) -> str:
+    mark = "완료" if result.ok else "실패"
+    return f"[{mark}] {result.name}: {result.line}"
 
 
 WEB_HOST = "127.0.0.1"

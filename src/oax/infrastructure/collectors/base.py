@@ -111,6 +111,10 @@ class SiteParser(Protocol):
 
     def parse_apply_form(self, html: str) -> tuple[CustomQuestion, ...]: ...
 
+    def closed_reason(self, html: str, *, today: date) -> str | None:
+        """상세 페이지가 마감 · 삭제를 보이면 그 이유, 열려 있으면 None(마감 확인, E7)."""
+        ...
+
 
 @dataclass(frozen=True)
 class CollectRun:
