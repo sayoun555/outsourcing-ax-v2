@@ -31,6 +31,7 @@ from oax.domain.registration import (
     JobRegistration,
 )
 from oax.settings import Settings
+from oax.web.apply_routes import start_auto_apply
 from oax.web.render import templates
 
 router = APIRouter()
@@ -102,7 +103,7 @@ def decision(
         )
     except ValueError:
         return _refused(request, "결정 · 금액 · 기간의 형식이 맞지 않다(금액과 기간은 숫자)", 400)
-    return _act(
+    response = _act(
         request,
         job_id,
         lambda session: decide(
@@ -117,6 +118,13 @@ def decision(
             proposal_seen=seen,
         ),
     )
+    settings: Settings = request.app.state.settings
+    if response.status_code == 303 and target is JobStatus.APPLY and settings.apply_enabled:
+        # auto: 승인하면 제출까지(ADR-037). 시작하지 못한 이유는 공고 화면에 남긴다(결정은 저장됨).
+        refusal = start_auto_apply(request, job_id)
+        if refusal is not None:
+            request.app.state.apply_jobs.note(job_id, f"자동 지원을 시작하지 않았다: {refusal}")
+    return response
 
 
 _NUMBER_FIELD = re.compile(r"[0-9][0-9,]{0,15}")

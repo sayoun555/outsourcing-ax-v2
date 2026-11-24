@@ -504,3 +504,68 @@ def test_done_tab_shows_newest_first_and_history_is_paged(
     assert first.count('class="job-link"') == APPLICATIONS_PAGE_SIZE
     assert "1 / 2" in first and second.count('class="job-link"') == 2
     assert ids
+
+
+# 승인하면 자동 지원 시작(ADR-037 · ADR-076)
+
+
+def apply_client(engine: Engine, tmp_path: Path, *, enabled: bool) -> tuple[TestClient, list[int]]:
+    settings = Settings(
+        apply_enabled=enabled,
+        templates_dir=tmp_path / "templates",
+        facts_path=tmp_path / "facts.yaml",
+        portfolios_path=tmp_path / "portfolios.yaml",
+    )
+    app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
+    started: list[int] = []
+    app.state.apply_runner = lambda engine, settings, job_id, **_: started.append(job_id)
+    app.state.start_background = lambda work: work()
+    return TestClient(app, base_url="http://127.0.0.1:8765", follow_redirects=False), started
+
+
+APPROVE = {
+    "version": 1,
+    "decision": "APPLY",
+    "ai_reviewed": "true",
+    "proposal_id": 1,
+    "proposal_version": 1,
+    "bid_price": "15,000,000",
+    "bid_period": "60",
+}
+
+
+def test_approving_starts_auto_apply_when_it_is_on(engine: Engine, tmp_path: Path) -> None:
+    """auto: 결재 화면에서 승인하면 제출까지 간다(v1과 같음). 단추를 따로 누르지 않는다."""
+    job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
+    client, started = apply_client(engine, tmp_path, enabled=True)
+
+    response = client.post(f"/jobs/{job_id}/decision", data=APPROVE, headers=ORIGIN)
+
+    assert response.status_code == 303
+    assert job_row(engine, job_id).status == "APPLY"
+    assert started == [job_id]
+
+
+def test_approving_does_not_start_while_auto_apply_is_off(engine: Engine, tmp_path: Path) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
+    client, started = apply_client(engine, tmp_path, enabled=False)
+
+    client.post(f"/jobs/{job_id}/decision", data=APPROVE, headers=ORIGIN)
+
+    assert job_row(engine, job_id).status == "APPLY"
+    assert started == []
+
+
+def test_reason_is_shown_when_approval_cannot_start_auto_apply(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """결정은 저장되고, 시작하지 못한 이유(금액 없음)는 공고 화면에 보인다."""
+    job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
+    client, started = apply_client(engine, tmp_path, enabled=True)
+    form = {key: value for key, value in APPROVE.items() if key != "bid_price"}
+
+    response = client.post(f"/jobs/{job_id}/decision", data=form, headers=ORIGIN)
+
+    assert response.status_code == 303 and started == []
+    assert job_row(engine, job_id).status == "APPLY"
+    assert "자동 지원을 시작하지 않았다" in client.get(f"/jobs/{job_id}").text

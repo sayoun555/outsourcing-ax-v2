@@ -1,4 +1,7 @@
-"""웹에서 자동 지원 시작(설계 E3, ADR-063).
+"""웹에서 자동 지원 시작(설계 E3, ADR-063 · ADR-076).
+
+지원 결정(APPLY)을 저장하면 자동 지원이 켜져 있을 때 곧바로 시작한다(ADR-037: "승인하면 제출까지
+끝난다"). "자동 지원" 단추는 실패 뒤 다시 시작하거나, 켜기 전에 결정한 공고를 시작할 때 쓴다.
 
 시작 확인(설정 · 상태 · 제출 기록 · 금액)은 요청 안에서 바로 해서 거부 이유를 곧바로 보인다.
 브라우저 일은 30초~몇 분 걸려서(manual은 사람이 제출할 때까지) 뒤에서 도는 스레드에 맡긴다. 결과는
@@ -41,6 +44,10 @@ class ApplyJobs:
             self.notes.pop(job_id, None)
             return True
 
+    def note(self, job_id: int, message: str) -> None:
+        with self._lock:
+            self.notes[job_id] = message
+
     def finish(self, job_id: int, note: str | None) -> None:
         with self._lock:
             self.running.discard(job_id)
@@ -56,6 +63,18 @@ def start_in_thread(work: Callable[[], None]) -> None:
 def auto_apply(
     request: Request, job_id: int, confirmed_not_submitted: Annotated[bool, Form()] = False
 ) -> Response:
+    refusal = start_auto_apply(request, job_id, confirmed_not_submitted=confirmed_not_submitted)
+    if refusal is not None:
+        return templates.TemplateResponse(
+            request, "error.html", {"message": refusal}, status_code=409
+        )
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
+def start_auto_apply(
+    request: Request, job_id: int, *, confirmed_not_submitted: bool = False
+) -> str | None:
+    """시작 확인을 하고 브라우저 일을 뒤에서 시작한다. 시작하지 않았으면 그 이유를 돌려준다."""
     settings: Settings = request.app.state.settings
     engine = request.app.state.engine
     jobs: ApplyJobs = request.app.state.apply_jobs
@@ -72,11 +91,9 @@ def auto_apply(
         if not settings.automates(site):
             raise ApplyRefusedError(site_refusal(site))
     except (ApplyRefusedError, InvalidPortfolioError) as error:
-        return templates.TemplateResponse(
-            request, "error.html", {"message": str(error)}, status_code=409
-        )
+        return str(error)
     if not jobs.start(job_id):
-        return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+        return None  # 이미 돌고 있다
     runner = request.app.state.apply_runner
 
     def work() -> None:
@@ -92,4 +109,4 @@ def auto_apply(
             jobs.finish(job_id, note)
 
     request.app.state.start_background(work)
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return None
