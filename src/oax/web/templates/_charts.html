@@ -1,4 +1,4 @@
-{# 차트 조각. 값 · 이름은 Jinja 자동 이스케이프와 tojson(작은따옴표 속성)으로만 넣는다. #}
+{# 차트 조각(dataviz, ADR-051). 값 · 이름은 Jinja 자동 이스케이프와 tojson(작은따옴표 속성)으로만 넣는다. #}
 
 {% macro column_chart(chart, caption, unit) %}
 {% set peak = chart.columns | map(attribute='value') | max if chart.columns else 0 %}
@@ -24,7 +24,7 @@
 {% macro count_table(rows, label_header, value_header, unit) %}
 <details class="table-view">
   <summary>표로 보기</summary>
-  <table>
+  <table class="table">
     <thead><tr><th scope="col">{{ label_header }}</th><th scope="col" class="num">{{ value_header }}</th></tr></thead>
     <tbody>
     {% for row in rows %}

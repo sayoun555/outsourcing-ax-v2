@@ -9,13 +9,13 @@
 {% from "_mascot.html" import mascot %}
 <body>
   <header class="app-header">
-    <span class="app-name">{{ mascot(26) }}oax</span>
+    <span class="app-name">{{ mascot(24) }}oax</span>
     <nav aria-label="화면">
       <a href="/inbox" {% if active == 'inbox' %}aria-current="page"{% endif %}>결재함</a>
       <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>외주 시장</a>
     </nav>
   </header>
-  <main class="viz-root">
+  <main>
     {% block content %}{% endblock %}
   </main>
   <script src="{{ url_for('static', path='charts.js') }}" defer></script>

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}오류{% endblock %}
 {% block content %}
-<section class="card error-box">
-  <h1>{{ message }}</h1>
-  <p><a href="/inbox">결재함으로</a></p>
+<section class="card">
+  <header class="card-head"><h2>{{ message }}</h2></header>
+  <a class="button" href="/inbox">결재함으로</a>
 </section>
 {% endblock %}

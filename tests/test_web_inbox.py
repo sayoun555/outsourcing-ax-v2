@@ -240,7 +240,7 @@ def test_detail_shows_requirements_evidence_paths_scores_and_proposal(
     assert "spring-boot" in html and "exact 100" in html
     assert "Spring Boot로 병원 예약 API를 만들어 납품했다" in html  # 경로의 사실 글
     assert "자동 초안 꺼짐" in html
-    assert "예약 API를 납품했습니다." in html and 'class="fact-chip"' in html
+    assert "예약 API를 납품했습니다." in html and 'class="tag mono fact-chip"' in html
     assert "비슷한 경험이 있나요?" in html
     assert "1,500만원" in html and "평점 4.8(12) · 인증" in html
     assert "D-7" in html

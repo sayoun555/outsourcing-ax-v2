@@ -1,18 +1,21 @@
 {% extends "base.html" %}
 {% block title %}공고 등록{% endblock %}
 {% block content %}
-<p class="crumb"><a href="/inbox">결재함</a></p>
-<h1>공고 등록</h1>
-{% if error %}<p class="notice error-text">{{ error }}</p>{% endif %}
-<form class="card form" method="post" action="/jobs" enctype="multipart/form-data">
-  <label>사이트
-    <select name="site">
-      {% for key, label in site_labels.items() %}<option value="{{ key }}" {% if site == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>공고 주소 <input type="url" name="url" value="{{ url or '' }}" placeholder="https://www.wishket.com/project/12345/"></label>
-  <label>본문 <textarea name="body" rows="12">{{ body or '' }}</textarea></label>
-  <label>첨부(PDF · HWP · HWPX) <input type="file" name="attachments" multiple accept=".pdf,.hwp,.hwpx"></label>
-  <button class="button primary" type="submit">등록</button>
-</form>
+<div class="page-head">
+  <div><p class="crumb"><a href="/inbox">결재함</a></p><h1>공고 등록</h1></div>
+</div>
+<div class="stack">
+  {% if error %}<p class="notice warn">{{ error }}</p>{% endif %}
+  <form class="card form" method="post" action="/jobs" enctype="multipart/form-data">
+    <label class="field">사이트
+      <select name="site">
+        {% for key, label in site_labels.items() %}<option value="{{ key }}" {% if site == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field">공고 주소 <input type="url" name="url" value="{{ url or '' }}" placeholder="https://www.wishket.com/project/12345/"></label>
+    <label class="field">본문 <textarea name="body" rows="12">{{ body or '' }}</textarea></label>
+    <label class="field">첨부(PDF · HWP · HWPX) <input type="file" name="attachments" multiple accept=".pdf,.hwp,.hwpx"></label>
+    <div class="button-row"><button class="button primary" type="submit">등록</button></div>
+  </form>
+</div>
 {% endblock %}

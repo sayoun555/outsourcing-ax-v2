@@ -1,51 +1,58 @@
 {% extends "base.html" %}
 {% block title %}결재함{% endblock %}
 {% block content %}
-<div class="title-bar"><h1>결재함</h1><a class="button primary" href="/jobs/new">공고 등록</a></div>
-<nav class="filters" aria-label="탭">
-  <div class="filter-group">
+<div class="page-head">
+  <h1>결재함</h1>
+  <a class="button primary" href="/jobs/new">공고 등록</a>
+</div>
+<nav class="toolbar" aria-label="탭">
+  <div class="seg">
     {% for key, (label, members) in tabs.items() %}
-    <a class="pill" href="?tab={{ key }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>
+    <a href="?tab={{ key }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>
     {% endfor %}
   </div>
 </nav>
 
 {% if not listing.rows %}
-<section class="card empty-list"><p>이 탭에 공고가 없다.</p></section>
+<section class="card"><p class="muted">이 탭에 공고가 없다.</p></section>
 {% else %}
-<table class="job-table">
-  <thead>
-    <tr>
-      <th scope="col">공고</th>
-      <th scope="col">상태</th>
-      <th scope="col" class="num">마감</th>
-      <th scope="col" class="num">적합도</th>
-      <th scope="col" class="num">v1 점수</th>
-    </tr>
-  </thead>
-  <tbody>
-  {% for row in listing.rows %}
-    <tr>
-      <td>
-        <a class="job-link" href="/jobs/{{ row.id }}">{{ row.title }}</a>
-        <span class="site-tag">{{ site_labels.get(row.site, row.site) }}</span>
-        {% if row.urgent %}<span class="flag">급함</span>{% endif %}
-        {% if row.summary %}<p class="row-summary">{{ row.summary }}</p>{% endif %}
-        {% if row.failure_reason %}<p class="row-failure">{{ row.failure_reason }}</p>{% endif %}
-      </td>
-      <td>{{ status_labels.get(row.status, row.status) }}</td>
-      <td class="num">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
-      <td class="num">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
-      <td class="num">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<section class="card flush">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">공고</th>
+        <th scope="col">상태</th>
+        <th scope="col" class="num">마감</th>
+        <th scope="col" class="num">적합도</th>
+        <th scope="col" class="num">v1 점수</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in listing.rows %}
+      <tr>
+        <td>
+          <div class="row-title">
+            <a class="job-link" href="/jobs/{{ row.id }}">{{ row.title }}</a>
+            <span class="tag">{{ site_labels.get(row.site, row.site) }}</span>
+            {% if row.urgent %}<span class="tag strong">급함</span>{% endif %}
+          </div>
+          {% if row.summary %}<p class="row-note">{{ row.summary }}</p>{% endif %}
+          {% if row.failure_reason %}<p class="row-note">{{ row.failure_reason }}</p>{% endif %}
+        </td>
+        <td>{{ status_labels.get(row.status, row.status) }}</td>
+        <td class="num">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
+        <td class="num">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
+        <td class="num">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
 {% if listing.page_count > 1 %}
 <nav class="pager" aria-label="페이지">
-  {% if listing.page > 1 %}<a class="pill" href="?tab={{ listing.tab }}&amp;page={{ listing.page - 1 }}">이전</a>{% endif %}
+  {% if listing.page > 1 %}<a class="button" href="?tab={{ listing.tab }}&amp;page={{ listing.page - 1 }}">이전</a>{% endif %}
   <span>{{ listing.page }} / {{ listing.page_count }}</span>
-  {% if listing.page < listing.page_count %}<a class="pill" href="?tab={{ listing.tab }}&amp;page={{ listing.page + 1 }}">다음</a>{% endif %}
+  {% if listing.page < listing.page_count %}<a class="button" href="?tab={{ listing.tab }}&amp;page={{ listing.page + 1 }}">다음</a>{% endif %}
 </nav>
 {% endif %}
 {% endif %}

@@ -3,121 +3,122 @@
 {% from "_mascot.html" import mascot %}
 {% block title %}외주 시장{% endblock %}
 {% block content %}
-<h1>외주 시장</h1>
+<div class="page-head"><h1>외주 시장</h1></div>
 
-<div class="filters" role="group" aria-label="거르기">
-  <div class="filter-group" aria-label="기간">
+<div class="toolbar" role="group" aria-label="거르기">
+  <div class="seg" aria-label="기간">
     {% for choice in period_choices %}
-    <a class="pill" href="?days={{ choice }}&amp;site={{ site }}" {% if choice == days %}aria-current="true"{% endif %}>
-      {% if choice == 365 %}최근 1년{% else %}최근 {{ choice }}일{% endif %}</a>
+    <a href="?days={{ choice }}&amp;site={{ site }}" {% if choice == days %}aria-current="true"{% endif %}>{% if choice == 365 %}최근 1년{% else %}최근 {{ choice }}일{% endif %}</a>
     {% endfor %}
   </div>
-  <div class="filter-group" aria-label="사이트">
-    <a class="pill" href="?days={{ days }}&amp;site=all" {% if site == 'all' %}aria-current="true"{% endif %}>전체</a>
+  <div class="seg" aria-label="사이트">
+    <a href="?days={{ days }}&amp;site=all" {% if site == 'all' %}aria-current="true"{% endif %}>전체</a>
     {% for key, label in site_labels.items() %}
-    <a class="pill" href="?days={{ days }}&amp;site={{ key }}" {% if site == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    <a href="?days={{ days }}&amp;site={{ key }}" {% if site == key %}aria-current="true"{% endif %}>{{ label }}</a>
     {% endfor %}
   </div>
 </div>
 
 {% if market.is_empty %}
 <section class="card empty">
-  {{ mascot(80, "마스코트 뚝딱이") }}
+  {{ mascot(96) }}
   <div>
-  <h2>이 기간에 수집한 공고가 없다</h2>
-  <p><code>uv run oax collect wishket</code></p>
+    <h2>이 기간에 수집한 공고가 없다</h2>
+    <p class="muted"><code>uv run oax collect wishket</code></p>
   </div>
 </section>
 {% else %}
-<section class="kpis" aria-label="요약">
-  <div class="stat"><span class="stat-label">수집한 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span></div>
-  <div class="stat"><span class="stat-label">중앙 금액</span><span class="stat-value">{{ market.median_budget_won | won }}</span>
+<div class="stack">
+<section class="grid-4" aria-label="요약">
+  <div class="card stat"><span class="stat-label">수집한 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span></div>
+  <div class="card stat"><span class="stat-label">중앙 금액</span><span class="stat-value">{{ market.median_budget_won | won }}</span>
     <span class="stat-note">{{ market.budget_known_count }}건 기준</span></div>
-  <div class="stat"><span class="stat-label">금액 미기재 · 협의</span><span class="stat-value">{{ market.budget_missing_count }}건</span>
+  <div class="card stat"><span class="stat-label">금액 미기재 · 협의</span><span class="stat-value">{{ market.budget_missing_count }}건</span>
     <span class="stat-note">{{ (market.budget_missing_count * 100 / market.listing_count) | round | int }}%</span></div>
-  <div class="stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span></div>
+  <div class="card stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span></div>
 </section>
 
-<div class="cards">
-  <figure class="card wide">
-    <figcaption><h2>주별 수집 공고</h2></figcaption>
-    {% if weekly.series | length > 1 %}
-    <ul class="legend">
-      {% for line in weekly.series %}<li><span class="line-key" style="background: var({{ line.color_var }})"></span>{{ line.label }}</li>{% endfor %}
-    </ul>
-    {% endif %}
-    <svg class="chart" viewBox="0 0 {{ weekly.width }} {{ weekly.height }}" role="img" aria-label="주별 수집 공고 수">
-      {% for tick in weekly.ticks %}
-      <line class="grid{% if loop.first %} baseline{% endif %}" x1="{{ weekly.left }}" x2="{{ weekly.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
-      <text class="tick" x="{{ weekly.left - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ '{:,}'.format(tick.value) }}</text>
-      {% endfor %}
-      {% for x, label in weekly.x_labels %}
-      <text class="tick" x="{{ x }}" y="{{ weekly.baseline + 18 }}" text-anchor="middle">{{ label }}</text>
-      {% endfor %}
-      <line class="crosshair" x1="0" x2="0" y1="{{ weekly.top }}" y2="{{ weekly.baseline }}" visibility="hidden"/>
-      {% for line in weekly.series %}
-      <path class="line" d="{{ line.path }}" style="stroke: var({{ line.color_var }})"/>
-      {% set last = line.points[-1] %}
-      <circle class="dot" cx="{{ last.x }}" cy="{{ last.y }}" r="4" style="fill: var({{ line.color_var }})"/>
-      {% endfor %}
-      {% for week in weekly.weeks %}
-      <rect class="hit week mark" tabindex="0" x="{{ week.hit_x }}" y="{{ weekly.top }}" width="{{ week.hit_width }}" height="{{ weekly.baseline - weekly.top }}"
-            data-crosshair-x="{{ week.x }}" aria-label="{{ week.label }} 주: {% for name, color, value in week.values %}{{ name }} {{ value }}건{% if not loop.last %}, {% endif %}{% endfor %}"
-            data-tip='{{ week.tip_rows | tojson }}'/>
-      {% endfor %}
-    </svg>
-    {% if weekly.series | length > 0 %}
-    <p class="end-labels">이번 주: {% for line in weekly.series %}{{ line.label }} {{ line.points[-1].value }}건{% if not loop.last %} · {% endif %}{% endfor %}</p>
-    {% endif %}
-    <details class="table-view">
-      <summary>표로 보기</summary>
-      <table>
-        <thead><tr><th scope="col">주 시작</th>{% for line in weekly.series %}<th scope="col" class="num">{{ line.label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for week in weekly.weeks %}<tr><td>{{ week.label }}</td>{% for name, color, value in week.values %}<td class="num">{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-      </table>
-    </details>
-  </figure>
+<section class="card">
+  <header class="card-head"><h2>주별 수집 공고</h2></header>
+  {% if weekly.series | length > 1 %}
+  <ul class="legend">
+    {% for line in weekly.series %}<li><span class="line-key" style="background: var({{ line.color_var }})"></span>{{ line.label }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <svg class="chart" viewBox="0 0 {{ weekly.width }} {{ weekly.height }}" role="img" aria-label="주별 수집 공고 수">
+    {% for tick in weekly.ticks %}
+    <line class="grid{% if loop.first %} baseline{% endif %}" x1="{{ weekly.left }}" x2="{{ weekly.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
+    <text class="tick" x="{{ weekly.left - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ '{:,}'.format(tick.value) }}</text>
+    {% endfor %}
+    {% for x, label in weekly.x_labels %}
+    <text class="tick" x="{{ x }}" y="{{ weekly.baseline + 18 }}" text-anchor="middle">{{ label }}</text>
+    {% endfor %}
+    <line class="crosshair" x1="0" x2="0" y1="{{ weekly.top }}" y2="{{ weekly.baseline }}" visibility="hidden"/>
+    {% for line in weekly.series %}
+    <path class="line" d="{{ line.path }}" style="stroke: var({{ line.color_var }})"/>
+    {% set last = line.points[-1] %}
+    <circle class="dot" cx="{{ last.x }}" cy="{{ last.y }}" r="4" style="fill: var({{ line.color_var }})"/>
+    {% endfor %}
+    {% for week in weekly.weeks %}
+    <rect class="hit week mark" tabindex="0" x="{{ week.hit_x }}" y="{{ weekly.top }}" width="{{ week.hit_width }}" height="{{ weekly.baseline - weekly.top }}"
+          data-crosshair-x="{{ week.x }}" aria-label="{{ week.label }} 주: {% for name, color, value in week.values %}{{ name }} {{ value }}건{% if not loop.last %}, {% endif %}{% endfor %}"
+          data-tip='{{ week.tip_rows | tojson }}'/>
+    {% endfor %}
+  </svg>
+  {% if weekly.series | length > 0 %}
+  <p class="end-labels">이번 주: {% for line in weekly.series %}{{ line.label }} {{ line.points[-1].value }}건{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+  <details class="table-view">
+    <summary>표로 보기</summary>
+    <table class="table">
+      <thead><tr><th scope="col">주 시작</th>{% for line in weekly.series %}<th scope="col" class="num">{{ line.label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for week in weekly.weeks %}<tr><td>{{ week.label }}</td>{% for name, color, value in week.values %}<td class="num">{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </details>
+</section>
 
-  <figure class="card">
-    <figcaption><h2>금액대</h2>{% if market.budget_missing_count %}<p>미기재 {{ market.budget_missing_count }}건 제외</p>{% endif %}</figcaption>
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head"><h2>금액대</h2>{% if market.budget_missing_count %}<span class="card-meta">미기재 {{ market.budget_missing_count }}건 제외</span>{% endif %}</header>
     {{ column_chart(budget_chart, "금액대별 공고 수", "건") }}
     {{ count_table(market.budget_bins, "금액대", "공고", "건") }}
-  </figure>
-
-  <figure class="card">
-    <figcaption><h2>기간</h2></figcaption>
+  </section>
+  <section class="card">
+    <header class="card-head"><h2>기간</h2></header>
     {{ column_chart(period_chart, "기간별 공고 수", "건") }}
     {{ count_table(market.period_bins, "기간", "공고", "건") }}
-  </figure>
+  </section>
+</div>
 
-  <figure class="card">
-    <figcaption><h2>분야 · 중앙 금액</h2></figcaption>
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head"><h2>분야</h2><span class="card-meta">공고 수 · 중앙 금액</span></header>
     {% macro median(row) %}{{ row.median_budget_won | won }}{% endmacro %}
     {{ bar_rows(market.categories, "건", median) }}
     <details class="table-view">
       <summary>표로 보기</summary>
-      <table>
+      <table class="table">
         <thead><tr><th scope="col">분야</th><th scope="col" class="num">공고</th><th scope="col" class="num">중앙 금액</th></tr></thead>
         <tbody>{% for row in market.categories %}<tr><td>{{ row.name }}</td><td class="num">{{ row.count }}건</td><td class="num">{{ row.median_budget_won | won }}</td></tr>{% endfor %}</tbody>
       </table>
     </details>
-  </figure>
-
-  <figure class="card">
-    <figcaption><h2>기술 태그</h2></figcaption>
+  </section>
+  <section class="card">
+    <header class="card-head"><h2>기술 태그</h2>{% if market.skills %}<span class="card-meta">상위 {{ market.skills | length }}개</span>{% endif %}</header>
     {% if market.skills %}
     {{ bar_rows(market.skills, "건") }}
     {{ count_table(market.skills, "기술", "공고", "건") }}
     {% else %}<p class="muted">없음</p>{% endif %}
-  </figure>
+  </section>
+</div>
 
-  <figure class="card">
-    <figcaption><h2>거른 공고</h2></figcaption>
-    {% if market.skipped %}
-    {{ bar_rows(market.skipped, "건") }}
-    {{ count_table(market.skipped, "이유", "공고", "건") }}
-    {% else %}<p class="muted">없음</p>{% endif %}
-  </figure>
+<section class="card">
+  <header class="card-head"><h2>거른 공고</h2></header>
+  {% if market.skipped %}
+  {{ bar_rows(market.skipped, "건") }}
+  {{ count_table(market.skipped, "이유", "공고", "건") }}
+  {% else %}<p class="muted">없음</p>{% endif %}
+</section>
 </div>
 {% endif %}
 {% endblock %}

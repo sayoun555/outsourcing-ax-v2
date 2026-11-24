@@ -280,8 +280,9 @@ def test_dashboard_renders_numbers_charts_and_table_views(engine: Engine) -> Non
     assert "1,500만 원" in html
     assert html.count("표로 보기") >= 5
     assert "위시켓" in html and "프리모아" in html
-    # 마스코트(ADR-052)는 머리띠에만 있고 읽지 않는 장식이다. 빈 상태에서는 크게 나온다.
+    # 마스코트(ADR-058)는 머리띠에만 있고, 화면 읽기 프로그램이 건너뛰는 장식이다.
     assert html.count('class="mascot"') == 1
+    assert 'class="mascot" width="24" height="24" viewBox="0 0 24 24"' in html
     # 공고에서 온 글은 이스케이프되어 들어간다.
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
@@ -292,7 +293,9 @@ def test_dashboard_empty_state_and_bad_filters(engine: Engine) -> None:
 
     assert response.status_code == 200
     assert "이 기간에 수집한 공고가 없다" in response.text
-    assert 'aria-label="마스코트 뚝딱이"' in response.text
+    # 빈 상태에서는 마스코트가 크게(96px) 나온다. 장식이라 이름표가 없다.
+    assert 'class="mascot" width="96"' in response.text
+    assert "뚝딱이" not in response.text
     assert 'href="?days=30&amp;site=all" aria-current="true"' in response.text
 
 

@@ -1,97 +1,110 @@
 {% extends "base.html" %}
 {% block title %}{{ detail.title }}{% endblock %}
 {% block content %}
-<p class="crumb"><a href="/inbox">결재함</a></p>
-<h1>{{ detail.title }}</h1>
-<p class="job-meta">
-  <span class="site-tag">{{ site_labels.get(job.site, job.site) }}</span>
-  <span class="status-tag">{{ status_labels.get(job.status, job.status) }}</span>
-  {% if job.deadline %}<span>마감 {{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
-  {% if detail.policy and detail.policy.urgent %}<span class="flag">급함</span>{% endif %}
-  {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">원문</a>{% endif %}
-</p>
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/inbox">결재함</a></p>
+    <h1>{{ detail.title }}</h1>
+    <div class="page-meta">
+      <span class="tag">{{ site_labels.get(job.site, job.site) }}</span>
+      <span class="tag">{{ status_labels.get(job.status, job.status) }}</span>
+      {% if detail.policy and detail.policy.urgent %}<span class="tag strong">급함</span>{% endif %}
+      {% if job.deadline %}<span>마감 {{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
+      {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">원문</a>{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="stack">
 {% for note in knowledge.notes %}<p class="notice">{{ note }}</p>{% endfor %}
+
+{% if job.status == 'FAILED' %}
+<section class="card">
+  <header class="card-head"><h2>실패</h2><span class="card-meta">{{ job.failure_attempts }}번째 · {{ status_labels.get(job.failure_stage, job.failure_stage) }} 단계</span></header>
+  <div class="stack">
+    <p class="notice warn">{{ job.failure_reason }}</p>
+    <form method="post" action="/jobs/{{ job.id }}/retry" class="button-row">
+      <input type="hidden" name="version" value="{{ job.version }}">
+      <button class="button primary" type="submit">다시 시도</button>
+    </form>
+  </div>
+</section>
+{% endif %}
 
 {% set can_request = job.status in ['NEEDS_APPROVAL', 'POLICY_REJECTED', 'PENDING'] %}
 {% set can_decide = job.status in ['NEEDS_APPROVAL', 'DRAFTED', 'PENDING'] %}
 {% if can_request or can_decide %}
-<section class="card actions">
-  <h2>결재</h2>
-  {% if can_request %}
-  <form class="inline-form" method="post" action="/jobs/{{ job.id }}/draft-request">
-    <input type="hidden" name="version" value="{{ job.version }}">
-    {% if template_names %}
-    <select name="template" aria-label="템플릿">
-      {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-    <button class="button" type="submit">초안 요청</button>
-    {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
-  </form>
-  {% endif %}
-  {% if can_decide %}
-  <form class="decision-form" method="post" action="/jobs/{{ job.id }}/decision">
-    <input type="hidden" name="version" value="{{ job.version }}">
-    {% if picks %}
-    <fieldset><legend>포트폴리오</legend>
-      {% for pick in picks %}<label class="check"><input type="checkbox" name="portfolio" value="{{ pick.portfolio.id }}" checked> {{ pick.portfolio.title }}</label>{% endfor %}
-    </fieldset>
+<section class="card">
+  <header class="card-head"><h2>결재</h2></header>
+  <div class="form">
+    {% if can_request %}
+    <form class="button-row" method="post" action="/jobs/{{ job.id }}/draft-request">
+      <input type="hidden" name="version" value="{{ job.version }}">
+      {% if template_names %}
+      <select name="template" aria-label="템플릿">
+        {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <button class="button" type="submit">초안 요청</button>
+      {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
+    </form>
     {% endif %}
-    {% if detail.proposal %}
-    <label class="check"><input type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
+    {% if can_decide %}
+    <form class="form" method="post" action="/jobs/{{ job.id }}/decision">
+      <input type="hidden" name="version" value="{{ job.version }}">
+      {% if picks %}
+      <fieldset><legend>포트폴리오</legend>
+        {% for pick in picks %}<label class="check"><input type="checkbox" name="portfolio" value="{{ pick.portfolio.id }}" checked> {{ pick.portfolio.title }}</label>{% endfor %}
+      </fieldset>
+      {% endif %}
+      {% if detail.proposal %}
+      <label class="check"><input type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
+      {% endif %}
+      <div class="button-row">
+        <button class="button primary" type="submit" name="decision" value="APPLY">지원</button>
+        <button class="button" type="submit" name="decision" value="REJECT">거절</button>
+        {% if job.status != 'PENDING' %}<button class="button" type="submit" name="decision" value="PENDING">보류</button>{% endif %}
+      </div>
+    </form>
     {% endif %}
-    <div class="button-row">
-      <button class="button primary" type="submit" name="decision" value="APPLY">지원</button>
-      <button class="button" type="submit" name="decision" value="REJECT">거절</button>
-      {% if job.status != 'PENDING' %}<button class="button" type="submit" name="decision" value="PENDING">보류</button>{% endif %}
-    </div>
-  </form>
-  {% endif %}
+  </div>
 </section>
 {% endif %}
 
-{% if job.status == 'FAILED' %}
-<section class="card failure-box">
-  <h2>실패</h2>
-  <p>{{ job.failure_reason }} · {{ job.failure_attempts }}번째 · 단계 {{ status_labels.get(job.failure_stage, job.failure_stage) }}</p>
-  <form method="post" action="/jobs/{{ job.id }}/retry">
-    <input type="hidden" name="version" value="{{ job.version }}">
-    <button class="button" type="submit">다시 시도</button>
-  </form>
-</section>
-{% endif %}
-
-<div class="cards">
+<div class="grid-2">
   <section class="card">
-    <h2>요약</h2>
+    <header class="card-head"><h2>요약</h2></header>
     {% if job.summary %}<p>{{ job.summary }}</p>{% else %}<p class="muted">없음</p>{% endif %}
   </section>
-
   <section class="card">
-    <h2>적합도</h2>
+    <header class="card-head"><h2>적합도</h2></header>
+    <div class="stack">
     <div class="score-pair">
-      <div><span class="stat-label">근거 경로</span>
+      <div class="stat"><span class="stat-label">근거 경로</span>
         <span class="stat-value">{% if detail.ontology_score is not none %}{{ detail.ontology_score | round | int }}{% elif detail.has_ontology_result %}점수 없음{% else %}-{% endif %}</span></div>
-      <div><span class="stat-label">v1식</span>
+      <div class="stat"><span class="stat-label">v1식</span>
         <span class="stat-value">{% if detail.v1_score is not none %}{{ detail.v1_score | round | int }}{% else %}-{% endif %}</span></div>
     </div>
     {% if detail.policy %}
-    <ul class="reasons">{% for reason in detail.policy.reasons %}<li>{{ reason_labels.get(reason, reason) }}</li>{% endfor %}</ul>
+    <div class="chips">{% for reason in detail.policy.reasons %}<span class="tag">{{ reason_labels.get(reason, reason) }}</span>{% endfor %}</div>
     {% endif %}
+    </div>
   </section>
 </div>
 
 <section class="card">
-  <h2>근거 경로 {{ detail.ontology_paths | length }}</h2>
+  <header class="card-head"><h2>근거 경로</h2><span class="card-meta">{{ detail.ontology_paths | length }}개</span></header>
   {% if detail.ontology_paths %}
-  <ol class="paths">
+  <ol class="list">
     {% for path in detail.ontology_paths %}
     {% set fact = knowledge.fact(path.fact_id) %}
     <li>
-      <span class="term">{{ path.requirement_term }}</span>
-      <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
-      <span class="arrow">→</span> <span class="fact-chip" title="{{ fact.text if fact else '' }}">{{ path.fact_id }}</span>
-      <span class="path-kind">{{ path.kind }} {{ path.weight }}</span>
-      {% if fact %}<p class="fact-text">{{ fact.text }}</p>{% endif %}
+      <div class="path">
+        <strong>{{ path.requirement_term }}</strong>
+        <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
+        <span class="arrow">→</span> <span class="tag mono fact-chip">{{ path.fact_id }}</span>
+        <span class="tag">{{ path.kind }} {{ path.weight }}</span>
+      </div>
+      {% if fact %}<p class="sub">{{ fact.text }}</p>{% endif %}
     </li>
     {% endfor %}
   </ol>
@@ -99,16 +112,16 @@
 </section>
 
 <section class="card">
-  <h2>요구 {{ detail.requirements | length }}</h2>
+  <header class="card-head"><h2>요구</h2><span class="card-meta">{{ detail.requirements | length }}개</span></header>
   {% if detail.requirements %}
-  <table class="req-table">
+  <table class="table">
     <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
     <tbody>
     {% for req in detail.requirements %}
       <tr>
         <td>{{ kind_labels.get(req.kind, req.kind) }}</td>
         <td>{{ req.value }}</td>
-        <td><details><summary>{{ req.where }}</summary><blockquote>{{ req.quote }}</blockquote></details></td>
+        <td><details><summary>{{ req.where }}</summary><p class="quote">{{ req.quote }}</p></details></td>
       </tr>
     {% endfor %}
     </tbody>
@@ -117,13 +130,13 @@
 </section>
 
 <section class="card">
-  <h2>추천 포트폴리오</h2>
+  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{{ picks | length }}개</span></header>
   {% if picks %}
-  <ol class="picks">
+  <ol class="list">
     {% for pick in picks %}
-    <li><strong>{{ pick.portfolio.title }}</strong> <span class="path-kind">{{ pick.score }}</span>
-      {% if pick.portfolio.link %}<a href="{{ pick.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}
-      {% set number = pick.site_number(job.site) %}{% if number %}<span class="site-tag">번호 {{ number }}</span>{% endif %}
+    <li><div class="path"><strong>{{ pick.portfolio.title }}</strong> <span class="tag">{{ pick.score }}</span>
+      {% set number = pick.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
+      {% if pick.portfolio.link %}<a href="{{ pick.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
     </li>
     {% endfor %}
   </ol>
@@ -131,36 +144,34 @@
 </section>
 
 <section class="card">
-  <h2>제안서</h2>
+  <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
   {% if detail.proposal %}
   {% set proposal = detail.proposal %}
   {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
-  <form class="proposal-form" method="post" action="/jobs/{{ job.id }}/proposal">
+  <form method="post" action="/jobs/{{ job.id }}/proposal">
     <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
     <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
     {% for sentence in proposal.sentences %}
     <div class="sentence-edit {{ sentence.kind }}">
       <textarea name="sentence" rows="2" aria-label="문장 {{ loop.index }}">{{ sentence.text }}</textarea>
-      {% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}
+      {% if sentence.fact_ids %}<div class="chips">{% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="tag mono fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% endfor %}
     {% for answer in proposal.custom_answers or [] %}
-    <p class="question">{{ answer.label }}{% if answer.required %} <span class="flag">필수</span>{% endif %}</p>
+    <p class="question">{{ answer.label }}{% if answer.required %} <span class="tag">필수</span>{% endif %}</p>
     {% for sentence in answer.sentences %}
     <div class="sentence-edit {{ sentence.kind }}">
       <textarea name="answer__{{ answer.field_name }}" rows="2" aria-label="{{ answer.label }} 문장 {{ loop.index }}">{{ sentence.text }}</textarea>
-      {% for fact_id in sentence.fact_ids %}<span class="fact-chip">{{ fact_id }}</span>{% endfor %}
+      {% if sentence.fact_ids %}<div class="chips">{% for fact_id in sentence.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% endfor %}
     {% endfor %}
-    <button class="button" type="submit">저장</button>
+    <div class="button-row"><button class="button" type="submit">저장</button></div>
   </form>
   {% else %}
-  <div class="proposal">
-    {% for sentence in proposal.sentences %}
-    <p class="sentence {{ sentence.kind }}">{{ sentence.text }}{% for fact_id in sentence.fact_ids %}<span class="fact-chip">{{ fact_id }}</span>{% endfor %}</p>
-    {% endfor %}
-  </div>
+  {% for sentence in proposal.sentences %}
+  <p class="sentence {{ sentence.kind }}">{{ sentence.text }} {% for fact_id in sentence.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</p>
+  {% endfor %}
   {% endif %}
   {% else %}<p class="muted">아직 없음</p>{% endif %}
 </section>
@@ -168,7 +179,7 @@
 {% set meta = job.source_meta or {} %}
 {% if meta %}
 <section class="card">
-  <h2>사이트 정보</h2>
+  <header class="card-head"><h2>사이트 정보</h2></header>
   <dl class="meta">
     {% if meta.price_text %}<dt>예산</dt><dd>{{ meta.price_text }}</dd>{% endif %}
     {% if meta.period_text %}<dt>기간</dt><dd>{{ meta.period_text }}</dd>{% endif %}
@@ -190,17 +201,20 @@
 
 {% if detail.attachments %}
 <section class="card">
-  <h2>첨부</h2>
-  <ul class="attachments">{% for name, error in detail.attachments %}<li>{{ name }}{% if error %} <span class="row-failure">{{ error }}</span>{% endif %}</li>{% endfor %}</ul>
+  <header class="card-head"><h2>첨부</h2><span class="card-meta">{{ detail.attachments | length }}개</span></header>
+  <ul class="list">{% for name, error in detail.attachments %}<li>{{ name }}{% if error %}<p class="sub">{{ error }}</p>{% endif %}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 
-<details class="card timeline">
-  <summary><h2>기록 {{ detail.timeline | length }}</h2></summary>
-  <ol>
-    {% for entry in detail.timeline %}
-    <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.actor }}</span></li>
-    {% endfor %}
-  </ol>
-</details>
+<section class="card timeline">
+  <details>
+    <summary>기록 {{ detail.timeline | length }}개</summary>
+    <ol>
+      {% for entry in detail.timeline %}
+      <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.actor }}</span></li>
+      {% endfor %}
+    </ol>
+  </details>
+</section>
+</div>
 {% endblock %}
