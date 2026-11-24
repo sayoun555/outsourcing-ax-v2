@@ -1,0 +1,377 @@
+"""파이프라인 단계(ADR-053): 상태마다 도는 일 하나와, 그 결과를 저장하는 함수.
+
+단계의 일(`work`)은 트랜잭션 밖에서 LLM을 부르거나 첨부를 읽고, 저장 함수를 돌려준다. 저장 함수는
+러너(`oax.application.pipeline`)가 연 짧은 트랜잭션 안에서 결과를 넣고 다음 상태를 돌려준다.
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from oax.application.custom_questions import AnswerInput, draft_custom_answers, questions_of
+from oax.application.extract import (
+    AttachmentText,
+    JobText,
+    extract_requirements,
+    record_extraction,
+)
+from oax.application.fit_baseline import EmptyProfileError, record_baseline_fit, score_like_v1
+from oax.application.policy import apply_policy_decision
+from oax.application.portfolio_pick import load_fit_requirements
+from oax.application.proposal import (
+    ProposalInput,
+    ProposalRequirement,
+    draft_proposal,
+    gather_evidence,
+    record_proposal,
+    search_query,
+)
+from oax.application.summary import (
+    SummaryInput,
+    SummaryRequirement,
+    record_summary,
+    record_summary_failure,
+    summarize,
+)
+from oax.application.templates import TemplateError, TemplateStore
+from oax.domain.cited_text import CitationRejectedError
+from oax.domain.facts import FactGraph
+from oax.domain.fit import FitMethod, OntologyFit, fit_by_ontology
+from oax.domain.job import Actor, JobStatus
+from oax.domain.ontology import Ontology
+from oax.domain.policy import PolicyConfig, classify
+from oax.domain.portfolio import PortfolioCatalog
+from oax.domain.portfolio_pick import pick_portfolios
+from oax.domain.registration import AttachmentFormat, InvalidRegistrationError
+from oax.domain.requirement import RequirementKind
+from oax.domain.summary import SummaryRejectedError
+from oax.infrastructure.db.models import Attachment, AuditLogEntry, FitResult, Job, Requirement
+from oax.infrastructure.llm.adapter import LlmAdapter, LlmCallError, LlmRequest, StructuredOutput
+from oax.infrastructure.parsing.extraction import (
+    AttachmentExtractionError,
+    PageLocation,
+    ParagraphLocation,
+    TextSegment,
+)
+from oax.infrastructure.parsing.hwp import extract_hwp_text
+from oax.infrastructure.parsing.hwpx import extract_hwpx_text
+from oax.infrastructure.parsing.pdf import extract_pdf_text
+from oax.infrastructure.retrieval.index import SearchHit
+
+BASELINE_SKIPPED_ACTION = "BASELINE_SKIPPED"
+
+_EXTRACTORS: dict[AttachmentFormat, Callable[[bytes], tuple[TextSegment, ...]]] = {
+    AttachmentFormat.PDF: extract_pdf_text,
+    AttachmentFormat.HWP: extract_hwp_text,
+    AttachmentFormat.HWPX: extract_hwpx_text,
+}
+
+StepFailure = (
+    LlmCallError,
+    CitationRejectedError,
+    TemplateError,
+)
+"""처리 단계를 실패로 만드는 예외. 메시지는 공고 글이 없는 이유다(각 모듈이 그렇게 만든다)."""
+
+
+# 실행 맥락
+
+
+@dataclass(frozen=True)
+class PipelineContext:
+    adapter: LlmAdapter
+    facts: FactGraph
+    ontology: Ontology
+    policy: PolicyConfig
+    catalog: PortfolioCatalog
+    templates: TemplateStore
+    default_template: str
+    search: Callable[[str], Sequence[SearchHit]]
+    """제안서 근거 검색. 실제는 검색 색인(ADR-049), 시험은 가짜다."""
+    today: date
+
+
+class LlmBudget:
+    """LLM 호출을 세는 어댑터. 상한을 넘겨 부르면 막는다(단계는 미리 남은 수를 본다)."""
+
+    def __init__(self, adapter: LlmAdapter, limit: int) -> None:
+        self._adapter = adapter
+        self.limit = limit
+        self.used = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.limit - self.used
+
+    def run(self, request: LlmRequest) -> StructuredOutput:
+        if self.used >= self.limit:
+            raise LlmCallError(f"실행 한 번의 LLM 호출 상한({self.limit})에 닿았다")
+        self.used += 1
+        return self._adapter.run(request)
+
+
+@dataclass(frozen=True)
+class Step:
+    llm_calls: Callable[[Job, PipelineContext], int]
+    work: Callable[[Engine, int, PipelineContext, LlmBudget], Callable[[Session, Job], JobStatus]]
+    """일을 하고(트랜잭션 밖), 저장 함수를 돌려준다. 저장 함수는 결과를 넣고 다음 상태를
+    돌려준다."""
+
+
+# 단계: NEW → PARSED(첨부 추출)
+
+
+def _parse_work(
+    engine: Engine, job_id: int, context: PipelineContext, budget: LlmBudget
+) -> Callable[[Session, Job], JobStatus]:
+    with Session(engine) as session:
+        pending = [
+            (attachment.id, attachment.filename, attachment.content)
+            for attachment in session.scalars(
+                select(Attachment).where(
+                    Attachment.job_id == job_id,
+                    Attachment.extracted_segments.is_(None),
+                    Attachment.extraction_error.is_(None),
+                )
+            )
+        ]
+    outcomes = [
+        (attachment_id, _extract(filename, content)) for attachment_id, filename, content in pending
+    ]
+
+    def save(session: Session, job: Job) -> JobStatus:
+        for attachment_id, (segments, error) in outcomes:
+            attachment = session.get_one(Attachment, attachment_id)
+            attachment.extracted_segments = segments
+            attachment.extraction_error = error
+        return JobStatus.PARSED
+
+    return save
+
+
+def _extract(filename: str, content: bytes) -> tuple[list[dict[str, object]] | None, str | None]:
+    """(조각, 실패 이유) 가운데 하나. 첨부 하나가 실패해도 공고는 본문으로 계속 간다."""
+    try:
+        extractor = _EXTRACTORS[AttachmentFormat.of_filename(filename)]
+        segments = extractor(content)
+    except AttachmentExtractionError as error:
+        return None, str(error)
+    except InvalidRegistrationError:
+        return None, "추출 실패: 받지 않는 형식"
+    return [{"text": segment.text, **asdict(segment.location)} for segment in segments], None
+
+
+def _segment_from(item: dict[str, object]) -> TextSegment:
+    location: PageLocation | ParagraphLocation
+    if "page" in item:
+        location = PageLocation(int(str(item["page"])))
+    else:
+        location = ParagraphLocation(int(str(item["section"])), int(str(item["paragraph"])))
+    return TextSegment(str(item["text"]), location)
+
+
+# 단계: PARSED → EXTRACTED(요구 추출 · 요약)
+
+
+def _extract_work(
+    engine: Engine, job_id: int, context: PipelineContext, budget: LlmBudget
+) -> Callable[[Session, Job], JobStatus]:
+    with Session(engine) as session:
+        job = session.get_one(Job, job_id)
+        attachments = session.scalars(
+            select(Attachment).where(
+                Attachment.job_id == job_id, Attachment.extracted_segments.is_not(None)
+            )
+        ).all()
+        job_text = JobText(
+            job.body,
+            tuple(
+                AttachmentText(a.id, tuple(_segment_from(s) for s in a.extracted_segments or []))
+                for a in attachments
+            ),
+        )
+        title, meta = job.title, dict(job.source_meta or {})
+    extraction = extract_requirements(budget, job_text)
+    summary_input = SummaryInput(
+        title=title,
+        body=job_text.body,
+        requirements=tuple(
+            SummaryRequirement(r.claim.kind, r.claim.value, r.claim.evidence_quote)
+            for r in extraction.confirmed
+        ),
+        site_values=tuple(
+            value
+            for key in ("price_text", "period_text")
+            if isinstance(value := meta.get(key), str)
+        ),
+    )
+    try:
+        summary = summarize(budget, summary_input)
+        summary_failure = None
+    except (LlmCallError, SummaryRejectedError) as error:
+        summary, summary_failure = None, str(error)
+
+    def save(session: Session, job: Job) -> JobStatus:
+        record_extraction(session, job.id, extraction)
+        if summary is not None:
+            record_summary(session, job.id, summary)
+        else:
+            record_summary_failure(session, job.id, summary_failure or "요약 실패")
+        return JobStatus.EXTRACTED
+
+    return save
+
+
+# 단계: EXTRACTED → SCORED(적합도 두 방식)
+
+
+def _score_calls(job: Job, context: PipelineContext) -> int:
+    return 1 if context.facts.reviewed_facts else 0
+
+
+def _score_work(
+    engine: Engine, job_id: int, context: PipelineContext, budget: LlmBudget
+) -> Callable[[Session, Job], JobStatus]:
+    with Session(engine) as session:
+        fit = fit_by_ontology(
+            load_fit_requirements(session, job_id), context.ontology, context.facts
+        )
+        body = session.get_one(Job, job_id).body
+    baseline = None
+    baseline_note: dict[str, object] | None = None
+    try:
+        baseline = score_like_v1(budget, context.facts, body)
+    except EmptyProfileError as error:
+        baseline_note = {"reason": str(error)}
+    except LlmCallError as error:
+        baseline_note = {"reason": str(error)}
+
+    def save(session: Session, job: Job) -> JobStatus:
+        session.add(
+            FitResult(
+                job_id=job.id,
+                method=FitMethod.ONTOLOGY,
+                score=fit.score,
+                evidence_paths=fit.evidence_paths_json(),
+            )
+        )
+        if baseline is not None:
+            record_baseline_fit(session, job.id, baseline)
+        else:
+            session.add(
+                AuditLogEntry(
+                    job_id=job.id,
+                    actor=Actor.PIPELINE,
+                    action=BASELINE_SKIPPED_ACTION,
+                    detail=baseline_note,
+                )
+            )
+        return JobStatus.SCORED
+
+    return save
+
+
+# 단계: SCORED → 정책 분류
+
+
+def _policy_work(
+    engine: Engine, job_id: int, context: PipelineContext, budget: LlmBudget
+) -> Callable[[Session, Job], JobStatus]:
+    with Session(engine) as session:
+        requirements = load_fit_requirements(session, job_id)
+        job = session.get_one(Job, job_id)
+        deadline = job.deadline
+    fit = fit_by_ontology(requirements, context.ontology, context.facts)
+    decision = classify(
+        context.policy,
+        budget_values=[r.value for r in requirements if r.kind is RequirementKind.BUDGET],
+        ontology_fit=fit,
+        deadline=deadline,
+        today=context.today,
+    )
+
+    def save(session: Session, job: Job) -> JobStatus:
+        # 정책 응용이 전이와 감사 로그(POLICY_DECISION)를 함께 남긴다.
+        apply_policy_decision(session, job.id, decision)
+        return decision.outcome
+
+    return save
+
+
+# 단계: AUTO_DRAFT · DRAFT_REQUESTED → DRAFTED(제안서 · 커스텀 답변)
+
+
+def _draft_calls(job: Job, context: PipelineContext) -> int:
+    return 1 + (1 if questions_of(job) else 0)
+
+
+def requested_template(session: Session, job_id: int, default: str) -> str:
+    """사람이 초안을 요청하며 고른 템플릿(감사 로그 detail.template). 없으면 기본 템플릿이다."""
+    entry = session.scalars(
+        select(AuditLogEntry)
+        .where(
+            AuditLogEntry.job_id == job_id,
+            AuditLogEntry.to_status == str(JobStatus.DRAFT_REQUESTED),
+        )
+        .order_by(AuditLogEntry.id.desc())
+        .limit(1)
+    ).first()
+    chosen = (entry.detail or {}).get("template") if entry is not None else None
+    return chosen if isinstance(chosen, str) and chosen else default
+
+
+def _draft_work(
+    engine: Engine, job_id: int, context: PipelineContext, budget: LlmBudget
+) -> Callable[[Session, Job], JobStatus]:
+    with Session(engine) as session:
+        job = session.get_one(Job, job_id)
+        template_name = requested_template(session, job_id, context.default_template)
+        rows = session.scalars(
+            select(Requirement).where(Requirement.job_id == job_id).order_by(Requirement.id)
+        ).all()
+        fit_requirements = load_fit_requirements(session, job_id)
+        title, body, summary, questions = job.title, job.body, job.summary, questions_of(job)
+    template = context.templates.read(template_name)
+    requirements = tuple(ProposalRequirement(row.kind, row.value) for row in rows)
+    fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, context.facts)
+    hits = context.search(search_query(title, requirements))
+    evidence, references = gather_evidence(fit, context.facts, hits)
+    proposal_input = ProposalInput(
+        title=title,
+        body=body,
+        summary=summary,
+        requirements=requirements,
+        template=template,
+        evidence_facts=evidence,
+        reference_proposals=references,
+        portfolios=pick_portfolios(fit, context.catalog),
+    )
+    draft = draft_proposal(budget, proposal_input, context.facts)
+    answers = draft_custom_answers(budget, AnswerInput(title, body, questions), context.facts)
+
+    def save(session: Session, job: Job) -> JobStatus:
+        record_proposal(session, job.id, draft, template_name=template_name, custom_answers=answers)
+        return JobStatus.DRAFTED
+
+    return save
+
+
+def _no_calls(job: Job, context: PipelineContext) -> int:
+    return 0
+
+
+def _extract_calls(job: Job, context: PipelineContext) -> int:
+    return 2
+
+
+STEPS: dict[JobStatus, Step] = {
+    JobStatus.NEW: Step(_no_calls, _parse_work),
+    JobStatus.PARSED: Step(_extract_calls, _extract_work),
+    JobStatus.EXTRACTED: Step(_score_calls, _score_work),
+    JobStatus.SCORED: Step(_no_calls, _policy_work),
+    JobStatus.AUTO_DRAFT: Step(_draft_calls, _draft_work),
+    JobStatus.DRAFT_REQUESTED: Step(_draft_calls, _draft_work),
+}

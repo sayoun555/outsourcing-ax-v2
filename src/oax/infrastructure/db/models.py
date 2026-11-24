@@ -58,6 +58,11 @@ class Job(Base):
     커스텀 질문). 모양은 수집기가 정한다(oax.domain.listing). 손으로 등록한 공고는 비어 있다."""
     summary: Mapped[str | None]
     """숫자 대조를 통과한 공고 요약 2~3문장(ADR-045). 만들기 전이나 실패했으면 비어 있다."""
+    failure_stage: Mapped[str | None]
+    """실패 기록(ADR-021 · ADR-053): 실패한 처리 단계를 시작한 상태. 실패 기록이 없으면 셋 다 비어
+    있다. FAILED일 때와, 다시 시도해 그 단계로 돌아가 있을 때만 있다."""
+    failure_attempts: Mapped[int | None]
+    failure_reason: Mapped[str | None]
 
     __mapper_args__ = {"version_id_col": version}
 
@@ -109,7 +114,8 @@ class FitResult(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     job_id: Mapped[JobReference]
     method: Mapped[str]
-    score: Mapped[float]
+    score: Mapped[float | None]
+    """0~100. 온톨로지 방식에서 맞춰 볼 요구가 없으면 점수가 없다(None, ADR-038 · ADR-053)."""
     evidence_paths: Mapped[list[Any] | None] = mapped_column(NULLABLE_JSON)
     """요구 → 개념 → 사실 근거 경로(ontology 방식). llm_v1에는 없다."""
     created_at: Mapped[CreatedAt]

@@ -2,7 +2,7 @@
 결과를 알린다. 지금 있는 명령은 `oax add`(수동 등록, A-R2.1), `oax facts draft`(사실 그래프 초안,
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
 한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
-`oax web`(로컬 웹 화면, D7 · D20)이다.
+`oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -22,12 +22,14 @@ from oax.application.collect import CollectReport, run_collection
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
+from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, RunReport, run_pipeline
 from oax.application.portfolio_catalog import (
     add_portfolio,
     load_catalog,
     remove_portfolio,
     replace_portfolio,
 )
+from oax.application.run_command import RunRefusedError, pipeline_context
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
@@ -39,6 +41,7 @@ from oax.infrastructure.db.migrate import migrated_engine
 from oax.infrastructure.llm.adapter import LlmCallError
 from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
 from oax.infrastructure.llm.run_log import LlmRunLog
+from oax.infrastructure.run_lock import RunLockedError, run_lock
 from oax.settings import Settings
 
 EXIT_OK = 0
@@ -49,6 +52,8 @@ EXIT_LLM_CALL_FAILED = 3
 """claude 호출이 실패했다(시간 초과 · CLI 오류 · 형식이 깨진 출력). 결과 파일은 쓰지 않았다. 호출
 기록은 `llm_runs`에 남는다. 2는 argparse가 잘못된 명령줄에 쓰므로 건너뛴다."""
 EXIT_COLLECT_FAILED = 4
+EXIT_RUN_LOCKED = 5
+"""다른 `oax run`이 돌고 있어 시작하지 않았다(D16)."""
 """수집 한 번이 통째로 실패했다(로그인 실패 · 첫 목록을 못 읽음 · 브라우저 오류). 넣은 공고는
 없다."""
 
@@ -60,6 +65,7 @@ _EXPORT_REFUSED = "내보내지 않았다"
 _DRAFT_REFUSED = "초안을 만들지 않았다"
 _COLLECT_REFUSED = "수집하지 않았다"
 _PORTFOLIO_REFUSED = "포트폴리오 목록을 바꾸지 않았다"
+_RUN_REFUSED = "실행하지 않았다"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -79,6 +85,20 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _configure_collect(commands.add_parser("collect", help="사이트 공고를 한 번 수집한다"))
     _configure_portfolio(commands.add_parser("portfolio", help="포트폴리오 목록을 다룬다"))
+    run = commands.add_parser("run", help="등록된 공고를 처리 단계마다 옮긴다(파이프라인 한 번)")
+    run.description = (
+        "공고를 첨부 추출 → 요구 추출 · 요약 → 적합도 → 정책 분류까지, 초안을 요청한 공고는 "
+        "제안서까지 옮긴다. 실패한 공고는 FAILED로 두고 다시 돌지 않는다. 마감이 지난 공고는 "
+        "OVER가 된다. 한 번에 하나만 돈다."
+    )
+    run.add_argument(
+        "--max-llm-calls",
+        type=int,
+        default=DEFAULT_MAX_LLM_CALLS,
+        metavar="N",
+        help=f"이번 실행의 LLM 호출 상한(기본 {DEFAULT_MAX_LLM_CALLS})",
+    )
+    run.set_defaults(run=_run_pipeline)
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
@@ -336,6 +356,38 @@ def _change_catalog(change: Callable[[], None], done: str) -> int:
         return _refuse(_PORTFOLIO_REFUSED, f"파일을 읽거나 쓰지 못했다: {error}")
     print(done)
     return EXIT_OK
+
+
+def _run_pipeline(args: argparse.Namespace) -> int:
+    settings = Settings()
+    if args.max_llm_calls < 1:
+        return _refuse(_RUN_REFUSED, f"--max-llm-calls는 1 이상이다: {args.max_llm_calls}")
+    try:
+        with (
+            run_lock(settings.run_lock_path),
+            migrated_engine(settings.db_path) as engine,
+            pipeline_context(engine, settings, date.today()) as context,
+        ):
+            report = run_pipeline(engine, context, max_llm_calls=args.max_llm_calls)
+    except RunLockedError as error:
+        return _refuse(_RUN_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
+    except (RunRefusedError, InvalidFactsError) as error:
+        return _refuse(_RUN_REFUSED, str(error))
+    except OSError as error:
+        return _refuse(_RUN_REFUSED, f"설정 파일을 읽지 못했다: {error}")
+    print(_describe_run(report))
+    return EXIT_OK
+
+
+def _describe_run(report: RunReport) -> str:
+    lines = [
+        f"옮긴 전이 {len(report.moved)}개, 실패 {len(report.failed)}개, "
+        f"충돌로 건너뜀 {len(report.conflicts)}개, 마감 {len(report.over)}개, "
+        f"LLM 호출 {report.llm_calls}번"
+        + (" — 호출 상한에 닿아 멈췄다" if report.stopped_by_llm_limit else ""),
+    ]
+    lines += [f"- 실패 공고 #{job}({stage}): {reason}" for job, stage, reason in report.failed]
+    return "\n".join(lines)
 
 
 WEB_HOST = "127.0.0.1"

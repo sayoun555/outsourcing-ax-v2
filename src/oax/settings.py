@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     facts_path: Path = Path("data/facts.yaml")
     """사실 그래프 파일(D23). 사실 초안 생성기가 만들고 사람이 검수한다(D8)."""
 
+    ontology_path: Path = Path("data/ontology.yaml")
+    """적합도 온톨로지(D13 · D23, ADR-038). 저장소에 들어 있는 파일이다."""
+    policy_path: Path = Path("config/policy.yaml")
+    """정책 기준값(D9 · D9b, ADR-040)."""
+    run_lock_path: Path = Path("data/oax-run.lock")
+    """`oax run`이 한 번에 하나만 돌게 하는 잠금 파일(D16)."""
+
     portfolios_path: Path = Path("data/portfolios.yaml")
     """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
 
