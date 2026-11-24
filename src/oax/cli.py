@@ -2,7 +2,8 @@
 결과를 알린다. 지금 있는 명령은 `oax add`(수동 등록, A-R2.1), `oax facts draft`(사실 그래프 초안,
 A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18), `oax collect`(사이트 수집
 한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
-`oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16)이다.
+`oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16),
+`oax stats`(처리 현황, A-R4.3)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -18,6 +19,8 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from oax.application.collect import CollectReport, run_collection
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
@@ -30,6 +33,7 @@ from oax.application.portfolio_catalog import (
     replace_portfolio,
 )
 from oax.application.run_command import RunRefusedError, pipeline_context
+from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
@@ -99,6 +103,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"이번 실행의 LLM 호출 상한(기본 {DEFAULT_MAX_LLM_CALLS})",
     )
     run.set_defaults(run=_run_pipeline)
+    stats = commands.add_parser("stats", help="상태별 공고 수와 완성 정의 1 충족 여부를 보인다")
+    stats.add_argument(
+        "--check-completion",
+        action="store_true",
+        help="완성 정의 1을 채우지 못했으면 종료 코드 1로 끝낸다",
+    )
+    stats.set_defaults(run=_run_stats)
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
@@ -388,6 +399,22 @@ def _describe_run(report: RunReport) -> str:
     ]
     lines += [f"- 실패 공고 #{job}({stage}): {reason}" for job, stage, reason in report.failed]
     return "\n".join(lines)
+
+
+def _run_stats(args: argparse.Namespace) -> int:
+    with migrated_engine(Settings().db_path) as engine, Session(engine) as session:
+        stats = load_stats(session)
+    lines = [f"{status}: {count}" for status, count in stats.by_status.items() if count]
+    lines.append(
+        f"정책 분류까지 간 공고(적합도 두 방식): {stats.classified_with_both_fits}"
+        f" / {COMPLETION_JOB_COUNT}"
+    )
+    lines.append(f"초안 요청 {stats.draft_requested}건 중 초안까지 {stats.drafted_after_request}건")
+    lines.append("완성 정의 1: " + ("충족" if stats.completion_met else "미달"))
+    print("\n".join(lines))
+    if args.check_completion and not stats.completion_met:
+        return EXIT_INPUT_REFUSED
+    return EXIT_OK
 
 
 WEB_HOST = "127.0.0.1"

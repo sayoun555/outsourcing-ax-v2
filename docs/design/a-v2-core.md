@@ -117,7 +117,7 @@
 | 검색 | `oax/infrastructure/retrieval`: FTS5 + 임베딩 + RRF(D22) | A-R9.1. 제안서 근거 인용의 출처다 | B7 |
 | 제안서 작성기 | `oax/application/proposal.py`: 템플릿 + 느슨한 규칙 + 검색 근거 → LLM → 문장 단위 `{text, kind: claim\|general, fact_ids}` → 사실 인용 검사(검수된 사실만) + AI 표시(D19). 세부 ADR-050 | A-R9.2·A-R17. 경력 주장은 사실 그래프에 있어야 한다 | B3 |
 | 파이프라인 | `oax/application/pipeline.py` + CLI `oax run`: 단계 연결, 트랜잭션 경계, 실행당 LLM 호출 상한, 파일 잠금, FAILED 처리, 전이마다 감사 로그. 세부 ADR-053 | A-R4.2. 완성 정의 1을 한 명령으로 돌린다 | B4, B5 |
-| 처리 현황 | CLI `oax stats [--check-completion]`: 상태별 건수, 완성 정의 1 충족 여부(미달이면 종료 코드 1) | A-R4.3. 완성 정의 1을 명령으로 확인한다 | C1, C4 |
+| 처리 현황 | CLI `oax stats [--check-completion]`: 상태별 건수, 완성 정의 1 충족 여부(미달이면 종료 코드 1). 세는 법 ADR-054 | A-R4.3. 완성 정의 1을 명령으로 확인한다 | C1, C4 |
 | 웹 결재 화면 | `oax/web` + `oax web`(127.0.0.1): 인박스(결재 대기·정책 거절·실패 탭), 공고 상세(요구·근거·적합도 경로·v1 점수·제안서 문장과 인용), 초안 요청·수정·승인·거절·보류·다시 시도·수동 등록 폼, Host·Origin 검사(D20) | A-R10.2·A-R10.3·A-R2.2, 완성 정의 2 | F1, F3, F5 |
 | 평가 지표 | `eval/metrics.py`: 고정 정답셋으로 지표 계산, `eval/baseline.json` 대비 회귀 게이트 | A-R12.1, 완성 정의 3 | C4 |
 | LLM 심판 | `eval/judge.py`: 제안서 품질 판정(프롬프트·스키마, SUSPECTED), 사람 판정과의 일치율 | A-R12.2. COMMON §1의 SUSPECTED 판정을 숫자로 믿을 수 있게 한다 | C4 |

@@ -1699,3 +1699,25 @@
 - 사실이 없어도 돌리고 정책만 건너뛰기: 반쪽 결과가 쌓이고, 나중에 사실을 검수해도 이미 지난 단계는 다시 돌지 않는다.
 
 **고칠 곳**: 구성 요소 "파이프라인"(이 ADR 번호), `src/oax/application/pipeline.py` · `pipeline_steps.py` · `run_command.py`, `src/oax/infrastructure/run_lock.py`, `src/oax/infrastructure/db/models.py` · 이관 `c3e8f1a2b9d4`, `src/oax/cli.py`(`oax run`), `src/oax/settings.py` · `.env.example`, `tests/test_pipeline.py`
+
+### ADR-054 처리 현황: 완성 정의 1은 "정책 판정 로그 + 적합도 두 방식이 모두 있는 공고 30건"과 "초안 요청 → 제안서 행"으로 센다 — 2026-11-24 확정
+
+**배경**: 완성 정의 1은 "실제 공고 30건 이상이 등록 → 첨부 텍스트 추출 → 요구 추출 → 적합도 두 방식 → 정책 분류까지 통과, 사람이 초안을 요청한 공고는 전부 초안까지"다. `oax stats --check-completion`이 이것을 종료 코드로 알린다. 무엇을 "통과"로 셀지가 남았다. 공고는 결재 · 마감으로 상태가 계속 바뀐다. v1식 점수는 실패해도 공고가 지나간다(ADR-053).
+
+**결정**
+- "정책 분류까지 통과"는 지금 상태가 아니라 정책 판정 감사 로그(POLICY_DECISION)가 있는지로 센다. 결재 뒤 APPLY · REJECT · OVER가 된 공고도 센다.
+- "적합도 두 방식"은 같은 공고에 `ontology` · `llm_v1` 결과가 둘 다 있어야 센다. v1식 점수를 건너뛴 공고는 세지 않는다.
+- "초안까지"는 초안을 요청한 적이 있는(감사 로그 `to_status` DRAFT_REQUESTED) 공고에 제안서 행이 있는지로 본다.
+- `oax stats`는 상태별 건수, 30건 기준 진행, 초안 요청 대비 초안 수, 충족 · 미달을 보인다. `--check-completion`이면 미달일 때 종료 코드 1이다.
+
+**누가**: 에이전트 결정(완성 정의 1, A-R4.3, ADR-053).
+
+**이유**
+- 상태로 세면 사람이 결재할수록 숫자가 줄어든다. 처리 이력(감사 로그)은 지워지지 않아서 "한 번 통과했다"를 그대로 센다.
+- 완성 정의가 "적합도 두 방식"을 말하므로, 비교 평가(v1식 vs 온톨로지)에 쓸 수 있는 공고만 센다.
+
+**버린 선택지**
+- 지금 상태가 NEEDS_APPROVAL 이후인 공고 세기: 결재 · 마감으로 바뀐 공고를 놓치거나 상태 목록이 길어진다.
+- 온톨로지 결과만 있어도 세기: 완성 정의와 다르다.
+
+**고칠 곳**: 구성 요소 "처리 현황"(이 ADR 번호), `src/oax/application/stats.py`, `src/oax/cli.py`(`oax stats`), `tests/test_stats.py`
