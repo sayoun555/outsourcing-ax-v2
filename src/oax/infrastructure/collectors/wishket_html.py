@@ -15,7 +15,13 @@ from typing import Final
 from bs4 import Tag
 
 from oax.domain.job import Site
-from oax.domain.listing import CustomQuestion, ListingMeta, SkipReason, read_site_date
+from oax.domain.listing import (
+    CustomQuestion,
+    ListingMeta,
+    SkipReason,
+    contract_skip_reason,
+    read_site_date,
+)
 from oax.infrastructure.collectors.base import (
     ListingDetail,
     ListingPageError,
@@ -179,10 +185,9 @@ def list_skip_reason(box: Tag, *, title: str, price_text: str | None) -> SkipRea
     """목록 칸 하나를 거를 이유. 순서는 v1 scraper.py와 같다: 월 단위 → 상주 → 전용 → 마감 →
     지원 완료."""
     box_text = inline_text(box) or ""
-    if price_text is not None and "월" in price_text:
-        return SkipReason.MONTHLY
-    if "상주" in title:
-        return SkipReason.ON_SITE
+    contract_reason = contract_skip_reason(title=title, price_text=price_text)
+    if contract_reason is not None:
+        return contract_reason
     if _is_private(box, box_text, price_text):
         return SkipReason.PRIVATE
     if _is_closed(box, box_text):

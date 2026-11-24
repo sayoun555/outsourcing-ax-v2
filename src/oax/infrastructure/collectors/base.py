@@ -60,7 +60,8 @@ class ListItem:
 
     listing_number: str
     url: str
-    title: str
+    title: str | None
+    """목록에 보이는 제목. 목록에 제목이 없는 사이트(프리모아)는 상세의 제목을 쓴다."""
     skip_reason: SkipReason | None
     price_text: str | None = None
     period_text: str | None = None
@@ -78,11 +79,14 @@ class ListPage:
 
 @dataclass(frozen=True)
 class ListingDetail:
-    """상세 페이지에서 읽은 값."""
+    """상세 페이지에서 읽은 값. 목록에서 알 수 없던 거를 이유(프리모아의 지원 완료 · 마감)가
+    상세에서 보이면 skip_reason에 있다."""
 
     description: str
     deadline: date | None
     meta: ListingMeta
+    title: str | None = None
+    skip_reason: SkipReason | None = None
 
 
 class SitePages(Protocol):
@@ -131,6 +135,7 @@ def collect(
     """목록을 앞에서부터 넘기며 거르고, 남은 공고의 상세와 지원 폼을 읽는다.
 
     is_registered는 공고 번호를 받아 이미 DB에 있는지 답한다. 있는 공고는 상세를 열지 않는다.
+    상한(max_per_run)은 상세를 여는 수다. 상세에서 걸러진 공고도 센다(사이트 요청 수 상한, S8).
     """
     candidates, skipped, unreadable = _candidates(
         parser, pages, is_registered, max_per_run, max_list_pages
@@ -139,9 +144,14 @@ def collect(
     failures: list[ListingFailure] = []
     for item in candidates:
         try:
-            listings.append(_read_listing(parser, pages, item, today))
+            outcome = _read_listing(parser, pages, item, today)
         except (PageFetchError, ListingPageError, InvalidRegistrationError) as error:
             failures.append(ListingFailure(item.url, str(error)))
+            continue
+        if isinstance(outcome, SkipReason):
+            skipped[outcome] += 1
+        else:
+            listings.append(outcome)
     return CollectRun(parser.site, tuple(listings), skipped, tuple(failures), unreadable)
 
 
@@ -196,20 +206,30 @@ def _list_page(parser: SiteParser, pages: SitePages, page_number: int) -> ListPa
 
 def _read_listing(
     parser: SiteParser, pages: SitePages, item: ListItem, today: date
-) -> CollectedListing:
+) -> CollectedListing | SkipReason:
     detail = parser.parse_detail(pages.detail_page(item.url), today=today)
+    if detail.skip_reason is not None:
+        return detail.skip_reason
+    title = detail.title or item.title
+    if title is None:
+        raise ListingPageError(f"{parser.site} 공고 제목을 찾지 못했다(셀렉터 확인 필요)")
     questions = _custom_questions(parser, pages, item)
     meta = ListingMeta(
-        price_text=item.price_text,
-        period_text=item.period_text,
-        category=item.category,
+        price_text=_first_present(item.price_text, detail.meta.price_text),
+        period_text=_first_present(item.period_text, detail.meta.period_text),
+        category=_first_present(item.category, detail.meta.category),
         skills=detail.meta.skills,
         conditions=detail.meta.conditions,
         client_info=detail.meta.client_info,
         custom_questions=questions,
     )
     registration = JobRegistration(site=parser.site, url=item.url, body=detail.description)
-    return CollectedListing(registration, item.title, detail.deadline, meta)
+    return CollectedListing(registration, title, detail.deadline, meta)
+
+
+def _first_present(list_value: str | None, detail_value: str | None) -> str | None:
+    """목록에 보인 값을 먼저 쓰고, 목록에 없으면 상세의 값을 쓴다."""
+    return list_value if list_value is not None else detail_value
 
 
 def _custom_questions(

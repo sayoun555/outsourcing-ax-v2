@@ -1346,3 +1346,30 @@
 - lxml · selectolax: 더 빠르지만 C 확장 의존이 생긴다. 한 실행에 30건이라 속도가 문제 되지 않는다.
 
 **고칠 곳**: 설계 E6(이 ADR 번호), `src/oax/infrastructure/db/models.py` · 이관 `5b7e2c41a9d3`, `src/oax/domain/listing.py`, `src/oax/infrastructure/collectors/`(base · html · wishket_html · wishket · browser · sites), `src/oax/application/intake.py`(`register_collected` · `is_registered`), `src/oax/application/collect.py`, `src/oax/cli.py`(`oax collect`), `src/oax/settings.py` · `.env.example`, `.gitignore`, `tests/test_collect_wishket.py` · `tests/fixtures/wishket/`
+
+### ADR-044 프리모아 수집: 거르기는 상세에서, 상세는 로그인한 화면만 받고, 분야 · 기술은 짐작하지 않는다 — 2026-11-24 확정
+
+**배경**: 프리모아 목록은 공고 번호(`data-pno`)와 제목만 보여 준다. 지원 완료("내 지원서 확인")와 마감은 상세에서만 보인다. v1은 로그인 상태를 확인하지 않고 상세를 읽었다. 또 분야가 없으면 본문 낱말("개발" · "디자인")로 채웠고, 기술은 본문에서 낱말을 뽑았다.
+
+**결정**
+- 수집 뼈대(`collect`)가 상세 단계에서도 거를 수 있게 했다(`ListingDetail.skip_reason`). 실행당 상한 30은 상세를 여는 수라서, 상세에서 걸러진 공고도 센다(S8).
+- 상세에 로그인 표시가 없으면 실패(`LoginRequiredError`)로 둔다.
+- 분야는 사이트의 "프로젝트 분야" 칸만 쓴다. 기술은 비워 두고, 요구 추출(D12)이 근거와 함께 뽑는다.
+- 의뢰인 이름(가린 것)은 읽지 않는다(ADR-043과 같음).
+- 목록 다음 페이지 주소는 최신 등록순 값을 유지한다(`?sm=3&page=N`). v1은 `?page=N`으로 가서 정렬을 다시 눌렀다. 도급(원격) 거르기는 페이지마다 다시 누른다(v1과 같음).
+- 지원 폼은 열지 않는다. 프리모아 폼에는 추가 질문 칸이 없다(v1도 읽지 않았다).
+- 손으로 넣은 `?pno=N` 주소와 수집기의 `?pno=N&first_pno=N` 주소는 같은 공고 키다.
+
+**누가**: 에이전트 결정(설계 E6 · S8 · S9, COMMON §1).
+
+**이유**
+- 로그인하지 않은 상세를 받으면 "내 지원서 확인"이 보이지 않는다. 그러면 이미 지원한 공고가 새 공고로 들어오고, 자동 지원이 두 번 지원할 수 있다.
+- 짐작한 분야 · 기술은 사이트가 말하지 않은 값이다. 적합도의 근거로 쓰면 근거 없는 판정이 된다.
+- 상세에서 걸러진 공고를 상한에서 빼면, 지원 완료 공고가 많을 때 요청 수가 상한을 넘는다.
+
+**버린 선택지**
+- 사이트마다 수집 흐름을 따로 쓰기: 상한 · 실패 · 중복 규칙이 두 벌이 되고, 한쪽만 고치는 일이 생긴다.
+- 상세 로그인 확인 없이 v1처럼 읽기: 위 이중 지원 위험이 있다.
+- v1처럼 `?page=N` + 정렬 다시 누르기: 사이트 스크립트 함수(`selectSortBox`)에 기대어 깨지기 쉽다. 실제 사이트에서 `sm`이 다음 페이지에 안 먹으면 사람 확인 때 고친다.
+
+**고칠 곳**: 설계 E6(ADR-043 · 이 ADR), `src/oax/infrastructure/collectors/base.py`(상세 거르기 · 제목), `src/oax/domain/listing.py`(`contract_skip_reason`), `src/oax/infrastructure/collectors/freemoa_html.py` · `freemoa.py` · `sites.py`, `tests/test_collect_freemoa.py` · `tests/fixtures/freemoa/`

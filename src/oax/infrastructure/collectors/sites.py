@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from oax.domain.job import Site
 from oax.infrastructure.collectors.base import SitePages, SiteParser
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
+from oax.infrastructure.collectors.freemoa import FreemoaPages
+from oax.infrastructure.collectors.freemoa_html import FreemoaParser
 from oax.infrastructure.collectors.wishket import WishketPages
 from oax.infrastructure.collectors.wishket_html import WishketParser
 from oax.settings import Settings
@@ -41,5 +43,5 @@ def open_site_collector(
     with BrowserSession(cookies_path, headless=headless) as session:
         if site is Site.WISHKET:
             yield SiteCollector(WishketParser(), WishketPages(session, credentials))
-            return
-        raise NotImplementedError(f"{site} 수집기는 아직 없다")
+        else:
+            yield SiteCollector(FreemoaParser(), FreemoaPages(session, credentials))

@@ -96,6 +96,16 @@ class ListingFailure:
     reason: str
 
 
+def contract_skip_reason(*, title: str | None, price_text: str | None) -> SkipReason | None:
+    """두 사이트에 같은 거르기(v1 wishket/scraper.py): 월 단위 금액이면 기간제 계약, 제목에
+    상주가 있으면 상주 근무다. 둘 다 외주 건 단위 지원이 아니다."""
+    if price_text is not None and "월" in price_text:
+        return SkipReason.MONTHLY
+    if title is not None and "상주" in title:
+        return SkipReason.ON_SITE
+    return None
+
+
 # 날짜
 
 
