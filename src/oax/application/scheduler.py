@@ -6,8 +6,10 @@
 - 설정 `OAX_COLLECT_ENABLED`가 꺼져 있으면 할 일이 없다. 두 일 모두 사이트에 로그인하기 때문이다.
 - 한 번에 한 실행: 일마다 `oax run`과 같은 잠금 파일을 쥔다. 잠금을 못 잡으면 그 일을 이번 틱에
   건너뛰고, 다음 틱에 다시 본다.
-- 일이 실패해도(로그인 실패 등) 다음 주기는 그대로 온다. 같은 실패를 곧바로 되풀이하지 않는다
-  (계정 잠김 위험, S3).
+- 일이 실패해도 다음 주기는 그대로 온다. 같은 실패를 곧바로 되풀이하지 않는다.
+- 로그인 실패는 그 사이트의 모든 일(수집 · 마감 확인)을 스케줄러를 다시 시작할 때까지 멈춘다.
+  마감 확인도 로그인하므로, 멈추지 않으면 틀린 비밀번호로 한 시간마다 로그인을 시도한다(계정 잠김
+  위험, S3 · ADR-072). 사람이 비밀번호를 고치고 다시 시작한다.
 - 결과 줄에는 건수 · 실패 이유만 있고, 공고 본문 · 계정은 없다(S9).
 """
 
@@ -18,7 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from oax.application.collect import utc_now
-from oax.infrastructure.collectors.base import CollectError
+from oax.infrastructure.collectors.base import CollectError, LoginFailedError
 from oax.infrastructure.run_lock import RunLockedError, run_lock
 
 COLLECT_EVERY = timedelta(hours=6)
@@ -32,6 +34,8 @@ class Task:
     every: timedelta
     action: Callable[[], str]
     """일을 하고 결과 한 줄을 돌려준다. 실패는 예외로 알린다."""
+    group: str | None = None
+    """같은 계정을 쓰는 일의 묶음(사이트). 로그인 실패는 묶음 전체를 멈춘다."""
 
 
 @dataclass(frozen=True)
@@ -47,11 +51,15 @@ class Scheduler:
     lock_path: Path
     clock: Callable[[], datetime] = utc_now
     _next_run: dict[str, datetime] = field(default_factory=dict)
+    _paused: set[str] = field(default_factory=set)
+    """로그인 실패로 멈춘 묶음. 다시 시작할 때까지 돌지 않는다."""
 
     def run_due(self) -> list[TaskResult]:
         """때가 된 일을 차례로 돈다. 처음 부르면 모든 일을 돈다."""
         results = []
         for task in self.tasks:
+            if task.group is not None and task.group in self._paused:
+                continue
             now = self.clock()
             due_at = self._next_run.get(task.name)
             if due_at is not None and now < due_at:
@@ -64,6 +72,11 @@ class Scheduler:
                 # 다른 실행이 돌고 있다. 다음 틱에 다시 본다(다음 주기로 미루지 않는다).
                 results.append(TaskResult(task.name, False, "다른 실행이 돌고 있어 건너뜀"))
                 continue
+            except LoginFailedError as error:
+                if task.group is not None:
+                    self._paused.add(task.group)
+                line = f"{error} · {task.group or task.name} 일을 멈춘다(고친 뒤 다시 시작)"
+                results.append(TaskResult(task.name, False, line))
             except Exception as error:
                 # 실패 이유는 각 모듈이 공고 글 · 계정 없이 만든다. 모르는 예외는 종류만 적는다.
                 line = str(error) if isinstance(error, CollectError) else type(error).__name__

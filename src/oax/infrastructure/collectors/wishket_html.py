@@ -42,9 +42,8 @@ LOGGED_IN_SELECTOR: Final = (
 )
 """로그인한 화면에만 있는 요소(v1 scraper.py의 확인 셀렉터와 auth.py의 로그인 확인 셀렉터를
 합침)."""
-APPLY_BUTTON_SELECTOR: Final = (
-    ".btn-apply-project, .btn-wishket-apply, a[href*='/proposal/apply'], .submit-btn"
-)
+APPLY_BUTTON_SELECTOR: Final = ".btn-apply-project, .btn-wishket-apply, a[href*='/proposal/apply']"
+"""상세의 지원 단추. `.submit-btn`은 폼의 제출 단추에도 붙어 뺐다(ADR-072)."""
 
 _PROJECT_PATH = re.compile(r"/project/(?P<number>\d+)/")
 _PERIOD_SELECTORS = (
@@ -240,6 +239,19 @@ def is_logged_in(html: str) -> bool:
     return parse_html(html).select_one(LOGGED_IN_SELECTOR) is not None
 
 
+_BLUR_BUTTON = "업무 내용 확인하기"
+_BLUR_SHORT_CHARS = 80
+
+
+def _is_blurred(description: str) -> bool:
+    """로그인이 풀려 본문 대신 안내만 보이는가. "업무 내용 확인하기" 단추 글이 있거나, 짧은 본문이
+    "로그인하고"로 안내하면 가려진 것이다. 긴 본문 속 "회원이 로그인하고 결제"는 공고 내용이다
+    (ADR-072)."""
+    if _BLUR_BUTTON in description:
+        return True
+    return len(description) <= _BLUR_SHORT_CHARS and "로그인하고" in description
+
+
 def parse_detail_page(html: str, *, today: date) -> ListingDetail:
     """상세 페이지의 본문 · 마감일 · 기술 · 조건 · 의뢰인 정보. 로그인하지 않은 화면이거나 본문이
     가려졌으면 LoginRequiredError, 본문을 못 찾으면 ListingPageError다."""
@@ -250,7 +262,7 @@ def parse_detail_page(html: str, *, today: date) -> ListingDetail:
     description = block_text(description_element) if description_element is not None else ""
     if not description:
         raise ListingPageError("위시켓 상세에서 본문을 찾지 못했다(셀렉터 확인 필요)")
-    if "로그인하고" in description or "업무 내용 확인하기" in description:
+    if _is_blurred(description):
         raise LoginRequiredError("위시켓 상세 본문이 가려져 있다(로그인 만료)")
     return ListingDetail(
         description=description,
@@ -326,15 +338,21 @@ def parse_client_info(html: str) -> dict[str, bool | int | float]:
 
 
 _CLOSED_PAGE_PHRASES = ("마감된 프로젝트", "종료된 프로젝트")
-_DELETED_PAGE_SELECTOR = ".error-page, .not-found"
+_ERROR_PAGE_SELECTOR = ".error-page, .not-found"
+_SITE_CHROME = "nav, header, footer, aside"
+"""모든 화면에 붙는 메뉴 · 머리 · 꼬리. "종료된 프로젝트" 같은 메뉴 글이 있어 마감 표시를 찾을 때
+뺀다(ADR-072)."""
 
 
 def closed_reason(html: str) -> str | None:
-    """상세 페이지가 마감 · 삭제를 보이면 그 이유(v1 scraper.fetch_single_wishket_project의 판정).
-    열려 있으면 None이다."""
+    """상세 페이지가 마감을 보이면 그 이유(v1 scraper.fetch_single_wishket_project의 판정). 열려
+    있으면 None이다. 삭제는 응답 코드(404 · 410)로만 본다. 오류 화면(.error-page)은 점검 · 일시
+    오류일 수 있어 닫지 않고 ListingPageError로 건너뛴다(ADR-072)."""
     document = parse_html(html)
-    if document.select_one(_DELETED_PAGE_SELECTOR) is not None:
-        return "삭제된 공고"
+    if document.select_one(_ERROR_PAGE_SELECTOR) is not None:
+        raise ListingPageError("위시켓이 오류 화면을 보였다(삭제인지 일시 오류인지 몰라 건너뜀)")
+    for chrome in document.select(_SITE_CHROME):
+        chrome.decompose()
     text = inline_text(document) or ""
     if any(phrase in text for phrase in _CLOSED_PAGE_PHRASES):
         return "마감된 공고"

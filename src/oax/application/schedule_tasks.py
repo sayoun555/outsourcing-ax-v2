@@ -23,10 +23,10 @@ def scheduled_tasks(
         return []
     tasks = []
     for site in Site:
-        tasks.append(Task(f"{site} 수집", COLLECT_EVERY, _collect(engine, settings, site, today)))
-        tasks.append(
-            Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, _check(engine, settings, site, today))
-        )
+        collect = _collect(engine, settings, site, today)
+        check = _check(engine, settings, site, today)
+        tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))
+        tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
     return tasks
 
 

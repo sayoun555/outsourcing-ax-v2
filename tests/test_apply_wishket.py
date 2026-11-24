@@ -18,6 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from oax.application.applications import (
+    SUBMITTED_ACTION,
+    AlreadySubmittedError,
+    record_submission,
+)
 from oax.application.auto_apply import (
     APPLY_ATTEMPT_ACTION,
     ApplyForm,
@@ -55,6 +60,8 @@ setTimeout(() => {
 
 class _FakeWishket(BaseHTTPRequestHandler):
     posts: list[tuple[str, dict[str, list[str]]]] = []
+    submitted: set[str] = set()
+    """제출을 받은 공고 번호. 그 뒤 지원 주소를 열면 "제안서 수정" 화면이 나온다."""
     human_submits = False
 
     def log_message(self, format: str, *args: object) -> None:
@@ -78,9 +85,19 @@ class _FakeWishket(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = self.path.split("?")[0]
+        number = path.split("/")[2] if path.startswith("/project/") else ""
         if path == "/":
             self._send(200, '<html><body><img class="user-profile-img"></body></html>')
-        elif path in ("/project/1/proposal/apply/", "/project/4/proposal/apply/"):
+        elif path.endswith("/proposal/apply/") and number in type(self).submitted:
+            self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
+        elif path == "/project/5/proposal/apply/":
+            # 마감 · 자격 미달: 표시 없이 상세로 돌려보낸다.
+            self._send(302, location="/project/5/")
+        elif path in (
+            "/project/1/proposal/apply/",
+            "/project/4/proposal/apply/",
+            "/project/6/proposal/apply/",
+        ):
             self._send(200, self._apply_page())
         elif path == "/project/2/proposal/apply/":
             self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
@@ -102,12 +119,15 @@ class _FakeWishket(BaseHTTPRequestHandler):
             self._send(200, self._apply_page().replace("</body>", error))
             return
         number = self.path.split("/")[2]
+        if number != "6":  # 6: 받은 척 돌려보내지만 실제로는 받지 않는다
+            type(self).submitted.add(number)
         self._send(303, location=f"/project/{number}/")
 
 
 @pytest.fixture
 def site() -> Iterator[str]:
     _FakeWishket.posts = []
+    _FakeWishket.submitted = set()
     _FakeWishket.human_submits = False
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWishket)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -237,7 +257,7 @@ def test_auto_mode_fills_every_field_and_submits_once(
 
 
 def test_no_portfolio_answers_no(engine: Engine, site: str, tmp_path: Path) -> None:
-    job_id = approved_job(engine, f"{site}/project/1/", portfolio_ids=("freemoa-only",))
+    job_id = approved_job(engine, f"{site}/project/1/", portfolio_ids=())
 
     apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
 
@@ -391,7 +411,7 @@ def web_client(engine: Engine, tmp_path: Path, *, enabled: bool) -> TestClient:
 
 
 def test_web_button_starts_the_runner_in_the_background(engine: Engine, tmp_path: Path) -> None:
-    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
     client = web_client(engine, tmp_path, enabled=True)
     started: list[object] = []
     calls: list[int] = []
@@ -500,7 +520,7 @@ def test_failure_before_clicking_does_not_block(engine: Engine, site: str, tmp_p
 
 
 def test_self_record_is_refused_while_auto_apply_runs(engine: Engine, tmp_path: Path) -> None:
-    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
     client = web_client(engine, tmp_path, enabled=True)
     client.app.state.start_background = lambda work: None  # type: ignore[attr-defined]
     origin = {"origin": "http://127.0.0.1:8765"}
@@ -524,3 +544,104 @@ def test_confirm_checkbox_appears_only_after_a_clicked_failure(
     apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
 
     assert 'name="confirmed_not_submitted"' in client.get(f"/jobs/{job_id}").text
+
+
+# 일괄 검증 ③(ADR-072)
+
+
+def test_portfolio_without_a_site_number_is_refused_not_dropped(engine: Engine) -> None:
+    """번호가 없는 포트폴리오를 말없이 빼고 "아니요"로 내지 않는다."""
+    job_id = approved_job(
+        engine, "https://www.wishket.com/project/1/", portfolio_ids=("freemoa-only",)
+    )
+
+    with pytest.raises(ApplyRefusedError, match="포트폴리오 1개에 wishket 번호가 없다"):
+        run_auto_apply(
+            engine, job_id, NeverCalled(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+
+def test_redirect_without_an_applied_mark_is_a_failure_not_self(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """마감 · 자격 미달로 돌려보내진 것을 "이미 지원"(self 기록)으로 적지 않는다."""
+    job_id = approved_job(engine, f"{site}/project/5/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED and "다른 화면으로 갔다" in (outcome.reason or "")
+    assert application_of(engine, job_id) is None
+
+
+def test_leaving_the_page_is_not_a_submission_until_the_site_shows_it(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """제출 뒤 상세로 돌려보내졌어도, 지원 주소를 다시 열어 표시가 없으면 제출로 적지 않는다."""
+    job_id = approved_job(engine, f"{site}/project/6/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert (outcome.kind, outcome.submit_clicked) == (OutcomeKind.FAILED, True)
+    assert "지원 표시가 없다" in (outcome.reason or "")
+    assert application_of(engine, job_id) is None
+
+
+class CrashingApplier:
+    def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
+        raise RuntimeError("Target page, context or browser has been closed")
+
+
+def test_applier_crash_is_recorded_as_a_clicked_failure(engine: Engine) -> None:
+    """어디서 멈췄는지 모르니 "누른 뒤"로 남겨 사람이 확인하기 전에는 다시 돌지 않는다."""
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+
+    outcome = run_auto_apply(
+        engine, job_id, CrashingApplier(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+    )
+
+    assert (outcome.kind, outcome.reason) == (OutcomeKind.FAILED, "지원기 오류(RuntimeError)")
+    assert attempts(engine, job_id)[-1]["submit_clicked"] is True
+    with pytest.raises(ApplyRefusedError, match="제출 버튼을 누른 뒤 실패했다"):
+        run_auto_apply(
+            engine, job_id, NeverCalled(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+
+def test_attempt_is_audited_even_when_the_record_is_refused(engine: Engine) -> None:
+    """그사이 웹에서 직접 지원을 기록했으면 지원 이력은 거부되지만, 자동 지원 기록은 남는다."""
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/")
+
+    class RecordsMeanwhile:
+        def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
+            with Session(engine) as session, session.begin():
+                record_submission(session, job_id, mode="self", submitted_at=NOW)
+            return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다", submit_clicked=True)
+
+    with pytest.raises(AlreadySubmittedError):
+        run_auto_apply(
+            engine, job_id, RecordsMeanwhile(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+    assert attempts(engine, job_id)[-1] == {
+        "outcome": "submitted",
+        "mode": "auto",
+        "reason": "제출했다",
+        "screenshot": None,
+        "submit_clicked": True,
+    }
+
+
+def test_site_found_self_record_is_by_the_pipeline(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/2/")
+
+    apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    with Session(engine) as session:
+        entry = session.scalars(
+            select(AuditLogEntry).where(
+                AuditLogEntry.job_id == job_id, AuditLogEntry.action == SUBMITTED_ACTION
+            )
+        ).one()
+        assert entry.actor == "pipeline"

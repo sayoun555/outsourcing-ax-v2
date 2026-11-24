@@ -76,12 +76,14 @@ EXIT_LLM_CALL_FAILED = 3
 """claude 호출이 실패했다(시간 초과 · CLI 오류 · 형식이 깨진 출력). 결과 파일은 쓰지 않았다. 호출
 기록은 `llm_runs`에 남는다. 2는 argparse가 잘못된 명령줄에 쓰므로 건너뛴다."""
 EXIT_COLLECT_FAILED = 4
-EXIT_RUN_LOCKED = 5
-"""다른 `oax run`(또는 자동 지원)이 돌고 있어 시작하지 않았다(D16)."""
-EXIT_APPLY_NOT_SUBMITTED = 6
-"""자동 지원이 제출하지 못했다(실패 · 사람이 제출하지 않음). 이유와 스크린샷 경로를 알린다."""
 """수집 한 번이 통째로 실패했다(로그인 실패 · 첫 목록을 못 읽음 · 브라우저 오류). 넣은 공고는
 없다."""
+EXIT_RUN_LOCKED = 5
+"""다른 실행이 잠금을 쥐고 있어 시작하지 않았다(D16). `oax run` · `oax collect`는 실행 잠금을,
+사이트 브라우저를 여는 일(수집 · 마감 확인 · 자동 지원)은 브라우저 잠금을, 자동 지원끼리는 지원
+잠금을 함께 쓴다(ADR-072)."""
+EXIT_APPLY_NOT_SUBMITTED = 6
+"""자동 지원이 제출하지 못했다(실패 · 사람이 제출하지 않음). 이유와 스크린샷 경로를 알린다."""
 
 STDIN_PATH = "-"
 """`--body-file`에 이 값을 주면 본문을 표준 입력에서 읽는다."""
@@ -264,6 +266,8 @@ def _run_collect(args: argparse.Namespace) -> int:
         return _refuse(_COLLECT_REFUSED, f"--max는 1~{DEFAULT_MAX_PER_RUN}이다: {args.max}")
     try:
         with (
+            # 손으로 돌린 수집도 스케줄러 · `oax run`과 겹치지 않는다(ADR-055 · ADR-072).
+            run_lock(settings.run_lock_path),
             migrated_engine(settings.db_path) as engine,
             open_site_collector(settings, args.site, headless=not args.headed) as collector,
         ):
@@ -272,6 +276,8 @@ def _run_collect(args: argparse.Namespace) -> int:
             )
             print(_describe_collect(report))
             _notify(settings, engine, NEW_JOBS_HEADING, report.new_job_ids)
+    except RunLockedError as error:
+        return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except CollectError as error:
         return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_COLLECT_FAILED)
     return EXIT_OK

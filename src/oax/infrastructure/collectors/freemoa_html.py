@@ -76,7 +76,7 @@ class FreemoaParser:
     def closed_reason(self, html: str, *, today: date) -> str | None:
         """상세가 지원 마감을 보이거나 마감일이 지났으면 그 이유. 로그인 여부는 보지 않는다(마감
         표시는 로그인하지 않아도 보인다)."""
-        if any(mark in html for mark in _CLOSED_MARKS):
+        if any(mark in _page_text(html) for mark in _CLOSED_MARKS):
             return "마감된 공고"
         deadline = _deadline(parse_html(html), html, today)
         if deadline is not None and deadline < today:
@@ -137,12 +137,19 @@ def parse_detail_page(html: str, *, today: date) -> ListingDetail:
     )
 
 
+def _page_text(html: str) -> str:
+    """화면에 보이는 글(스크립트 · 스타일을 뺀 것). 스크립트 문자열 속 "모집마감" · "내 지원서
+    확인"으로 공고를 거르거나 닫지 않는다(ADR-072)."""
+    return inline_text(parse_html(html)) or ""
+
+
 def _detail_skip_reason(
     html: str, title: str | None, price: str | None, deadline: date | None, today: date
 ) -> SkipReason | None:
-    if _APPLIED_MARK in html:
+    text = _page_text(html)
+    if _APPLIED_MARK in text:
         return SkipReason.APPLIED
-    if any(mark in html for mark in _CLOSED_MARKS):
+    if any(mark in text for mark in _CLOSED_MARKS):
         return SkipReason.CLOSED
     if deadline is not None and deadline < today:
         return SkipReason.CLOSED

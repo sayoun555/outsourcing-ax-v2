@@ -110,16 +110,22 @@ class WishketPages:
         """지원 버튼을 눌러 폼을 연다. 버튼이 없으면 None, 폼이 뜨지 않으면 PageFetchError다."""
         self.ensure_logged_in()
         page = self._session.goto(url)
-        button = page.locator(APPLY_BUTTON_SELECTOR).first
         if page.locator(APPLY_BUTTON_SELECTOR).count() == 0:
             return None
+        # 단추는 한 번만 누른다. 다시 시도하며 또 누르면, 이미 열린 지원 폼 화면에서 다른 단추를
+        # 누를 수 있다(ADR-072). 폼을 기다리는 것만 다시 시도한다.
+        try:
+            page.locator(APPLY_BUTTON_SELECTOR).first.click()
+        except PlaywrightError as error:
+            raise PageFetchError(
+                f"위시켓 지원 단추를 누르지 못했다 ({type(error).__name__})"
+            ) from error
 
-        def open_form() -> str:
-            button.click()
+        def wait_for_form() -> str:
             page.wait_for_selector(".form-group", timeout=_WAIT_FOR_FORM_MS)
             return page.content()
 
-        return self._session.retrying(f"위시켓 지원 폼이 열리지 않았다: {url}", open_form)
+        return self._session.retrying(f"위시켓 지원 폼이 열리지 않았다: {url}", wait_for_form)
 
 
 def _shows_logged_in(page: Page) -> bool:

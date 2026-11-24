@@ -28,6 +28,7 @@ from oax.infrastructure.collectors.base import (
     LoginFailedError,
     LoginRequiredError,
     PageFetchError,
+    PageGoneError,
     collect,
 )
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
@@ -434,6 +435,12 @@ class _FakeWishket(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in routes:
             self._send(200, routes[path])
+        elif path == "/gone/":
+            self._send(410, "삭제됨")
+        elif path == "/busy/":
+            self._send(
+                503, '<html><body><div class="project-description-box">점검</div></body></html>'
+            )
         elif path == "/project/":
             self._send(200, fixture("list.html"))
         elif path == "/project/150001/":
@@ -612,3 +619,31 @@ def test_failed_run_is_recorded_then_raised(engine: Engine) -> None:
     assert run.is_successful is False
     assert run.error == "위시켓 로그인에 실패했다(계정 · 비밀번호 확인)"
     assert run.new_count == 0
+
+
+# 응답 코드 · 가려진 본문(ADR-072)
+
+
+def test_status_codes_are_not_read_as_pages(fake_site: str, tmp_path: Path) -> None:
+    """404 · 410은 "없는 페이지"로, 5xx · 429는 가져오기 실패로 알린다. 점검 화면을 공고로 읽지
+    않는다."""
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        with pytest.raises(PageGoneError):
+            session.goto(f"{fake_site}/gone/")
+        with pytest.raises(PageFetchError, match="503") as caught:
+            session.goto(f"{fake_site}/busy/")
+
+    assert not isinstance(caught.value, PageGoneError)
+
+
+def test_long_description_mentioning_login_is_not_blurred() -> None:
+    """본문에 "회원이 로그인하고 결제"가 있어도 로그인 만료로 보지 않는다."""
+    body = (
+        "회원이 로그인하고 결제하는 쇼핑몰입니다. " + "관리자 화면과 정산 기능이 필요합니다. " * 4
+    )
+    html = fixture("detail.html")
+    start = html.index('<div class="project-description-box">')
+    end = html.index("</div>", start)
+    page = html[:start] + f'<div class="project-description-box"><p>{body}</p>' + html[end:]
+
+    assert "로그인하고" in parse_detail_page(page, today=TODAY).description

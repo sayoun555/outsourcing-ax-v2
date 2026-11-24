@@ -13,7 +13,7 @@ from oax.application.schedule_tasks import scheduled_tasks
 from oax.application.scheduler import Scheduler, Task
 from oax.cli import EXIT_INPUT_REFUSED, main
 from oax.domain.job import JobStatus
-from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError
+from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError, PageGoneError
 from oax.infrastructure.collectors.freemoa_html import FreemoaParser
 from oax.infrastructure.collectors.wishket_html import WishketParser
 from oax.infrastructure.db.engine import create_db_engine
@@ -65,22 +65,62 @@ def test_tasks_run_on_first_tick_then_on_their_own_interval(tmp_path: Path) -> N
 
 
 def test_failure_waits_for_the_next_interval_instead_of_hammering(tmp_path: Path) -> None:
-    """로그인 실패를 곧바로 되풀이하면 계정이 잠긴다(S3)."""
+    """실패를 곧바로 되풀이하지 않는다(S3)."""
     clock = Clock(datetime(2026, 11, 24, 9, 0))
     attempts: list[int] = []
 
     def failing() -> str:
         attempts.append(1)
-        raise LoginFailedError("위시켓 로그인에 실패했다(계정 · 비밀번호 확인)")
+        raise ValueError("목록을 못 읽음")
 
     scheduler = Scheduler([Task("수집", timedelta(hours=6), failing)], tmp_path / "l", clock)
 
     (result,) = scheduler.run_due()
     clock.now += timedelta(hours=1)
     assert scheduler.run_due() == []
+    clock.now += timedelta(hours=5)
+    scheduler.run_due()
 
-    assert (result.ok, result.line) == (False, "위시켓 로그인에 실패했다(계정 · 비밀번호 확인)")
-    assert len(attempts) == 1
+    assert (result.ok, result.line) == (False, "ValueError")
+    assert len(attempts) == 2
+
+
+def test_login_failure_stops_every_task_of_that_site_until_restart(tmp_path: Path) -> None:
+    """마감 확인도 로그인한다. 틀린 비밀번호로 한 시간마다 시도하지 않게 그 사이트 일을 모두
+    멈춘다(S3, ADR-072). 다른 사이트 일은 그대로 돈다."""
+    clock = Clock(datetime(2026, 11, 24, 9, 0))
+    calls: list[str] = []
+
+    def failing_login() -> str:
+        calls.append("위시켓 수집")
+        raise LoginFailedError("위시켓 로그인에 실패했다(계정 · 비밀번호 확인)")
+
+    tasks = [
+        Task("위시켓 수집", timedelta(hours=6), failing_login, group="wishket"),
+        Task(
+            "위시켓 마감",
+            timedelta(hours=1),
+            lambda: calls.append("위시켓 마감") or "",
+            group="wishket",
+        ),
+        Task(
+            "프리모아 마감",
+            timedelta(hours=1),
+            lambda: calls.append("프리모아 마감") or "",
+            group="freemoa",
+        ),
+    ]
+    scheduler = Scheduler(tasks, tmp_path / "l", clock)
+
+    first = scheduler.run_due()
+    for _ in range(7):
+        clock.now += timedelta(hours=1)
+        scheduler.run_due()
+
+    assert first[0].line.startswith("위시켓 로그인에 실패했다") and "멈춘다" in first[0].line
+    assert calls.count("위시켓 수집") == 1
+    assert calls.count("위시켓 마감") == 0
+    assert calls.count("프리모아 마감") == 8
 
 
 def test_unknown_error_shows_only_its_type(tmp_path: Path) -> None:
@@ -210,7 +250,7 @@ def test_closed_and_deleted_listings_become_over(engine: Engine) -> None:
         {
             url(1): open_page,
             url(2): closed_page,
-            url(3): '<html><body><div class="error-page">없음</div></body></html>',
+            url(3): PageGoneError("사이트가 페이지가 없다고 답했다(404)"),
             url(4): closed_page,
             url(5): PageFetchError("페이지를 열지 못했다 (TimeoutError)"),
         }
@@ -233,6 +273,33 @@ def test_closed_and_deleted_listings_become_over(engine: Engine) -> None:
             )
         ]
     assert reasons == ["마감된 공고", "삭제된 공고", "마감된 공고"]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        # 점검 · 일시 오류 화면: 삭제인지 몰라 닫지 않는다(ADR-072).
+        '<html><body><div class="error-page">잠시 후 다시 시도</div></body></html>',
+        # 메뉴 글의 "종료된 프로젝트"는 마감 표시가 아니다.
+        '<html><body><nav><a href="/x">종료된 프로젝트</a></nav><p>공고 본문</p></body></html>',
+    ],
+)
+def test_error_pages_and_menu_words_do_not_close_a_job(engine: Engine, page: str) -> None:
+    with Session(engine) as session, session.begin():
+        job_id = add_job(session, 1)
+
+    report = check_closed(engine, WishketParser(), Pages({url(1): page}), today=TODAY)
+
+    assert report.closed == []
+    with Session(engine) as session:
+        assert session.get_one(Job, job_id).status == "NEEDS_APPROVAL"
+
+
+def test_freemoa_marks_inside_scripts_are_ignored() -> None:
+    html = (FREEMOA / "detail.html").read_text(encoding="utf-8")
+    scripted = html.replace("</body>", "<script>var a = '모집마감 내 지원서 확인';</script></body>")
+
+    assert FreemoaParser().closed_reason(scripted, today=TODAY) is None
 
 
 def test_check_respects_the_per_run_cap(engine: Engine) -> None:

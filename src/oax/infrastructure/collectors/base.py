@@ -46,6 +46,11 @@ class PageFetchError(RuntimeError):
     """페이지 하나를 가져오지 못했다(시간 초과 · 연결 실패). 다시 시도 한 번 뒤에 난다."""
 
 
+class PageGoneError(PageFetchError):
+    """사이트가 그 주소에 페이지가 없다고 답했다(HTTP 404 · 410). 마감 확인은 삭제로 본다
+    (ADR-072)."""
+
+
 class ListingPageError(ValueError):
     """가져온 페이지에서 필요한 값을 읽지 못했다. 메시지는 이유이고 페이지 글은 넣지 않는다."""
 

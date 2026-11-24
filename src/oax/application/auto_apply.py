@@ -4,11 +4,13 @@
 순서
 1. 확인(DB): 설정이 켜져 있다 · 공고가 지원 결정(APPLY)을 받았다 · 제출 기록이 없다 · 지원 금액과
    기간이 결정에 있다. 하나라도 아니면 ApplyRefusedError이고 브라우저를 열지 않는다.
-2. 폼 값 만들기: 결정 때 고른 제안서 · 포트폴리오(사이트 번호가 있는 것만) · 커스텀 답변.
+2. 폼 값 만들기: 결정 때 고른 제안서 · 포트폴리오 · 커스텀 답변. 고른 포트폴리오에 그 사이트
+   번호가 없으면 빼고 내지 않고 거부한다. 프리모아 금액은 만 원 단위여야 한다(ADR-072).
 3. 사이트 지원기(브라우저, 트랜잭션 밖)가 채우고 제출한다. manual이면 제출 버튼을 누르지 않고 사람이
    누르기를 기다린다.
-4. 결과 기록(짧은 트랜잭션): 제출됐으면 지원 이력(제출 방식 auto · manual), 사이트에 이미 지원돼
-   있으면 지원 이력(self) + 표시, 실패 · 미제출이면 감사 로그(이유 · 스크린샷 경로)만 남긴다.
+4. 결과 기록: 감사 로그(결과 · 이유 · 스크린샷 경로 · 제출 버튼을 눌렀는가)를 먼저 따로 남기고, 제출
+   됐으면 지원 이력(제출 방식 auto · manual), 사이트에 이미 지원돼 있으면 지원 이력(self)을 남긴다.
+   지원기가 예외로 끝나도 실패로 남긴다(누른 뒤일 수 있어 "누름"으로 본다, ADR-072).
 
 제출 단계의 실패는 다시 시도하지 않는다. 두 번 제출될 수 있기 때문이다(S3). 사람이 결과 화면을
 보고 다시 누르거나 직접 지원한다.
@@ -25,9 +27,13 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.applications import apply_choice, record_submission
+from oax.application.collect import utc_now
 from oax.domain.job import Actor, JobStatus, Site
 from oax.domain.portfolio import PortfolioCatalog
 from oax.infrastructure.db.models import Application, AuditLogEntry, Job, Proposal
+
+FREEMOA_PRICE_UNIT_WON = 10_000
+"""프리모아 금액 칸은 만 원 단위다. 나누어떨어지지 않는 금액을 말없이 버림하지 않는다."""
 
 APPLY_ATTEMPT_ACTION = "AUTO_APPLY"
 """감사 로그: 자동 지원 한 번의 결과(제출 · 이미 지원됨 · 미제출 · 실패)."""
@@ -116,12 +122,26 @@ def prepare_apply(
         raise ApplyRefusedError("제안서 없이 결정한 공고다. 사이트에서 직접 지원한다")
     proposal = session.get_one(Proposal, choice.proposal_id)
     site = Site(job.site)
+    if site is Site.FREEMOA and (
+        choice.bid_price_won < FREEMOA_PRICE_UNIT_WON
+        or choice.bid_price_won % FREEMOA_PRICE_UNIT_WON
+    ):
+        raise ApplyRefusedError(
+            "프리모아는 금액을 만 원 단위로 받는다. 결재 화면에서 만 원 단위로 다시 정한다"
+        )
+    by_id = {portfolio.id: portfolio for portfolio in catalog.portfolios}
     numbers = tuple(
         number
-        for portfolio in catalog.portfolios
-        if portfolio.id in choice.portfolio_ids
+        for portfolio_id in choice.portfolio_ids
+        if (portfolio := by_id.get(portfolio_id)) is not None
         and (number := portfolio.site_numbers.get(site)) is not None
     )
+    missing = len(choice.portfolio_ids) - len(numbers)
+    if missing:
+        raise ApplyRefusedError(
+            f"고른 포트폴리오 {missing}개에 {site} 번호가 없다. `oax portfolio`로 번호를 넣거나 "
+            "결재 화면에서 빼고 다시 정한다"
+        )
     return ApplyForm(
         job_url=job.url,
         price_won=choice.bid_price_won,
@@ -149,15 +169,9 @@ def clicked_then_failed(session: Session, job_id: int) -> bool:
     return detail.get("outcome") == str(OutcomeKind.FAILED) and bool(detail.get("submit_clicked"))
 
 
-def record_outcome(
-    session: Session, job_id: int, outcome: ApplyOutcome, *, mode: str, now: datetime
-) -> int | None:
-    """결과를 남긴다. 제출 · 이미 지원됨이면 지원 이력 id를 돌려준다."""
-    application_id = None
-    if outcome.kind is OutcomeKind.SUBMITTED:
-        application_id = record_submission(session, job_id, mode=mode, submitted_at=now)
-    elif outcome.kind is OutcomeKind.ALREADY_APPLIED:
-        application_id = record_submission(session, job_id, mode="self", submitted_at=now)
+def record_attempt(session: Session, job_id: int, outcome: ApplyOutcome, *, mode: str) -> None:
+    """자동 지원 한 번의 결과를 감사 로그에 남긴다. 지원 이력과 따로 남겨, 지원 이력 기록이 거부돼도
+    (그사이 웹에서 기록함) "눌렀다"는 기록은 남는다(ADR-072)."""
     session.add(
         AuditLogEntry(
             job_id=job_id,
@@ -172,7 +186,20 @@ def record_outcome(
             },
         )
     )
-    return application_id
+
+
+def record_result(
+    session: Session, job_id: int, outcome: ApplyOutcome, *, mode: str, now: datetime
+) -> int | None:
+    """제출 · 이미 지원됨이면 지원 이력을 남기고 그 id를 돌려준다. 사이트에서 찾은 이미 지원은
+    파이프라인이 찾은 것이라 주체를 파이프라인으로 적는다."""
+    if outcome.kind is OutcomeKind.SUBMITTED:
+        return record_submission(session, job_id, mode=mode, submitted_at=now)
+    if outcome.kind is OutcomeKind.ALREADY_APPLIED:
+        return record_submission(
+            session, job_id, mode="self", submitted_at=now, actor=Actor.PIPELINE
+        )
+    return None
 
 
 def run_auto_apply(
@@ -183,10 +210,11 @@ def run_auto_apply(
     enabled: bool,
     mode: str,
     catalog: PortfolioCatalog,
-    now: datetime,
+    now: datetime | None = None,
     confirmed_not_submitted: bool = False,
 ) -> ApplyOutcome:
-    """확인 → 채우기 · 제출 → 기록. 확인에서 막히면 ApplyRefusedError(브라우저를 쓰지 않음)."""
+    """확인 → 채우기 · 제출 → 기록. 확인에서 막히면 ApplyRefusedError(브라우저를 쓰지 않음).
+    now가 없으면 지원기가 끝난 때를 제출 시각으로 쓴다."""
     with Session(engine) as session:
         form = prepare_apply(
             session,
@@ -195,7 +223,16 @@ def run_auto_apply(
             catalog=catalog,
             confirmed_not_submitted=confirmed_not_submitted,
         )
-    outcome = applier.apply(form, submit=mode == "auto")
+    try:
+        outcome = applier.apply(form, submit=mode == "auto")
+    except Exception as error:
+        # 창이 닫히거나 브라우저가 죽었다. 어디서 멈췄는지 몰라 "누른 뒤"로 남겨, 사람이 사이트를
+        # 확인하기 전에는 다시 돌지 않게 한다(ADR-070 · ADR-072).
+        outcome = ApplyOutcome(
+            OutcomeKind.FAILED, f"지원기 오류({type(error).__name__})", submit_clicked=True
+        )
     with Session(engine) as session, session.begin():
-        record_outcome(session, job_id, outcome, mode=mode, now=now)
+        record_attempt(session, job_id, outcome, mode=mode)
+    with Session(engine) as session, session.begin():
+        record_result(session, job_id, outcome, mode=mode, now=now or utc_now())
     return outcome

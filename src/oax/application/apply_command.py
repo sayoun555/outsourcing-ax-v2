@@ -9,7 +9,6 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from oax.application.auto_apply import ApplyOutcome, prepare_apply, run_auto_apply
-from oax.application.collect import utc_now
 from oax.application.portfolio_catalog import load_catalog
 from oax.domain.job import Site
 from oax.infrastructure.appliers.sites import open_site_applier
@@ -45,6 +44,5 @@ def apply_job(
             enabled=settings.apply_enabled,
             mode=mode,
             catalog=catalog,
-            now=utc_now(),
             confirmed_not_submitted=confirmed_not_submitted,
         )

@@ -6,7 +6,9 @@
 
 - 대상: 그 사이트에서 수집했고(source_meta 있음) 끝나지 않은 공고, 최근 30일 안에 들어온 것, 오래된
   것부터 실행당 50건.
-- 페이지를 못 열면 그 공고만 건너뛴다(다음 실행에 다시 본다). 로그인 실패는 확인 전체를 멈춘다.
+- 사이트가 404 · 410으로 답하면 삭제된 공고다. 페이지를 못 열거나 점검 · 과부하(5xx · 429) · 알 수
+  없는 오류 화면이면 그 공고만 건너뛴다(다음 실행에 다시 본다, ADR-072). 로그인 실패는 확인 전체를
+  멈춘다.
 - 옮길 때 그사이 다른 곳이 바꿨으면(version 충돌) 건너뛴다.
 """
 
@@ -22,6 +24,7 @@ from oax.domain.job import Actor, JobStatus
 from oax.infrastructure.collectors.base import (
     ListingPageError,
     PageFetchError,
+    PageGoneError,
     SitePages,
     SiteParser,
 )
@@ -52,6 +55,9 @@ def check_closed(
     for job_id, url in _open_jobs(engine, parser, today, limit):
         try:
             reason = parser.closed_reason(pages.detail_page(url), today=today)
+        except PageGoneError:
+            # 사이트가 404 · 410으로 답했다. 점검 · 과부하(5xx · 429)는 PageFetchError라 건너뛴다.
+            reason = "삭제된 공고"
         except (PageFetchError, ListingPageError) as error:
             report.skipped.append((job_id, str(error)))
             continue

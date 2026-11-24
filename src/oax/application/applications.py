@@ -87,8 +87,16 @@ def apply_choice(session: Session, job_id: int) -> ApplyChoice | None:
     return None
 
 
-def record_submission(session: Session, job_id: int, *, mode: str, submitted_at: datetime) -> int:
-    """제출을 기록하고 지원 이력 id를 돌려준다. 트랜잭션은 부른 쪽이 연다."""
+def record_submission(
+    session: Session,
+    job_id: int,
+    *,
+    mode: str,
+    submitted_at: datetime,
+    actor: Actor | None = None,
+) -> int:
+    """제출을 기록하고 지원 이력 id를 돌려준다. 트랜잭션은 부른 쪽이 연다. actor가 없으면 제출
+    방식으로 정한다(auto · manual은 파이프라인, self는 사람)."""
     if mode not in SUBMIT_MODES:
         raise ApplicationRefusedError(f"모르는 제출 방식이다: {mode}")
     job = session.get(Job, job_id)
@@ -117,7 +125,7 @@ def record_submission(session: Session, job_id: int, *, mode: str, submitted_at:
     session.add(
         AuditLogEntry(
             job_id=job_id,
-            actor=Actor.PIPELINE if mode in ("auto", "manual") else Actor.HUMAN,
+            actor=actor or (Actor.PIPELINE if mode in ("auto", "manual") else Actor.HUMAN),
             action=SUBMITTED_ACTION,
             detail={
                 "application_id": application.id,

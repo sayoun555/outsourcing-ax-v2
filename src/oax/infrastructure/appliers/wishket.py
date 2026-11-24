@@ -1,14 +1,16 @@
 """위시켓 지원기(설계 E3 · A-R22.1 · S3, ADR-063). v1 `services/wishket/apply.py`의 순서와 셀렉터를
 따른다.
 
-1. 지원 폼(`<공고 주소>/proposal/apply/`)을 연다. 공고 상세로 돌려보내지거나 "지원 취소" · "제안서
-   수정"이 보이면 이미 지원한 공고다.
+1. 지원 폼(`<공고 주소>/proposal/apply/`)을 연다. "지원 취소" · "제안서 수정"이 보이면 이미 지원한
+   공고다. 표시 없이 다른 곳으로 돌려보내지면(마감 · 자격 · 로그인) 이미 지원으로 치지 않고 실패로
+   둔다(ADR-072).
 2. 금액(원, 쉼표) · 기간(일) · 본문 · 추가 질문 답을 넣는다.
 3. 포트폴리오: 번호가 있으면 "예"를 고르고 모달에서 번호마다 고른 뒤 확인한다. 고를 번호가 화면에
    없으면 제출하지 않고 실패로 둔다(엉뚱한 포트폴리오로 지원하지 않는다). 번호가 없으면 "아니요"다.
 4. 약관 동의를 체크한다.
-5. 제출(auto): "프로젝트 지원" → 확인 모달의 "제출하기". 지원 페이지를 벗어나면 제출된 것이다.
-   manual: 버튼을 누르지 않고 사람이 제출하기를 기다린다(지원 페이지를 벗어날 때까지).
+5. 제출(auto): "프로젝트 지원" → 확인 모달의 "제출하기". manual: 버튼을 누르지 않고 사람이 지원
+   페이지를 벗어날 때까지 기다린다. 어느 쪽이든 벗어난 뒤 지원 주소를 다시 열어 이미 지원 표시가
+   보여야 제출로 친다. 로고 · 다른 링크 · 로그인 만료로 벗어난 것을 제출로 적지 않는다(ADR-072).
 
 어느 단계든 실패하면 화면을 남기고 실패로 돌려준다. 다시 시도하지 않는다(두 번 제출 위험, S3).
 """
@@ -55,9 +57,11 @@ class WishketApplier:
         except (CollectError, PageFetchError) as error:
             return failed(None, self.screenshots_dir, label, str(error))
         page.on("dialog", lambda dialog: dialog.accept())
-        already = page.locator(f"{_ALREADY_APPLIED} >> visible=true")
-        if APPLY_PATH not in page.url or already.count() > 0:
+        if _shows_applied(page):
             return ApplyOutcome(OutcomeKind.ALREADY_APPLIED, "사이트에 이미 지원돼 있다")
+        if APPLY_PATH not in page.url:
+            reason = "지원 폼이 열리지 않고 다른 화면으로 갔다(마감 · 자격 · 로그인 확인)"
+            return failed(page, self.screenshots_dir, label, reason)
         try:
             page.wait_for_selector('input[name="budget"]', timeout=_FORM_READY_MS)
         except PlaywrightError:
@@ -69,10 +73,32 @@ class WishketApplier:
         if problem is not None:
             return failed(page, self.screenshots_dir, label, problem)
         if not submit:
-            if wait_to_leave(page, APPLY_PATH, self.human_wait_ms):
+            if not wait_to_leave(page, APPLY_PATH, self.human_wait_ms):
+                return ApplyOutcome(OutcomeKind.NOT_SUBMITTED, "기다리는 동안 제출하지 않았다")
+            if self._confirmed(form):
                 return ApplyOutcome(OutcomeKind.SUBMITTED, "사람이 제출했다")
-            return ApplyOutcome(OutcomeKind.NOT_SUBMITTED, "기다리는 동안 제출하지 않았다")
-        return _submit(page, self.screenshots_dir, label)
+            return ApplyOutcome(
+                OutcomeKind.NOT_SUBMITTED, "지원 페이지를 떠났지만 사이트에 지원 표시가 없다"
+            )
+        outcome = _submit(page, self.screenshots_dir, label)
+        if outcome.kind is OutcomeKind.SUBMITTED and not self._confirmed(form):
+            reason = "제출 뒤 지원 주소를 다시 열었는데 지원 표시가 없다(사이트에서 확인)"
+            return failed(
+                self.session.page, self.screenshots_dir, label, reason, submit_clicked=True
+            )
+        return outcome
+
+    def _confirmed(self, form: ApplyForm) -> bool:
+        """지원 주소를 다시 열어 이미 지원 표시가 보이는가."""
+        try:
+            page = self.session.goto(form.job_url.rstrip("/") + APPLY_PATH)
+            return _shows_applied(page)
+        except (PageFetchError, PlaywrightError):
+            return False
+
+
+def _shows_applied(page: Page) -> bool:
+    return page.locator(f"{_ALREADY_APPLIED} >> visible=true").count() > 0
 
 
 def _fill(page: Page, form: ApplyForm) -> str | None:
@@ -111,7 +137,8 @@ def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
         return None
     page.locator(".btn-select-related-portfolio").first.evaluate("element => element.click()")
     page.wait_for_selector("#select_portfolio_btn", state="visible", timeout=_MODAL_MS)
-    for number in numbers:
+    # 상자는 누를 때마다 켜졌다 꺼진다. 같은 번호를 두 번 누르면 풀리므로 한 번씩만 누른다(ADR-072).
+    for number in dict.fromkeys(numbers):
         box = page.locator(f".portfolio-box{attribute_selector('data-portfolio', number)}")
         if box.count() == 0:
             return f"포트폴리오 번호 {number}가 위시켓 목록에 없다"
@@ -137,10 +164,10 @@ def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
         return failed(page, screenshots_dir, label, reason, submit_clicked=clicked)
     if wait_to_leave(page, APPLY_PATH, _LEAVE_AFTER_SUBMIT_MS):
         return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다", submit_clicked=True)
-    errors = [
-        text.strip()
-        for text in page.locator(".form-error, .help-block-error, .text-danger").all_inner_texts()
-        if text.strip()
-    ]
+    try:
+        shown = page.locator(".form-error, .help-block-error, .text-danger").all_inner_texts()
+    except PlaywrightError:
+        shown = []
+    errors = [text.strip() for text in shown if text.strip()]
     reason = "제출 뒤에도 지원 페이지에 남았다" + (f": {errors[0][:80]}" if errors else "")
     return failed(page, screenshots_dir, label, reason, submit_clicked=True)

@@ -2,8 +2,10 @@
 셀렉터를 따르되, 제출 결과는 성공 표시가 실제로 보일 때만 제출로 친다(v1은 표시가 없어도 성공으로
 봤다).
 
-1. 공고 상세를 연다. "내 지원서 확인"이 보이면 이미 지원한 공고다.
-2. "지원" 버튼으로 지원 폼을 펼친다.
+1. 공고 상세를 연다(수집기와 같이 본문을 기다리고 팝업을 닫는다). "내 지원서 확인"이 보이면 이미
+   지원한 공고다.
+2. "지원" 버튼으로 지원 폼을 펼친다. 제출 단추는 펼치기 단추로 고르지 않는다. 채운 뒤 제출 전부터
+   성공 표시가 보이면 판정을 믿을 수 없어 실패로 둔다(ADR-072).
 3. 기간(일, 숫자만) · 금액(만 원, 쉼표) · 본문을 넣는다.
 4. "비슷한 경험" 라디오(issamejoint)를 고르고, 포트폴리오 체크박스(`data-pfno`)를 체크한다. 고를
    번호가 화면에 없으면 제출하지 않고 실패로 둔다.
@@ -27,11 +29,16 @@ from oax.infrastructure.collectors.browser import BrowserSession
 from oax.infrastructure.collectors.freemoa import FreemoaPages
 
 APPLIED_MARK = "내 지원서 확인"
-_SHOW_FORM = ".btn-apply, .applyBtn, [onclick*='apply']"
 _DURING = "#projectApplyDuring, input[name='during']"
 _COST = "#projectApplyCost, input[name='cost']"
 _TEXT = "#projectApplyText, textarea[name='text']"
 _SUBMIT = "#projectApplyProcess, [onclick*='applyProcess']"
+_NOT_SUBMIT = ":not(#projectApplyProcess):not([onclick*='applyProcess'])"
+_SHOW_FORM = ", ".join(
+    f"{selector}{_NOT_SUBMIT}" for selector in (".btn-apply", ".applyBtn", "[onclick*='apply']")
+)
+"""폼을 펼치는 "지원" 단추. 제출 단추(`applyProcess()`)도 `onclick*='apply'`에 맞아서, 제출 단추는
+명시적으로 뺀다(ADR-072)."""
 _CONFIRM = ".modal .confirm, .modal .btn-confirm, .swal2-confirm, .btn-ok"
 _SUCCESS = ".success-msg, .alert-success, .complete-msg, .swal2-success"
 _ERROR = ".error-msg, .alert-danger, .fail-msg, .swal2-error"
@@ -61,8 +68,10 @@ class FreemoaApplier:
     def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
         label = "freemoa-" + form.job_url.rsplit("pno=", 1)[-1].split("&")[0]
         try:
-            self.pages.ensure_logged_in()
-            page = self.session.goto(form.job_url)
+            # 수집기와 같은 길로 연다: 로그인 확인 → 상세 → 본문이 그려질 때까지 기다림 → 팝업
+            # 닫기. 그래야 "내 지원서 확인"이 늦게 그려져도 놓치지 않는다(ADR-072).
+            self.pages.detail_page(form.job_url)
+            page = self.session.page
         except (CollectError, PageFetchError) as error:
             return failed(None, self.screenshots_dir, label, str(error))
         page.on("dialog", lambda dialog: dialog.accept())
@@ -70,6 +79,9 @@ class FreemoaApplier:
             return ApplyOutcome(OutcomeKind.ALREADY_APPLIED, "사이트에 이미 지원돼 있다")
         try:
             problem = _open_and_fill(page, form)
+            if problem is None and _shows_success(page):
+                # 누르기 전부터 성공 표시가 보이면 성공 판정을 믿을 수 없다(ADR-072).
+                problem = "제출 전부터 성공 표시가 보인다(셀렉터 확인)"
         except PlaywrightError as error:
             problem = f"폼을 채우지 못했다({type(error).__name__})"
         if problem is not None:
@@ -83,7 +95,7 @@ class FreemoaApplier:
 
 def _open_and_fill(page: Page, form: ApplyForm) -> str | None:
     show = page.locator(_SHOW_FORM)
-    if show.count() > 0:
+    if not page.locator(f"{_TEXT} >> visible=true").count() and show.count() > 0:
         show.first.evaluate("element => element.click()")
     try:
         page.wait_for_selector(_TEXT, state="visible", timeout=_FORM_READY_MS)
@@ -132,7 +144,10 @@ def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
         return failed(page, screenshots_dir, label, reason, submit_clicked=True)
     if wait_until(page, _shows_success, _RESULT_MS):
         return ApplyOutcome(OutcomeKind.SUBMITTED, "제출했다", submit_clicked=True)
-    shown = page.locator(f"{_ERROR} >> visible=true").all_inner_texts()
+    try:
+        shown = page.locator(f"{_ERROR} >> visible=true").all_inner_texts()
+    except PlaywrightError:
+        shown = []
     errors = [text.strip() for text in shown if text.strip()]
     reason = "제출 결과를 확인하지 못했다" + (f": {errors[0][:80]}" if errors else "")
     return failed(page, screenshots_dir, label, reason, submit_clicked=True)

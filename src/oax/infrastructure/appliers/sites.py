@@ -9,8 +9,9 @@ from oax.infrastructure.appliers.freemoa import FreemoaApplier
 from oax.infrastructure.appliers.wishket import WishketApplier
 from oax.infrastructure.collectors.browser import BrowserSession
 from oax.infrastructure.collectors.freemoa import FreemoaPages
-from oax.infrastructure.collectors.sites import site_credentials
+from oax.infrastructure.collectors.sites import browser_lock_path, site_credentials
 from oax.infrastructure.collectors.wishket import WishketPages
+from oax.infrastructure.run_lock import run_lock
 from oax.settings import Settings
 
 
@@ -19,7 +20,10 @@ def open_site_applier(settings: Settings, site: Site, *, headless: bool) -> Iter
     """manual 방식은 사람이 제출할 창이 필요해 headless를 끈다(부르는 쪽이 정한다)."""
     cookies = settings.cookies_dir / f"{site}.json"
     wait_ms = settings.apply_human_wait_minutes * 60_000
-    with BrowserSession(cookies, headless=headless) as session:
+    with (
+        run_lock(browser_lock_path(settings)),
+        BrowserSession(cookies, headless=headless) as session,
+    ):
         credentials = site_credentials(settings, site)
         if site is Site.WISHKET:
             pages = WishketPages(session, credentials)

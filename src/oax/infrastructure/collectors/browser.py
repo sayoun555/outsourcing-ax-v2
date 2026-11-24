@@ -7,6 +7,8 @@
 - 오류 메시지에는 계정과 페이지 글을 넣지 않는다(S9).
 """
 
+import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,7 +18,7 @@ from typing import Self, TypeVar
 from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
-from oax.infrastructure.collectors.base import PageFetchError
+from oax.infrastructure.collectors.base import PageFetchError, PageGoneError
 
 PAGE_TIMEOUT_MS = 30_000
 """페이지 하나를 여는 제한 시간(설계 E6 · S3)."""
@@ -93,25 +95,42 @@ class BrowserSession:
         raise PageFetchError(f"{failure_message} ({error_name})") from last_error
 
     def _goto_once(self, url: str) -> Page:
-        self.page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
+        response = self.page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
+        status = response.status if response is not None else None
+        # 응답 코드를 본다(ADR-072). 점검 · 과부하 화면을 공고 화면으로 읽지 않는다.
+        if status in (404, 410):
+            raise PageGoneError(f"사이트가 페이지가 없다고 답했다({status})")
+        if status is not None and (status == 429 or status >= 500):
+            raise PageFetchError(f"사이트가 {status}로 답했다(점검 · 과부하)")
         return self.page
 
     def save_cookies(self) -> None:
         if self._context is None:
             return
         self._cookies_path.parent.mkdir(parents=True, exist_ok=True)
-        self._context.storage_state(path=str(self._cookies_path))
-        # 쿠키는 로그인 열쇠라 나만 읽는다.
+        state = json.dumps(self._context.storage_state())
+        # 쿠키는 로그인 열쇠라 나만 읽는다. 처음 만들 때부터 0600으로 연다(ADR-072).
+        descriptor = os.open(self._cookies_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(state)
         self._cookies_path.chmod(0o600)
 
     def close(self) -> None:
-        if self._context is not None:
-            self._context.close()
-            self._context = None
-        if self._browser is not None:
-            self._browser.close()
-            self._browser = None
-        if self._playwright is not None:
-            self._playwright.stop()
-            self._playwright = None
+        """하나가 실패해도 나머지를 닫는다(브라우저 · 드라이버가 남지 않게, ADR-072)."""
+        context, browser, playwright = self._context, self._browser, self._playwright
+        self._context = self._browser = self._playwright = None
         self._page = None
+        try:
+            if context is not None:
+                context.close()
+        except PlaywrightError:
+            pass
+        finally:
+            try:
+                if browser is not None:
+                    browser.close()
+            except PlaywrightError:
+                pass
+            finally:
+                if playwright is not None:
+                    playwright.stop()

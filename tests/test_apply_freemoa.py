@@ -16,7 +16,12 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from oax.application.auto_apply import ApplyOutcome, OutcomeKind, run_auto_apply
+from oax.application.auto_apply import (
+    ApplyOutcome,
+    ApplyRefusedError,
+    OutcomeKind,
+    run_auto_apply,
+)
 from oax.domain.job import Site
 from oax.domain.portfolio import Portfolio, PortfolioCatalog
 from oax.infrastructure.appliers.freemoa import FreemoaApplier, manwon_text
@@ -65,10 +70,17 @@ class _FakeFreemoa(BaseHTTPRequestHandler):
             self._send(
                 200, page.replace("지원하기</button>", "지원하기</button><a>내 지원서 확인</a>")
             )
-        elif number in ("88001", "88004", "88005"):
+        elif number in ("88001", "88004", "88005", "88006", "88007"):
             page = (FIXTURES / "apply_detail.html").read_text(encoding="utf-8")
             if number == "88005":
                 page = page.replace('<textarea id="projectApplyText" name="text"></textarea>', "")
+            if number == "88006":
+                # 펼치기 단추가 폼(제출 단추 포함) 뒤에 있다. 문서 순서로 첫 `[onclick*='apply']`는
+                # 제출 단추다.
+                show = page[page.index('<button class="btn-apply"') : page.index("</button>") + 9]
+                page = page.replace(show, "").replace("</form>", "</form>" + show)
+            if number == "88007":
+                page = page.replace('class="swal2-success hidden"', 'class="swal2-success"')
             if type(self).human_submits:
                 page = page.replace("</body>", HUMAN_CLICKS_SUBMIT)
             self._send(200, page)
@@ -106,7 +118,11 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 
 
 def approved_job(
-    engine: Engine, url: str, *, portfolio_ids: tuple[str, ...] = ("booking-web",)
+    engine: Engine,
+    url: str,
+    *,
+    portfolio_ids: tuple[str, ...] = ("booking-web",),
+    price: int = 15_000_000,
 ) -> int:
     with Session(engine) as session, session.begin():
         job = Job(site="freemoa", external_id=url, url=url, body="본문", status="APPLY", version=1)
@@ -135,7 +151,7 @@ def approved_job(
                     "ai_reviewed": True,
                     "proposal_id": proposal.id,
                     "portfolio_ids": list(portfolio_ids),
-                    "bid_price_won": 15_000_000,
+                    "bid_price_won": price,
                     "bid_period_days": 45,
                 },
             )
@@ -247,3 +263,49 @@ def test_problems_before_submit_never_post(
 def test_price_is_sent_in_manwon() -> None:
     assert manwon_text(15_000_000) == "1,500"
     assert manwon_text(3_000_000) == "300"
+
+
+# 일괄 검증 ③(ADR-072)
+
+
+def test_show_form_never_clicks_the_submit_button(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """제출 단추(`applyProcess()`)도 `onclick*='apply'`에 맞는다. 펼치기 단추로 고르지 않는다."""
+    job_id = approved_job(engine, detail(site, 88006))
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="manual", wait_ms=1_200)
+
+    assert outcome.kind is OutcomeKind.NOT_SUBMITTED
+    assert _FakeFreemoa.posts == []
+
+
+def test_success_mark_visible_before_submit_is_a_failure(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """누르기 전부터 성공 표시가 보이면 성공 판정을 믿을 수 없다."""
+    job_id = approved_job(engine, detail(site, 88007))
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="manual", wait_ms=1_200)
+
+    assert (outcome.kind, outcome.reason) == (
+        OutcomeKind.FAILED,
+        "제출 전부터 성공 표시가 보인다(셀렉터 확인)",
+    )
+    assert application_mode(engine, job_id) is None
+
+
+@pytest.mark.parametrize("price", [15_005_000, 5_000])
+def test_price_that_is_not_whole_manwon_is_refused(engine: Engine, price: int) -> None:
+    """만 원 단위로 바꾸며 말없이 버림하지 않는다(12,345,678원 → "1,234")."""
+    job_id = approved_job(engine, "https://www.freemoa.net/m4/s41?pno=1", price=price)
+
+    with pytest.raises(ApplyRefusedError, match="만 원 단위"):
+        run_auto_apply(
+            engine, job_id, NoBrowser(), enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+
+class NoBrowser:
+    def apply(self, form: object, *, submit: bool) -> ApplyOutcome:
+        raise AssertionError("거부되면 브라우저를 쓰지 않는다")
