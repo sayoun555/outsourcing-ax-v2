@@ -396,12 +396,16 @@ def test_non_bmp_characters_are_removed() -> None:
 # 웹에서 시작 · 명령줄
 
 
-def web_client(engine: Engine, tmp_path: Path, *, enabled: bool) -> TestClient:
+def web_client(
+    engine: Engine, tmp_path: Path, *, enabled: bool, automation_sites: str = "wishket,freemoa"
+) -> TestClient:
+    """위시켓 지원기 시험이라 위시켓도 자동화 목록에 넣는다(기본은 프리모아뿐, ADR-074)."""
     from oax.settings import Settings
     from oax.web.app import create_app
 
     settings = Settings(
         apply_enabled=enabled,
+        automation_sites=automation_sites,
         templates_dir=tmp_path / "t",
         facts_path=tmp_path / "f.yaml",
         portfolios_path=tmp_path / "p.yaml",
@@ -645,3 +649,37 @@ def test_site_found_self_record_is_by_the_pipeline(
             )
         ).one()
         assert entry.actor == "pipeline"
+
+
+# 자동화하지 않는 사이트(ADR-074)
+
+
+def test_wishket_is_not_automated_by_default(engine: Engine, tmp_path: Path) -> None:
+    거부한다."""
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
+    client = web_client(engine, tmp_path, enabled=True, automation_sites="freemoa")
+    client.app.state.apply_runner = lambda *args, **kwargs: pytest.fail("돌면 안 된다")  # type: ignore[attr-defined]
+
+    page = client.get(f"/jobs/{job_id}").text
+    refused = client.post(f"/jobs/{job_id}/auto-apply", headers={"origin": "http://127.0.0.1:8765"})
+
+    assert 'action="/jobs/1/auto-apply"' not in page
+    assert refused.status_code == 409 and "자동 지원하지 않는 사이트" in refused.text
+
+
+def test_apply_command_refuses_wishket_before_opening_a_browser(
+    engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from oax.application import apply_command
+    from oax.settings import Settings
+
+    job_id = approved_job(engine, "https://www.wishket.com/project/1/", portfolio_ids=())
+    monkeypatch.setattr(
+        apply_command, "open_site_applier", lambda *a, **k: pytest.fail("브라우저를 열면 안 된다")
+    )
+    settings = Settings(
+        apply_enabled=True, automation_sites="freemoa", portfolios_path=tmp_path / "p.yaml"
+    )
+
+    with pytest.raises(ApplyRefusedError, match="자동 지원하지 않는 사이트"):
+        apply_command.apply_job(engine, settings, job_id)

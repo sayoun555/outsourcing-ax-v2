@@ -276,6 +276,12 @@ def _run_collect(args: argparse.Namespace) -> int:
         )
     if not 1 <= args.max <= DEFAULT_MAX_PER_RUN:
         return _refuse(_COLLECT_REFUSED, f"--max는 1~{DEFAULT_MAX_PER_RUN}이다: {args.max}")
+    if not settings.automates(args.site):
+        return _refuse(
+            _COLLECT_REFUSED,
+            f"{args.site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). "
+            "공고는 `oax add`나 웹 '새 공고'로 넣는다",
+        )
     try:
         with (
             # 손으로 돌린 수집도 스케줄러 · `oax run`과 겹치지 않는다(ADR-055 · ADR-072).

@@ -18,11 +18,14 @@ from oax.settings import Settings
 def scheduled_tasks(
     engine: Engine, settings: Settings, *, today: Callable[[], date] = date.today
 ) -> list[Task]:
-    """수집이 꺼져 있으면 빈 목록이다(E4)."""
+    """수집이 꺼져 있으면 빈 목록이다(E4). 자동화하지 않는 사이트(OAX_AUTOMATION_SITES)의 일은
+    만들지 않는다(ADR-074)."""
     if not settings.collect_enabled:
         return []
     tasks = []
     for site in Site:
+        if not settings.automates(site):
+            continue
         collect = _collect(engine, settings, site, today)
         check = _check(engine, settings, site, today)
         tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))

@@ -2437,3 +2437,37 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **남은 한계**: 캐시 열쇠의 모델은 설정 값(별칭이면 별칭)이다. 별칭이 가리키는 모델이 바뀌면 옛 결과를 읽는다.
 
 **고칠 곳**: `src/oax/infrastructure/db/migrate.py`(`migration_engine` · `check_foreign_keys` · 이관 잠금 · 파일 권한) · `engine.py`(`apply_connection_pragmas` 공개) · `migrations/env.py` · `migrations/versions/c3e8f1a2b9d4_*.py`, `src/oax/eval/run.py` · `gold.py` · `metrics.py`, `src/oax/cli.py`(설정 오류 · 평가 상한 · 사실 내보내기), `src/oax/settings.py`, `src/oax/application/notify.py`, `src/oax/infrastructure/notify/discord.py`, `src/oax/infrastructure/retrieval/index.py`, `src/oax/domain/portfolio.py` · `registration.py`, `src/oax/infrastructure/appliers/common.py`, `.gitignore`, 설계 문서 두 곳의 "일괄 검증" 절, 시험 `tests/test_db.py` · `test_eval_run.py` · `test_notify.py` · `test_retrieval.py` · `test_portfolio_catalog.py` · `test_intake.py` · `test_cli_settings.py`(새)
+
+
+**배경**: 사람 작업 2("약관 · robots 확인")를 사용자가 "robots는 니가 할 수 있잖아"라며 맡겼다. 두 사이트의 robots.txt와 이용약관을 원문으로 읽었다(`docs/research/site-rules-2026-11-24.md`).
+- 프리모아: robots.txt가 목록 · 상세(`/m4/s41`)를 열어 두었고, 약관에는 자동화를 금지하는 조항이 없다. 일반 조항(업무 방해 금지 · 회사 판단의 이용 제한)만 있다.
+- 우리 수집기는 페이지 사이에 쉬지 않았다(위시켓 Crawl-delay를 어김).
+
+**결정**
+- 설정 `OAX_AUTOMATION_SITES`(쉼표로 나눔, 기본 `freemoa`)에 있는 사이트만 브라우저로 자동화한다. 수집 · 마감 확인 · 자동 지원이 모두 이 목록을 따른다.
+- 목록에 없는 사이트를 열지 않는 곳
+  - 사이트 브라우저를 여는 두 길(`open_site_collector` · `open_site_applier`): 목록에 없으면 브라우저를 열기 전에 `SiteNotAllowedError`
+  - 스케줄러: 그 사이트 일을 만들지 않는다
+  - `oax collect <사이트>`: 거부(종료 코드 1)
+  - `oax apply`와 웹 "자동 지원": 거부(409)
+  - 결재 화면: 자동 지원 단추를 숨긴다
+- 위시켓 공고는 `oax add` · 웹 "새 공고"로 손으로 넣고, 결재 · 제안서까지는 그대로 쓴다. 지원은 사이트에서 직접 하고 "사이트에서 직접 지원했음"으로 기록한다.
+- 페이지를 여는 사이 최소 5초(`PAGE_INTERVAL_SECONDS`)를 둔다. 위시켓 Crawl-delay에 맞추고, 프리모아에도 같게 둔다. 실행당 30건 · 6시간마다(ADR-043), 마감 확인 50건 · 1시간마다(ADR-055)는 그대로다.
+- 위시켓 수집기 · 지원기 코드는 지우지 않는다. 위시켓이 허락하거나 약관이 바뀌면 목록에 넣어 쓴다. 그 전에는 넣지 않는다.
+
+**누가**: 사람 결정. 에이전트가 물었다.
+- 프리모아: "Collection + auto-apply (slow) (Recommended)"를 골랐다. 질문은 "robots가 목록 · 상세를 허용하고 약관에 자동화 금지 조항이 없다. 무엇을 켤까?"였다.
+- 5초 간격은 에이전트 결정이다(위시켓 robots.txt의 Crawl-delay).
+
+**이유**
+- 위시켓은 금지가 이름으로 적혀 있고, 대가가 외주 수주를 하는 계정 자체다. robots.txt의 허용은 검색 로봇에 대한 것이고 회원 약관이 따로 묶는다.
+- 포트폴리오가 약관 위반 자동화를 보여 주면 안 된다. 손 등록 → 결재 → 근거 있는 제안서라는 본 흐름은 위시켓에서도 그대로 보여 줄 수 있다.
+- 프리모아는 막는 조항이 없고, v1 기능(수집 · 자동 지원)을 가져오기로 한 결정(ADR-037 등)을 따른다. 일반 조항의 위험은 적게 · 천천히로 줄인다.
+
+**버린 선택지**
+- 프리모아 수집만 켜기: 막는 조항이 없는데 v1 기능을 버린다(사용자가 고르지 않음).
+- 프리모아도 끄기: 위험은 없지만 모든 공고를 손으로 넣어야 하고, 시장 대시보드 자료가 적다(사용자가 고르지 않음).
+- 사이트마다 켜고 끄는 설정을 수집 · 지원 따로 두기(설정 둘): 지금 결정은 사이트 단위라 목록 하나로 충분하다.
+- 간격을 프리모아는 0으로: 정한 값이 없을 뿐이다. 같은 간격이 단순하고 예의 바르다. 한 실행이 3분쯤 늘 뿐이다.
+
+**고칠 곳**: `src/oax/settings.py`(`automation_sites` · `automates`) · `.env.example`, `src/oax/infrastructure/collectors/sites.py`(`SiteNotAllowedError` · `check_site_allowed` · `PAGE_INTERVAL_SECONDS`) · `browser.py`(`min_interval_seconds`), `src/oax/infrastructure/appliers/sites.py`, `src/oax/application/apply_command.py`(`site_refusal`) · `schedule_tasks.py`, `src/oax/web/apply_routes.py` · `inbox_routes.py`, `src/oax/cli.py`(`oax collect`), `docs/research/site-rules-2026-11-24.md`(새), `CLAUDE.md`(사람 작업), 설계 문서 두 곳의 "일괄 검증 반영" 절, 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`

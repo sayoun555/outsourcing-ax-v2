@@ -140,7 +140,8 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
                 "bid_defaults": bid_defaults(detail.job.source_meta),
-                "apply_enabled": settings.apply_enabled,
+                # 자동화하지 않는 사이트(위시켓, ADR-074)에는 자동 지원 단추를 두지 않는다.
+                "apply_enabled": settings.apply_enabled and settings.automates(detail.job.site),
                 "apply_mode": settings.apply_submit_mode,
                 "applying": job_id in request.app.state.apply_jobs.running,
                 "apply_note": request.app.state.apply_jobs.notes.get(job_id),

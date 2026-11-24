@@ -162,11 +162,24 @@ def test_nothing_is_scheduled_while_collection_is_off(
     assert "OAX_COLLECT_ENABLED" in capsys.readouterr().err
 
 
-def test_enabled_collection_schedules_both_sites(
+def test_enabled_collection_schedules_only_automated_sites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
+
+    tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
+
+    assert [(task.name, task.every) for task in tasks] == [
+        ("freemoa 수집", timedelta(hours=6)),
+        ("freemoa 마감 확인", timedelta(hours=1)),
+    ]
+
+
+def test_listed_sites_are_all_scheduled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
+    monkeypatch.setenv("OAX_AUTOMATION_SITES", "wishket,freemoa")
 
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 

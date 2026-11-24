@@ -13,9 +13,11 @@ from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from oax.application.apply_command import site_refusal
 from oax.application.auto_apply import ApplyRefusedError, prepare_apply
 from oax.application.portfolio_catalog import load_catalog
 from oax.domain.portfolio import InvalidPortfolioError
+from oax.infrastructure.db.models import Job
 from oax.infrastructure.run_lock import RunLockedError
 from oax.settings import Settings
 from oax.web.render import templates
@@ -66,6 +68,9 @@ def auto_apply(
                 catalog=load_catalog(settings.portfolios_path),
                 confirmed_not_submitted=confirmed_not_submitted,
             )
+            site = session.get_one(Job, job_id).site
+        if not settings.automates(site):
+            raise ApplyRefusedError(site_refusal(site))
     except (ApplyRefusedError, InvalidPortfolioError) as error:
         return templates.TemplateResponse(
             request, "error.html", {"message": str(error)}, status_code=409

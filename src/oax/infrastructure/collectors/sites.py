@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from oax.domain.job import Site
-from oax.infrastructure.collectors.base import SitePages, SiteParser
+from oax.infrastructure.collectors.base import CollectError, SitePages, SiteParser
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
 from oax.infrastructure.collectors.freemoa import FreemoaPages
 from oax.infrastructure.collectors.freemoa_html import FreemoaParser
@@ -35,6 +35,23 @@ def site_credentials(settings: Settings, site: Site) -> SiteCredentials | None:
     return SiteCredentials(username, password.get_secret_value())
 
 
+PAGE_INTERVAL_SECONDS = 5.0
+"""사이트 페이지를 여는 사이 최소 간격. 위시켓 robots.txt의 `Crawl-delay: 5`에 맞추고, 따로 정하지
+않은 프리모아에도 같게 둔다(ADR-074)."""
+
+
+class SiteNotAllowedError(CollectError):
+    """자동화하지 않기로 한 사이트다(OAX_AUTOMATION_SITES, ADR-074). 브라우저를 열지 않았다."""
+
+
+def check_site_allowed(settings: Settings, site: Site) -> None:
+    if not settings.automates(site):
+        raise SiteNotAllowedError(
+            f"{site}는 자동화하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). 공고는 손으로 "
+            "등록하고 사이트에서 직접 지원한다"
+        )
+
+
 def browser_lock_path(settings: Settings) -> Path:
     """사이트 브라우저를 여는 모든 일(수집 · 마감 확인 · 자동 지원)이 함께 쥐는 잠금. 같은 계정 ·
     같은 쿠키 파일을 두 브라우저가 동시에 쓰지 않게 한다(ADR-072)."""
@@ -46,12 +63,15 @@ def open_site_collector(
     settings: Settings, site: Site, *, headless: bool = True
 ) -> Iterator[SiteCollector]:
     """그 사이트의 브라우저를 열고 수집기를 준다. 블록이 끝나면 브라우저를 닫는다. 다른 브라우저
-    일이 돌고 있으면 RunLockedError다."""
+    일이 돌고 있으면 RunLockedError, 자동화하지 않는 사이트면 SiteNotAllowedError다."""
+    check_site_allowed(settings, site)
     cookies_path = settings.cookies_dir / f"{site}.json"
     credentials = site_credentials(settings, site)
     with (
         run_lock(browser_lock_path(settings)),
-        BrowserSession(cookies_path, headless=headless) as session,
+        BrowserSession(
+            cookies_path, headless=headless, min_interval_seconds=PAGE_INTERVAL_SECONDS
+        ) as session,
     ):
         if site is Site.WISHKET:
             yield SiteCollector(WishketParser(), WishketPages(session, credentials))

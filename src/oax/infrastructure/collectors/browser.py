@@ -9,6 +9,7 @@
 
 import json
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,9 +41,15 @@ class BrowserSession:
     """브라우저 하나와 탭 하나. `with`로 열고 닫는다. 닫을 때 쿠키를 저장하지 않는다:
     로그인을 확인한 쪽이 save_cookies를 부른다(로그인 안 된 상태를 저장하지 않으려고)."""
 
-    def __init__(self, cookies_path: Path, *, headless: bool = True) -> None:
+    def __init__(
+        self, cookies_path: Path, *, headless: bool = True, min_interval_seconds: float = 0.0
+    ) -> None:
+        """min_interval_seconds: 페이지를 여는 사이 최소 간격(초). 사이트를 여는 쪽은 robots의
+        Crawl-delay(위시켓 5초)에 맞춘 값을 준다(ADR-074)."""
         self._cookies_path = cookies_path
         self._headless = headless
+        self._min_interval_seconds = min_interval_seconds
+        self._last_goto: float | None = None
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -95,6 +102,11 @@ class BrowserSession:
         raise PageFetchError(f"{failure_message} ({error_name})") from last_error
 
     def _goto_once(self, url: str) -> Page:
+        if self._last_goto is not None:
+            remaining = self._min_interval_seconds - (time.monotonic() - self._last_goto)
+            if remaining > 0:
+                time.sleep(remaining)
+        self._last_goto = time.monotonic()
         response = self.page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
         status = response.status if response is not None else None
         # 응답 코드를 본다(ADR-072). 점검 · 과부하 화면을 공고 화면으로 읽지 않는다.

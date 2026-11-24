@@ -647,3 +647,61 @@ def test_long_description_mentioning_login_is_not_blurred() -> None:
     page = html[:start] + f'<div class="project-description-box"><p>{body}</p>' + html[end:]
 
     assert "로그인하고" in parse_detail_page(page, today=TODAY).description
+
+
+# 자동화하는 사이트 · 페이지 간격(ADR-074)
+
+
+def test_wishket_collection_is_refused_by_default_even_when_enabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    않는다."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
+    monkeypatch.delenv("OAX_AUTOMATION_SITES", raising=False)
+
+    assert main(["collect", "wishket"]) == EXIT_INPUT_REFUSED
+
+    assert "자동화하지 않는 사이트" in capsys.readouterr().err
+    assert not (tmp_path / "data").exists()
+
+
+def test_site_browser_is_never_opened_for_a_site_outside_the_list(tmp_path: Path) -> None:
+    from oax.domain.job import Site
+    from oax.infrastructure.appliers.sites import open_site_applier
+    from oax.infrastructure.collectors.sites import SiteNotAllowedError, open_site_collector
+    from oax.settings import Settings
+
+    settings = Settings(automation_sites="freemoa", run_lock_path=tmp_path / "run.lock")
+
+    with pytest.raises(SiteNotAllowedError), open_site_collector(settings, Site.WISHKET):
+        pass
+    with (
+        pytest.raises(SiteNotAllowedError),
+        open_site_applier(settings, Site.WISHKET, headless=True),
+    ):
+        pass
+
+
+def test_unknown_site_name_in_the_list_is_rejected() -> None:
+    from pydantic import ValidationError
+
+    from oax.settings import Settings
+
+    with pytest.raises(ValidationError, match="모르는 사이트"):
+        Settings(automation_sites="freemoa,kmong")
+    assert Settings(automation_sites=" freemoa , wishket ").automates("wishket")
+
+
+def test_pages_are_opened_at_least_the_interval_apart(fake_site: str, tmp_path: Path) -> None:
+    """위시켓 robots.txt의 Crawl-delay처럼 페이지 사이 간격을 지킨다(사이트용은 5초)."""
+    import time
+
+    with BrowserSession(tmp_path / "w.json", min_interval_seconds=0.6) as session:
+        started = time.monotonic()
+        session.goto(f"{fake_site}/")
+        session.goto(f"{fake_site}/")
+        session.goto(f"{fake_site}/")
+        elapsed = time.monotonic() - started
+
+    assert elapsed >= 1.2

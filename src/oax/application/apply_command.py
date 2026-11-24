@@ -8,13 +8,25 @@
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from oax.application.auto_apply import ApplyOutcome, prepare_apply, run_auto_apply
+from oax.application.auto_apply import (
+    ApplyOutcome,
+    ApplyRefusedError,
+    prepare_apply,
+    run_auto_apply,
+)
 from oax.application.portfolio_catalog import load_catalog
 from oax.domain.job import Site
 from oax.infrastructure.appliers.sites import open_site_applier
 from oax.infrastructure.db.models import Job
 from oax.infrastructure.run_lock import run_lock
 from oax.settings import Settings
+
+
+def site_refusal(site: str) -> str:
+    return (
+        f"{site}는 자동 지원하지 않는 사이트다(OAX_AUTOMATION_SITES, ADR-074). 사이트에서 직접 "
+        "지원하고 '사이트에서 직접 지원했음'으로 기록한다"
+    )
 
 
 def apply_job(
@@ -33,6 +45,8 @@ def apply_job(
             confirmed_not_submitted=confirmed_not_submitted,
         )
         site = Site(session.get_one(Job, job_id).site)
+    if not settings.automates(site):
+        raise ApplyRefusedError(site_refusal(site))
     with (
         run_lock(settings.run_lock_path.with_name("oax-apply.lock")),
         open_site_applier(settings, site, headless=mode == "auto") as applier,

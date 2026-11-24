@@ -8,7 +8,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -20,6 +20,20 @@ SubmitMode = Literal["auto", "manual"]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="OAX_", env_file=".env")
+
+    @field_validator("automation_sites")
+    @classmethod
+    def _known_sites(cls, value: str) -> str:
+        names = [name.strip() for name in value.split(",") if name.strip()]
+        known = {"wishket", "freemoa"}
+        unknown = [name for name in names if name not in known]
+        if unknown:
+            raise ValueError(f"모르는 사이트다: {', '.join(unknown)} (wishket · freemoa)")
+        return ",".join(names)
+
+    def automates(self, site: str) -> bool:
+        """그 사이트를 브라우저로 자동화해도 되는가(ADR-074)."""
+        return site in self.automation_sites.split(",")
 
     db_path: Path = Path("data/oax.db")
 
@@ -69,6 +83,9 @@ class Settings(BaseSettings):
 
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    automation_sites: str = "freemoa"
+    """브라우저로 수집 · 마감 확인 · 자동 지원을 하는 사이트(쉼표로 나눔). 기본은 프리모아뿐이다.
+    ADR-074). 여기 없는 사이트의 공고는 손으로 등록하고 사이트에서 직접 지원한다."""
     apply_enabled: bool = False
     """자동 지원을 켤지(E4). 약관 확인과 비밀번호 교체 뒤 사람이 켠다."""
     apply_submit_mode: SubmitMode = "auto"
