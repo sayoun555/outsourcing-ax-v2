@@ -45,7 +45,8 @@ class SentenceLabel:
     proposal_id: int
     index: int
     """제안서 문장 차례(0부터)."""
-    fact_error: bool
+    fact_error: bool | None
+    """None이면 아직 판정하지 않았다(내보낸 틀의 빈칸). 지표 · 일치율에서 뺀다."""
 
 
 @dataclass(frozen=True)
@@ -121,11 +122,11 @@ def _sentences(value: object, where: str) -> tuple[SentenceLabel, ...] | None:
             or set(item) != {"proposal_id", "index", "fact_error"}
             or type(item["proposal_id"]) is not int
             or type(item["index"]) is not int
-            or type(item["fact_error"]) is not bool
+            or (item["fact_error"] is not None and type(item["fact_error"]) is not bool)
         ):
             raise InvalidGoldError(
                 f"{where}: sentences {position}번째는 proposal_id · index(정수) · "
-                "fact_error(true · false)다"
+                "fact_error(true · false · null)다"
             )
         labels.append(SentenceLabel(item["proposal_id"], item["index"], item["fact_error"]))
     return tuple(labels)

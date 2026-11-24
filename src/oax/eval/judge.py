@@ -183,7 +183,11 @@ def agreement(cases: Sequence[GoldCase], results: Sequence[Judgment | JudgeFailu
     for case in cases:
         for label in case.sentences or ():
             judgment = judgments.get(label.proposal_id)
-            if judgment is None or label.index not in judgment.fact_errors:
+            if (
+                label.fact_error is None
+                or judgment is None
+                or label.index not in judgment.fact_errors
+            ):
                 continue
             sentence_n += 1
             judged = judgment.fact_errors[label.index]

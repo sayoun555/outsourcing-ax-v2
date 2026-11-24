@@ -124,7 +124,9 @@ def fit_concordance(
 
 
 def proposal_fact_error_rate(cases: Sequence[GoldCase]) -> Metric:
-    labels = [label for case in cases for label in case.sentences or ()]
+    labels = [
+        label for case in cases for label in case.sentences or () if label.fact_error is not None
+    ]
     if not labels:
         return Metric(None, 0)
     errors = sum(1 for label in labels if label.fact_error)

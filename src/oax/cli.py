@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from oax.application.apply_command import apply_job
 from oax.application.auto_apply import ApplyOutcome, ApplyRefusedError, OutcomeKind
-from oax.application.collect import CollectReport, run_collection
+from oax.application.collect import CollectReport, run_collection, utc_now
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
@@ -44,18 +44,21 @@ from oax.application.portfolio_catalog import (
     remove_portfolio,
     replace_portfolio,
 )
-from oax.application.run_command import RunRefusedError, pipeline_context
+from oax.application.run_command import RunRefusedError, load_reviewed_facts, pipeline_context
 from oax.application.schedule_tasks import scheduled_tasks
 from oax.application.scheduler import Scheduler, TaskResult
 from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
+from oax.domain.ontology import parse_ontology_yaml
 from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
 from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
 from oax.eval.gold import InvalidGoldError, load_gold
+from oax.eval.judge import Agreement, agreement
 from oax.eval.metrics import Metric, baseline_json, compute_metrics, load_baseline, regressions
 from oax.eval.observe import observations_from_db
+from oax.eval.run import CachingAdapter, export_template, run_eval, run_report
 from oax.infrastructure.collectors.base import DEFAULT_MAX_PER_RUN, CollectError
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.infrastructure.db.migrate import migrated_engine
@@ -536,6 +539,21 @@ def _configure_eval(evaluation: argparse.ArgumentParser) -> None:
         "(OAX_EVAL_BASELINE_PATH)보다 나빠진 지표가 있으면 종료 코드 1이다."
     )
     check.set_defaults(run=_run_eval_check)
+    export = commands.add_parser("export", help="판정할 정답셋 틀을 내보낸다")
+    export.description = (
+        "처리된 공고마다 한 줄(JSONL). 요구는 DB 값, 적합도는 결재 기록으로 미리 채우고 경력 문장 "
+        "판정 · 품질은 빈칸이다. 이미 정답셋에 있는 공고는 뺀다. 고친 뒤 OAX_EVAL_GOLD_DIR에 둔다."
+    )
+    export.add_argument("output", type=Path, help="새로 쓸 파일(이미 있으면 덮지 않는다)")
+    export.set_defaults(run=_run_eval_export)
+    rerun = commands.add_parser("run", help="정답셋 공고로 LLM 단계를 다시 돌린다(결과 캐시)")
+    rerun.description = (
+        "요구 추출 · v1식 점수 · 심판을 실제 claude CLI로 돌리고 결과를 OAX_EVAL_CACHE_DIR에 "
+        "캐시한다. 같은 모델 · 프롬프트 · 입력이면 캐시에서 읽어 구독을 쓰지 않는다. "
+        "지표를 기준선과 견주고, 나빠졌으면 종료 코드 1이다."
+    )
+    rerun.add_argument("--max-llm-calls", type=int, default=60, metavar="N")
+    rerun.set_defaults(run=_run_eval_run)
     baseline = commands.add_parser("baseline", help="지금 지표를 기준선으로 적는다")
     baseline.add_argument("--tolerance", type=float, default=0.0, help="허용 폭(기본 0)")
     baseline.set_defaults(run=_run_eval_baseline)
@@ -575,6 +593,74 @@ def _run_eval_check(args: argparse.Namespace) -> int:
         current = "값 없음" if regression.current is None else f"{regression.current:.4f}"
         print(f"회귀: {regression.name} 기준 {regression.baseline:.4f} → 지금 {current}")
     return EXIT_INPUT_REFUSED if found else EXIT_OK
+
+
+def _run_eval_export(args: argparse.Namespace) -> int:
+    settings = Settings()
+    try:
+        existing = {case.job for case in load_gold(settings.eval_gold_dir.glob("*.jsonl"))}
+        with migrated_engine(settings.db_path) as engine, Session(engine) as session:
+            lines = export_template(session, exclude=existing)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("x", encoding="utf-8") as output:
+            output.write("".join(line + "\n" for line in lines))
+    except FileExistsError:
+        return _refuse(_EVAL_REFUSED, f"파일이 이미 있다(덮지 않는다): {args.output}")
+    except (InvalidGoldError, OSError) as error:
+        return _refuse(_EVAL_REFUSED, str(error))
+    print(f"판정 틀 {len(lines)}줄 → {args.output}. 판정을 채운 뒤 {settings.eval_gold_dir}에 둔다")
+    return EXIT_OK
+
+
+def _run_eval_run(args: argparse.Namespace) -> int:
+    settings = Settings()
+    try:
+        cases = load_gold(settings.eval_gold_dir.glob("*.jsonl"))
+        if not cases:
+            raise InvalidGoldError(f"정답셋이 없다({settings.eval_gold_dir})")
+        facts = load_reviewed_facts(settings)
+        ontology = parse_ontology_yaml(settings.ontology_path.read_text(encoding="utf-8"))
+        baseline = load_baseline(settings.eval_baseline_path)
+    except (InvalidGoldError, RunRefusedError, InvalidFactsError, OSError, ValueError) as error:
+        return _refuse(_EVAL_REFUSED, str(error))
+    with migrated_engine(settings.db_path) as engine:
+        model_key = f"{settings.llm_model}/{settings.llm_effort}"
+        inner = ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine))
+        adapter = CachingAdapter(inner, settings.eval_cache_dir, model_key)
+        run = run_eval(
+            engine, adapter, cases, facts=facts, ontology=ontology, max_llm_calls=args.max_llm_calls
+        )
+    metrics = compute_metrics(cases, run.observations)
+    agreement_result = agreement(cases, run.judgments)
+    print(_describe_metrics(metrics))
+    print(_describe_agreement(agreement_result))
+    print(f"캐시: 읽음 {adapter.hits} · 새로 부름 {adapter.misses} · 모델 {model_key}")
+    for job, reason in run.skipped:
+        print(f"- 건너뜀 {job}: {reason}")
+    report = settings.eval_cache_dir.parent / "runs" / f"{utc_now():%Y%m%d-%H%M%S}.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(
+        run_report(
+            run,
+            {name: {"value": m.value, "n": m.n} for name, m in metrics.items()},
+            {"model": model_key, "cache_hits": adapter.hits, "cache_misses": adapter.misses},
+        ),
+        encoding="utf-8",
+    )
+    found = regressions(metrics, baseline) if baseline else []
+    for regression in found:
+        current = "값 없음" if regression.current is None else f"{regression.current:.4f}"
+        print(f"회귀: {regression.name} 기준 {regression.baseline:.4f} → 지금 {current}")
+    return EXIT_INPUT_REFUSED if found else EXIT_OK
+
+
+def _describe_agreement(result: Agreement) -> str:
+    return (
+        f"심판 일치율: 사실 {result.fact_error_agreement} (n={result.fact_error_n}, "
+        f"심판만 오류 {result.judge_only_errors}, 사람만 오류 {result.human_only_errors}), "
+        f"품질 합격 {result.quality_pass_agreement} · 1점 이내 {result.quality_within_one} "
+        f"(n={result.quality_n}), 형식 실패 {result.format_failures}"
+    )
 
 
 def _run_eval_baseline(args: argparse.Namespace) -> int:

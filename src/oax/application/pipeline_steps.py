@@ -164,7 +164,7 @@ def _extract(filename: str, content: bytes) -> tuple[list[dict[str, object]] | N
     return [{"text": segment.text, **asdict(segment.location)} for segment in segments], None
 
 
-def _segment_from(item: dict[str, object]) -> TextSegment:
+def segment_from(item: dict[str, object]) -> TextSegment:
     location: PageLocation | ParagraphLocation
     if "page" in item:
         location = PageLocation(int(str(item["page"])))
@@ -189,7 +189,7 @@ def _extract_work(
         job_text = JobText(
             job.body,
             tuple(
-                AttachmentText(a.id, tuple(_segment_from(s) for s in a.extracted_segments or []))
+                AttachmentText(a.id, tuple(segment_from(s) for s in a.extracted_segments or []))
                 for a in attachments
             ),
         )
