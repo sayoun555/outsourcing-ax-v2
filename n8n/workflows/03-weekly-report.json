@@ -1,0 +1,142 @@
+{
+  "id": "5d825b3d87815f",
+  "name": "oax 주간 보고",
+  "nodes": [
+    {
+      "id": "8b25083e-f2d9-599f-951a-2b3d274409fe",
+      "name": "매주 월요일 9시",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "58833565-f3f6-5f20-b823-379f3a109ce4",
+      "name": "지난 7일 숫자",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://127.0.0.1:8765/api/summary?days=7",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ff0020e4-cfd6-5d10-a186-9df2051d9e5c",
+          "name": "oax API 토큰"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e9253af4-7b71-52a5-9c2e-32077149dd65",
+      "name": "보고 쓰기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\nconst res = $input.first().json;\nif (res.statusCode !== 200 || !res.body || !res.body.ok) {\n  return [{ json: { ...CONFIG, subject: '[oax] 주간 보고 실패', text: `oax 응답: ${res.statusCode || '없음'}` } }];\n}\nconst s = res.body;\nconst won = (n) => (n == null ? '모름' : `${Math.round(n / 10000).toLocaleString('ko-KR')}만 원`);\nconst sites = Object.entries(s.new_jobs || {}).map(([k, v]) => `${LABELS[k] || k} ${v}`).join(' · ') || '없음';\nconst results = Object.entries(s.results || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음';\nconst skills = (s.market.top_skills || []).map((x) => `${x.skill}(${x.count})`).join(', ') || '없음';\nconst text = [\n  `기간: ${s.since} ~ ${s.until}`,\n  `새 공고: ${sites}`,\n  `지금 결재 대기: ${s.waiting_jobs}건`,\n  `지원: ${s.submitted}건 · 결과: ${results}`,\n  `시장: 공고 ${s.market.listings}건 · 예산 중앙값 ${won(s.market.median_budget_won)} · 기간 중앙값 ${s.market.median_period_days ?? '모름'}일`,\n  `많이 찾는 기술: ${skills}`,\n  `대시보드: ${s.link}`,\n].join('\\n');\nreturn [{ json: { ...CONFIG, subject: `[oax] 주간 보고 ${s.until}`, text } }];\n"
+      }
+    },
+    {
+      "id": "cb014fc0-ea43-5441-aa0b-04683197ed34",
+      "name": "메일",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.mail_from }}",
+        "toEmail": "={{ $json.mail_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "99b64b61-a4e9-558d-9c07-f0b04e109ea9",
+          "name": "메일 보내기"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "매주 월요일 9시": {
+      "main": [
+        [
+          {
+            "node": "지난 7일 숫자",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "지난 7일 숫자": {
+      "main": [
+        [
+          {
+            "node": "보고 쓰기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "보고 쓰기": {
+      "main": [
+        [
+          {
+            "node": "메일",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

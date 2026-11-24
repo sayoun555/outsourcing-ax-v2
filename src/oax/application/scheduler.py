@@ -52,6 +52,37 @@ class TaskResult:
 
 
 @dataclass
+class SchedulerStatus:
+    """도는 스케줄러의 마지막 결과(일마다). `/api/health`가 읽어 n8n이 멈춤을 알린다(ADR-079)."""
+
+    started_at: datetime
+    every: dict[str, timedelta] = field(default_factory=dict)
+    last: dict[str, tuple[bool, str, datetime]] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def record(self, result: "TaskResult", at: datetime) -> None:
+        with self._lock:
+            self.last[result.name] = (result.ok, result.line, at)
+
+    def problems(self, now: datetime) -> list[str]:
+        """실패한 일과, 주기의 두 배(+10분)가 지나도록 돌지 않은 일."""
+        with self._lock:
+            found = []
+            for name, every in self.every.items():
+                ok, line, at = self.last.get(name, (True, "", self.started_at))
+                if not ok and line != SKIPPED_LOCKED:
+                    found.append(f"{name}: {line}")
+                late = now - at - (every * 2 + timedelta(minutes=10))
+                if late > timedelta(0):
+                    minutes = int((now - at).total_seconds() // 60)
+                    found.append(f"{name}: {minutes}분째 돌지 않았다")
+            return found
+
+
+SKIPPED_LOCKED = "다른 실행이 돌고 있어 건너뜀"
+
+
+@dataclass
 class Scheduler:
     tasks: list[Task]
     lock_path: Path
@@ -76,7 +107,7 @@ class Scheduler:
                 results.append(TaskResult(task.name, True, line))
             except RunLockedError:
                 # 다른 실행이 돌고 있다. 다음 틱에 다시 본다(다음 주기로 미루지 않는다).
-                results.append(TaskResult(task.name, False, "다른 실행이 돌고 있어 건너뜀"))
+                results.append(TaskResult(task.name, False, SKIPPED_LOCKED))
                 continue
             except LoginFailedError as error:
                 if task.group is not None:

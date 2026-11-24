@@ -94,7 +94,10 @@ Zero Trust → Access → Applications → Self-hosted → 주소 `oax.example.c
 ### 다른 방법(필요할 때만)
 웹사이트 대신 SSH 터널로도 열린다: `ssh -N -L 8765:127.0.0.1:8765 사용자@미니PC` 뒤 http://127.0.0.1:8765
 
-## 5. 고친 코드 올리기
+## 5. n8n 연결(선택)
+알림 · 구글 캘린더 · 노션 · 아침 요약 · 주간 보고 · 상태 감시 · 백업 · 메일로 공고 등록은 n8n이 맡는다. 같은 기계에 올리고(`uv run oax service install --with-n8n`), 순서는 `n8n/README.md`를 따른다(ADR-079).
+
+## 6. 고친 코드 올리기
 ```sh
 git pull && uv sync && uv run oax service install   # 서비스 파일을 다시 쓰고 다시 띄운다
 ```

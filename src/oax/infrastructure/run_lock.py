@@ -7,7 +7,7 @@
 
 import fcntl
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -31,3 +31,11 @@ def run_lock(path: Path) -> Iterator[None]:
             fcntl.flock(descriptor, fcntl.LOCK_UN)
     finally:
         os.close(descriptor)
+
+
+def acquire_run_lock(path: Path) -> Callable[[], None]:
+    """잠금을 지금 쥐고, 푸는 함수를 돌려준다. 요청을 받은 스레드가 쥐고 일하는 스레드가 풀 때 쓴다
+    (`/api/collect` · `/api/process`, ADR-079). 다른 실행이 쥐고 있으면 RunLockedError다."""
+    held = run_lock(path)
+    held.__enter__()
+    return lambda: held.__exit__(None, None, None) and None

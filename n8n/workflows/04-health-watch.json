@@ -1,0 +1,196 @@
+{
+  "id": "9acde76ec38e52",
+  "name": "oax 상태 감시",
+  "nodes": [
+    {
+      "id": "a479e1f1-e9e2-5793-bcba-8e9e9ea57abf",
+      "name": "10분마다",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9f3910aa-27a7-59eb-b16c-8c96f84eea13",
+      "name": "oax 상태",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://127.0.0.1:8765/api/health",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ff0020e4-cfd6-5d10-a186-9df2051d9e5c",
+          "name": "oax API 토큰"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c954be5a-fd50-53bb-8cb8-49a986d8d083",
+      "name": "바뀐 것만",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\n// 문제가 새로 생기거나 바뀔 때, 그리고 나았을 때만 알린다(10분마다 같은 알림을 되풀이하지 않는다).\nconst res = $input.first().json;\nconst state = $getWorkflowStaticData('global');\nlet problems;\nif (res.statusCode !== 200 || !res.body) problems = [`oax가 응답하지 않는다(${res.statusCode || '연결 안 됨'})`];\nelse problems = res.body.problems || [];\nconst key = problems.join('|');\nif (key === (state.last || '')) return [];\nstate.last = key;\nconst text = problems.length\n  ? `🚨 oax 상태 이상\\n` + problems.map((p) => `- ${p}`).join('\\n')\n  : '✅ oax 정상으로 돌아왔다';\nreturn [\n  { json: { route: 0, ...CONFIG, subject: problems.length ? '[oax] 상태 이상' : '[oax] 정상 복구', text } },\n  { json: { route: 1, ...CONFIG, content: text } },\n];\n"
+      }
+    },
+    {
+      "id": "4c88abb8-f46b-59a2-9461-61d9566a8d94",
+      "name": "어디로",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
+      "id": "21a54b32-51f6-55f5-bd31-5edfa5aa2468",
+      "name": "메일",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.mail_from }}",
+        "toEmail": "={{ $json.mail_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "99b64b61-a4e9-558d-9c07-f0b04e109ea9",
+          "name": "메일 보내기"
+        }
+      }
+    },
+    {
+      "id": "d5f8be85-e482-523d-a6fd-fc99fd5041bc",
+      "name": "디스코드",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        880,
+        400
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}",
+        "options": {}
+      },
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "b9b11cbb-13d0-508f-b88f-cc91ab3cb82e",
+          "name": "디스코드 웹훅"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "10분마다": {
+      "main": [
+        [
+          {
+            "node": "oax 상태",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "oax 상태": {
+      "main": [
+        [
+          {
+            "node": "바뀐 것만",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "바뀐 것만": {
+      "main": [
+        [
+          {
+            "node": "어디로",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "어디로": {
+      "main": [
+        [
+          {
+            "node": "메일",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "디스코드",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

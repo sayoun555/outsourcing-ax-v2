@@ -55,7 +55,7 @@
 ## 7. 결정 필요 (기본안)
 | # | 결정 | 기본안 | 이유 |
 |---|---|---|---|
-| A-D1 | 언어·구성 | **확정**: Python 3.12(uv) + FastAPI 서버 렌더링(Jinja2 + HTMX), n8n 없음 | `docs/DECISIONS.md` ADR-004, 설계 D1·D2 |
+| A-D1 | 언어·구성 | **확정**: Python 3.12(uv) + FastAPI 서버 렌더링(Jinja2 + HTMX). n8n은 판단 없이 연결(알림 · 캘린더 · 노션 · 예약 보고)만 맡는다 | `docs/DECISIONS.md` ADR-004 · ADR-079, 설계 D1·D2, `n8n/README.md` |
 | A-D2 | 온톨로지 저장소 | **확정: SQLite 관계 표**(Neo4j 기본안 대체) | ADR-005 — 사용자 한 명·소규모·2~3단계 경로라 Neo4j는 운영 부담만 늘린다 |
 | A-D3 | 첨부 파싱 | **확정**: PDF 텍스트 층 + HWPX(zip XML) + HWP(olefile·zlib 직접 읽기). 스캔본 OCR은 범위 밖 | ADR-017, 설계 D21 |
 | A-D4 | Hermes 두뇌 | 공식 CLI를 거친 구독(1순위 Claude 실험 플러그인 DirectSDK, 2순위 ChatGPT 로그인) | COMMON §2 |

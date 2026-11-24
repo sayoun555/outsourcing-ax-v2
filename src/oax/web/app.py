@@ -29,6 +29,8 @@ from oax.domain.job import Site
 from oax.settings import Settings
 from oax.web import charts
 from oax.web.action_routes import router as action_router
+from oax.web.api_routes import check_api_access
+from oax.web.api_routes import router as api_router
 from oax.web.application_routes import router as application_router
 from oax.web.apply_routes import ApplyJobs, start_in_thread
 from oax.web.apply_routes import router as apply_router
@@ -75,7 +77,11 @@ def create_app(
     app.state.public_host = public_host
     _configure_login(app, current)
     app.state.clock = now_seconds
-    # 미들웨어는 나중에 단 것이 바깥이다: Host 검사 → Origin 검사 → 로그인 검사 순으로 돈다.
+    app.state.scheduler_status = None
+    """`oax serve`가 스케줄러를 띄우면 그 상태를 넣는다(`/api/health`)."""
+    app.state.api_notes = {}
+    # 미들웨어는 나중에 단 것이 바깥이다: Host 검사 → Origin 검사 → 로그인 검사 → n8n 입구 검사.
+    app.middleware("http")(_api_guard)
     app.middleware("http")(_login_guard)
     app.middleware("http")(_origin_guard(current.web_port, current.web_public_url))
     hosts = [*ALLOWED_HOSTS, *([public_host] if public_host else [])]
@@ -95,6 +101,7 @@ def create_app(
         )
 
     app.include_router(auth_router)
+    app.include_router(api_router)
     app.include_router(action_router)
     app.include_router(inbox_router)
     app.include_router(template_router)
@@ -152,6 +159,18 @@ def _configure_login(app: FastAPI, settings: Settings) -> None:
 
 
 _OPEN_PATHS = ("/login", "/static/")
+_API_PREFIX = "/api/"
+
+
+async def _api_guard(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """n8n 입구(`/api/…`)는 토큰 · 같은 기계로만 연다(ADR-079)."""
+    if request.url.path.startswith(_API_PREFIX):
+        refused = check_api_access(request)
+        if refused is not None:
+            return refused
+    return await call_next(request)
 
 
 async def _login_guard(
@@ -159,7 +178,8 @@ async def _login_guard(
 ) -> Response:
     """로그인이 켜져 있으면 로그인 화면 · 정적 파일 말고는 유효한 쿠키가 있어야 한다."""
     state = request.app.state
-    if not state.auth_enabled or request.url.path.startswith(_OPEN_PATHS):
+    # n8n 입구는 쿠키가 아니라 토큰으로 지킨다(_api_guard).
+    if not state.auth_enabled or request.url.path.startswith((*_OPEN_PATHS, _API_PREFIX)):
         return await call_next(request)
     if state.signer.valid(request.cookies.get(SESSION_COOKIE), state.clock()):
         return await call_next(request)
@@ -184,7 +204,8 @@ def _origin_guard(port: int, public_url: str | None = None) -> Callable[..., Awa
     async def check(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.method not in SAFE_METHODS:
+        # n8n 입구는 토큰 인증이라 CSRF가 닿지 않는다(브라우저가 토큰을 붙이지 않는다).
+        if request.method not in SAFE_METHODS and not request.url.path.startswith(_API_PREFIX):
             origin = request.headers.get("origin")
             fetch_site = request.headers.get("sec-fetch-site")
             if origin not in allowed or (

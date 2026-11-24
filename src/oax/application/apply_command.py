@@ -14,6 +14,7 @@ from oax.application.auto_apply import (
     prepare_apply,
     run_auto_apply,
 )
+from oax.application.outbound import after_apply
 from oax.application.portfolio_catalog import load_catalog
 from oax.domain.job import Site
 from oax.infrastructure.appliers.sites import open_site_applier
@@ -37,7 +38,7 @@ def apply_job(
     mode = settings.apply_submit_mode
     with Session(engine) as session:
         # 브라우저를 열기 전에 한 번 확인한다(설정 · 상태 · 제출 기록 · 금액).
-        prepare_apply(
+        form = prepare_apply(
             session,
             job_id,
             enabled=settings.apply_enabled,
@@ -51,7 +52,7 @@ def apply_job(
         run_lock(settings.run_lock_path.with_name("oax-apply.lock")),
         open_site_applier(settings, site, headless=mode == "auto") as applier,
     ):
-        return run_auto_apply(
+        outcome = run_auto_apply(
             engine,
             job_id,
             applier,
@@ -60,3 +61,15 @@ def apply_job(
             catalog=catalog,
             confirmed_not_submitted=confirmed_not_submitted,
         )
+    after_apply(
+        settings,
+        engine,
+        job_id,
+        outcome=str(outcome.kind),
+        mode=mode,
+        reason=outcome.reason,
+        submit_clicked=outcome.submit_clicked,
+        bid_price_won=form.price_won,
+        bid_period_days=form.period_days,
+    )
+    return outcome

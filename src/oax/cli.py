@@ -32,13 +32,9 @@ from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
 from oax.application.notify import (
-    APPROVAL_HEADING,
-    NEW_JOBS_HEADING,
-    needing_approval,
     notifier_from,
-    notify_jobs,
-    web_base_url,
 )
+from oax.application.outbound import after_collection, after_pipeline, site_login_failed
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, RunReport, run_pipeline
 from oax.application.pipeline_steps import LlmBudget
 from oax.application.portfolio_catalog import (
@@ -49,7 +45,7 @@ from oax.application.portfolio_catalog import (
 )
 from oax.application.run_command import RunRefusedError, load_reviewed_facts, pipeline_context
 from oax.application.schedule_tasks import scheduled_tasks
-from oax.application.scheduler import Scheduler, TaskResult
+from oax.application.scheduler import Scheduler, SchedulerStatus, TaskResult
 from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
@@ -62,7 +58,11 @@ from oax.eval.judge import Agreement, agreement
 from oax.eval.metrics import Metric, baseline_json, compute_metrics, load_baseline, regressions
 from oax.eval.observe import observations_from_db
 from oax.eval.run import CachingAdapter, export_template, run_eval, run_report
-from oax.infrastructure.collectors.base import DEFAULT_MAX_PER_RUN, CollectError
+from oax.infrastructure.collectors.base import (
+    DEFAULT_MAX_PER_RUN,
+    CollectError,
+    LoginFailedError,
+)
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.infrastructure.db.migrate import migrated_engine
 from oax.infrastructure.llm.adapter import LlmCallError
@@ -215,7 +215,13 @@ def _configure_service(service: argparse.ArgumentParser) -> None:
         ("uninstall", "서비스를 내리고 파일을 지운다"),
         ("show", "쓸 서비스 파일과 자리만 보인다(바꾸지 않는다)"),
     ):
-        actions.add_parser(name, help=help_text).set_defaults(run=_run_service, action=name)
+        action = actions.add_parser(name, help=help_text)
+        action.add_argument(
+            "--with-n8n",
+            action="store_true",
+            help="n8n도 함께(PATH의 n8n, 127.0.0.1:5678에서만 듣는다, n8n/README.md)",
+        )
+        action.set_defaults(run=_run_service, action=name)
 
 
 def _configure_add(add: argparse.ArgumentParser) -> None:
@@ -323,13 +329,23 @@ def _run_collect(args: argparse.Namespace) -> int:
             # 손으로 돌린 수집도 스케줄러 · `oax run`과 겹치지 않는다(ADR-055 · ADR-072).
             run_lock(settings.run_lock_path),
             migrated_engine(settings.db_path) as engine,
-            open_site_collector(settings, args.site, headless=not args.headed) as collector,
         ):
-            report = run_collection(
-                engine, collector.parser, collector.pages, today=date.today(), max_per_run=args.max
-            )
+            try:
+                with open_site_collector(
+                    settings, args.site, headless=not args.headed
+                ) as collector:
+                    report = run_collection(
+                        engine,
+                        collector.parser,
+                        collector.pages,
+                        today=date.today(),
+                        max_per_run=args.max,
+                    )
+            except LoginFailedError:
+                site_login_failed(settings, engine, args.site)
+                raise
             print(_describe_collect(report))
-            _notify(settings, engine, NEW_JOBS_HEADING, report.new_job_ids)
+            _report_notification(settings, after_collection(settings, engine, args.site, report))
     except RunLockedError as error:
         return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except CollectError as error:
@@ -337,14 +353,12 @@ def _run_collect(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _notify(settings: Settings, engine: Engine, heading: str, job_ids: Sequence[int]) -> None:
-    """알림을 보내고 결과를 한 줄로 알린다. 실패해도 종료 코드는 바꾸지 않는다(E10)."""
-    notifier, problem = notifier_from(settings)
+def _report_notification(settings: Settings, sent: bool | None) -> None:
+    """디스코드 알림 결과를 한 줄로 알린다. 실패해도 종료 코드는 바꾸지 않는다(E10)."""
+    _, problem = notifier_from(settings)
     if problem:
         print(f"알림을 보내지 않았다: {problem}", file=sys.stderr)
-        return
-    sent = notify_jobs(notifier, engine, heading, job_ids, web_base_url(settings))
-    if sent is False:
+    elif sent is False:
         print("디스코드 알림을 보내지 못했다(흐름은 계속됨)", file=sys.stderr)
 
 
@@ -501,7 +515,7 @@ def _run_pipeline(args: argparse.Namespace) -> int:
             pipeline_context(engine, settings, date.today()) as context,
         ):
             report = run_pipeline(engine, context, max_llm_calls=args.max_llm_calls)
-            _notify(settings, engine, APPROVAL_HEADING, needing_approval(report.moved))
+            _report_notification(settings, after_pipeline(settings, engine, report))
     except RunLockedError as error:
         return _refuse(_RUN_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except (RunRefusedError, InvalidFactsError) as error:
@@ -819,7 +833,13 @@ def _run_serve(args: argparse.Namespace) -> int:
         stop = threading.Event()
         if tasks:
             scheduler = Scheduler(tasks, settings.run_lock_path)
-            report = lambda result: print(_describe_task(result), flush=True)  # noqa: E731
+            status = SchedulerStatus(utc_now(), {task.name: task.every for task in tasks})
+            app.state.scheduler_status = status
+
+            def report(result: TaskResult) -> None:
+                status.record(result, utc_now())
+                print(_describe_task(result), flush=True)
+
             threading.Thread(
                 target=scheduler.serve, args=(stop, report), name="oax-scheduler", daemon=True
             ).start()
@@ -834,11 +854,13 @@ def _run_serve(args: argparse.Namespace) -> int:
 
 def _run_service(args: argparse.Namespace) -> int:
     import os
+    import shutil
     import subprocess
 
     from oax.infrastructure.service_install import (
         ServiceSetupError,
         install,
+        n8n_plan,
         service_plan,
         uninstall,
     )
@@ -856,28 +878,32 @@ def _run_service(args: argparse.Namespace) -> int:
         )
     entries = os.environ.get("PATH", "").split(os.pathsep)
     try:
-        plan = service_plan(
-            sys.platform,
-            home=Path.home(),
-            project_dir=project_dir,
-            python=sys.executable,
-            path_env=os.pathsep.join(dict.fromkeys(entry for entry in entries if entry)),
-            uid=os.getuid() if hasattr(os, "getuid") else 0,
-        )
-        if args.action == "show":
-            print(f"# {plan.path}\n{plan.content}")
-            return EXIT_OK
-        if args.action == "install":
-            install(plan, run)
-            print(f"서비스를 올렸다({plan.kind}): {plan.path}\n기록 보기: {plan.logs}")
-            if plan.kind == "systemd":
-                print(
-                    "로그인하지 않아도 켜지자마자 돌게 하려면 한 번: "
-                    f"sudo loginctl enable-linger {os.environ.get('USER', '사용자')}"
-                )
-        else:
-            uninstall(plan, run)
-            print(f"서비스를 내렸다: {plan.path}")
+        common = {
+            "home": Path.home(),
+            "project_dir": project_dir,
+            "path_env": os.pathsep.join(dict.fromkeys(entry for entry in entries if entry)),
+            "uid": os.getuid() if hasattr(os, "getuid") else 0,
+        }
+        plans = [service_plan(sys.platform, python=sys.executable, **common)]
+        if args.with_n8n:
+            n8n = shutil.which("n8n")
+            if n8n is None:
+                raise ServiceSetupError("n8n이 PATH에 없다. 먼저 `npm install -g n8n`으로 설치한다")
+            plans.append(n8n_plan(sys.platform, n8n=n8n, **common))
+        for plan in plans:
+            if args.action == "show":
+                print(f"# {plan.path}\n{plan.content}")
+            elif args.action == "install":
+                install(plan, run)
+                print(f"서비스를 올렸다({plan.kind}): {plan.path}\n기록 보기: {plan.logs}")
+            else:
+                uninstall(plan, run)
+                print(f"서비스를 내렸다: {plan.path}")
+        if args.action == "install" and plans[0].kind == "systemd":
+            print(
+                "로그인하지 않아도 켜지자마자 돌게 하려면 한 번: "
+                f"sudo loginctl enable-linger {os.environ.get('USER', '사용자')}"
+            )
     except (ServiceSetupError, OSError) as error:
         return _refuse("서비스를 바꾸지 않았다", str(error))
     return EXIT_OK

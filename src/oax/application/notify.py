@@ -43,7 +43,7 @@ class JobLine:
     score: float | None
 
 
-def _safe_title(job_id: int, title: str | None) -> str:
+def safe_title(job_id: int, title: str | None) -> str:
     """사이트 제목만 보낸다. 손으로 넣은 공고(제목 없음)는 본문 첫 줄 대신 "공고 #번호"다.
     디스코드에 나간 글은 지울 수 없다(E10 · ADR-066 · ADR-073). 대괄호는 링크 꼴이 되지 않게
     막는다."""
@@ -67,7 +67,7 @@ def load_job_lines(engine: Engine, job_ids: Iterable[int]) -> list[JobLine]:
             ).all()
         )
         return [
-            JobLine(job.id, job.site, _safe_title(job.id, job.title), scores.get(job.id))
+            JobLine(job.id, job.site, safe_title(job.id, job.title), scores.get(job.id))
             for job in jobs
         ]
 

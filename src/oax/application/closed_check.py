@@ -39,6 +39,8 @@ SITE_CLOSED_ACTION = "SITE_CLOSED"
 class ClosedCheckReport:
     checked: int = 0
     closed: list[int] = field(default_factory=list)
+    reasons: dict[int, str] = field(default_factory=dict)
+    """옮긴 공고 → 마감 이유(n8n 사건에 쓴다)."""
     skipped: list[tuple[int, str]] = field(default_factory=list)
     """(공고, 이유): 페이지를 못 열었거나 저장 직전에 바뀐 공고."""
 
@@ -66,6 +68,7 @@ def check_closed(
             continue
         if _close(engine, job_id, reason):
             report.closed.append(job_id)
+            report.reasons[job_id] = reason
         else:
             report.skipped.append((job_id, "다른 곳에서 바뀜"))
     return report

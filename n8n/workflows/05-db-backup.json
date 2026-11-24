@@ -1,0 +1,140 @@
+{
+  "id": "731b6c27c6d551",
+  "name": "oax DB 백업",
+  "nodes": [
+    {
+      "id": "35878c0e-15ab-538f-9fed-f378ab9ac268",
+      "name": "매일 새벽 3시",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f462be1f-9441-5876-8fb4-e0532b09c13d",
+      "name": "백업하기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8765/api/backup",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ff0020e4-cfd6-5d10-a186-9df2051d9e5c",
+          "name": "oax API 토큰"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "537d2cc4-0732-53f1-9dff-76fcd2033e16",
+      "name": "실패만",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\nconst res = $input.first().json;\nif (res.statusCode === 200 && res.body && res.body.ok) return [];\nreturn [{ json: { ...CONFIG, content: `⚠️ oax DB 백업 실패(${res.statusCode || 'oax 응답 없음'})` } }];\n"
+      }
+    },
+    {
+      "id": "85269441-c855-5c7f-b26b-6f2c7672daa0",
+      "name": "디스코드",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}",
+        "options": {}
+      },
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "b9b11cbb-13d0-508f-b88f-cc91ab3cb82e",
+          "name": "디스코드 웹훅"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "매일 새벽 3시": {
+      "main": [
+        [
+          {
+            "node": "백업하기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "백업하기": {
+      "main": [
+        [
+          {
+            "node": "실패만",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "실패만": {
+      "main": [
+        [
+          {
+            "node": "디스코드",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -17,6 +17,7 @@ from oax.application.applications import (
     result_summary,
 )
 from oax.application.collect import utc_now
+from oax.application.outbound import after_apply, after_result
 from oax.infrastructure.db.models import Application
 from oax.web.render import templates
 
@@ -57,6 +58,9 @@ def record_self_submission(request: Request, job_id: int) -> Response:
             record_submission(session, job_id, mode="self", submitted_at=utc_now())
     except ApplicationRefusedError as error:
         return _refused(request, str(error))
+    after_apply(
+        request.app.state.settings, request.app.state.engine, job_id, outcome="self", mode="self"
+    )
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -83,4 +87,5 @@ def save_result(
         return _refused(request, str(error))
     except StaleDataError:
         return _refused(request, "다른 곳에서 기록이 바뀌었다. 새로고침한 뒤 다시 한다")
+    after_result(request.app.state.settings, request.app.state.engine, job_id, result)
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)

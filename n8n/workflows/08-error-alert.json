@@ -1,0 +1,144 @@
+{
+  "id": "38740409bea256",
+  "name": "oax n8n 실패 알림",
+  "nodes": [
+    {
+      "id": "1ceac4f3-e7c6-5141-b39d-03e6750948ad",
+      "name": "흐름이 실패하면",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b395c544-f8e9-578b-8961-1c436141c187",
+      "name": "알림 쓰기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\nconst e = $input.first().json;\nconst name = (e.workflow && e.workflow.name) || '알 수 없는 흐름';\nconst message = (e.execution && e.execution.error && e.execution.error.message) || '이유 없음';\nconst node = (e.execution && e.execution.lastNodeExecuted) || '';\nconst text = `🧯 n8n 흐름 실패: ${name}` + (node ? ` · ${node}` : '') + `\\n${String(message).slice(0, 300)}`;\nreturn [\n  { json: { route: 0, ...CONFIG, subject: `[oax] n8n 흐름 실패: ${name}`, text } },\n  { json: { route: 1, ...CONFIG, content: text } },\n];\n"
+      }
+    },
+    {
+      "id": "27c4328a-27d2-5e0b-923b-161c82e18013",
+      "name": "어디로",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
+      "id": "5c595e95-8999-59d7-9ad0-910e713d02c5",
+      "name": "메일",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.mail_from }}",
+        "toEmail": "={{ $json.mail_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "99b64b61-a4e9-558d-9c07-f0b04e109ea9",
+          "name": "메일 보내기"
+        }
+      }
+    },
+    {
+      "id": "b3bc57e3-cf49-56f3-869a-dc33e11a0afe",
+      "name": "디스코드",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}",
+        "options": {}
+      },
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "b9b11cbb-13d0-508f-b88f-cc91ab3cb82e",
+          "name": "디스코드 웹훅"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "흐름이 실패하면": {
+      "main": [
+        [
+          {
+            "node": "알림 쓰기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "알림 쓰기": {
+      "main": [
+        [
+          {
+            "node": "어디로",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "어디로": {
+      "main": [
+        [
+          {
+            "node": "메일",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "디스코드",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

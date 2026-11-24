@@ -32,6 +32,25 @@ class Settings(BaseSettings):
             raise ValueError(f"모르는 사이트다: {', '.join(unknown)} (wishket · freemoa)")
         return ",".join(names)
 
+    @field_validator("n8n_webhook_url")
+    @classmethod
+    def _webhook_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        from oax.infrastructure.notify.webhook import check_webhook_url
+
+        check_webhook_url(value.strip())
+        return value.strip()
+
+    @field_validator("api_token")
+    @classmethod
+    def _api_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None
+        if len(value.get_secret_value()) < 32:
+            raise ValueError("OAX_API_TOKEN은 32자 이상이다(`openssl rand -hex 32`)")
+        return value
+
     @field_validator("web_public_url")
     @classmethod
     def _public_url(cls, value: str | None) -> str | None:
@@ -106,6 +125,18 @@ class Settings(BaseSettings):
     """상시 실행(`oax serve` · `oax schedule`)이 처리(`oax run`)를 도는 간격(분). 0이면 돌지 않고
     사람이 `oax run`을 친다. 처리할 공고가 없으면 LLM을 부르지 않고, 한 번에 최대 20번 부른다
     (ADR-077)."""
+    n8n_webhook_url: str | None = None
+    """사건을 보낼 n8n 웹훅 주소(ADR-079). 같은 기계(http://127.0.0.1:5678/webhook/oax-events)나
+    https만 받는다. 비어 있으면 보내지 않는다."""
+    n8n_webhook_token: SecretStr | None = None
+    """n8n 웹훅에 붙이는 토큰(머리글 X-Oax-Token). n8n의 Header Auth에 같은 값을 넣는다.
+    비밀값이다."""
+    api_token: SecretStr | None = None
+    """n8n이 oax를 부르는 입구(`/api/…`)의 토큰(32자 이상, Bearer). 비어 있으면 입구가 닫힌다."""
+    backup_dir: Path = Path("data/backups")
+    """DB 백업을 두는 곳(`/api/backup`). git에 넣지 않는다(`data/`)."""
+    backup_keep: int = 14
+    """백업을 몇 개 남길지. 넘으면 오래된 것부터 지운다."""
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
     automation_sites: str = "wishket,freemoa"

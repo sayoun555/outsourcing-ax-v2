@@ -8,19 +8,18 @@ from sqlalchemy import Engine
 
 from oax.application.closed_check import check_closed
 from oax.application.collect import CollectReport, run_collection
-from oax.application.notify import (
-    APPROVAL_HEADING,
-    NEW_JOBS_HEADING,
-    needing_approval,
-    notifier_from,
-    notify_jobs,
-    web_base_url,
+from oax.application.outbound import (
+    after_closed_check,
+    after_collection,
+    after_pipeline,
+    site_login_failed,
 )
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, run_pipeline
 from oax.application.run_command import RunRefusedError, pipeline_context
 from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task, TaskFailedError
 from oax.domain.facts import InvalidFactsError
 from oax.domain.job import Site
+from oax.infrastructure.collectors.base import LoginFailedError
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.settings import Settings
 
@@ -38,26 +37,29 @@ def scheduled_tasks(
         for site in Site:
             if not settings.automates(site):
                 continue
-            collect = _collect(engine, settings, site, today)
-            check = _check(engine, settings, site, today)
+            collect = collect_action(engine, settings, site, today)
+            check = check_action(engine, settings, site, today)
             tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))
             tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)
-        tasks.append(Task(PIPELINE_TASK_NAME, every, _process(engine, settings, today)))
+        tasks.append(Task(PIPELINE_TASK_NAME, every, process_action(engine, settings, today)))
     return tasks
 
 
-def _collect(
-    engine: Engine, settings: Settings, site: Site, today: Callable[[], date]
+def collect_action(
+    engine: Engine, settings: Settings, site: Site, today: Callable[[], date] = date.today
 ) -> Callable[[], str]:
+    """수집 한 번(스케줄러 · `/api/collect`). 실행 잠금은 부르는 쪽이 쥔다."""
+
     def action() -> str:
-        with open_site_collector(settings, site) as collector:
-            report = run_collection(engine, collector.parser, collector.pages, today=today())
-        notifier, _ = notifier_from(settings)
-        sent = notify_jobs(
-            notifier, engine, NEW_JOBS_HEADING, report.new_job_ids, web_base_url(settings)
-        )
+        try:
+            with open_site_collector(settings, site) as collector:
+                report = run_collection(engine, collector.parser, collector.pages, today=today())
+        except LoginFailedError:
+            site_login_failed(settings, engine, str(site))
+            raise
+        sent = after_collection(settings, engine, str(site), report)
         return describe_collect(report) + ("" if sent is not False else " · 알림 실패")
 
     return action
@@ -71,12 +73,17 @@ def describe_collect(report: CollectReport) -> str:
     )
 
 
-def _check(
-    engine: Engine, settings: Settings, site: Site, today: Callable[[], date]
+def check_action(
+    engine: Engine, settings: Settings, site: Site, today: Callable[[], date] = date.today
 ) -> Callable[[], str]:
     def action() -> str:
-        with open_site_collector(settings, site) as collector:
-            report = check_closed(engine, collector.parser, collector.pages, today=today())
+        try:
+            with open_site_collector(settings, site) as collector:
+                report = check_closed(engine, collector.parser, collector.pages, today=today())
+        except LoginFailedError:
+            site_login_failed(settings, engine, str(site))
+            raise
+        after_closed_check(settings, engine, report)
         return (
             f"확인 {report.checked}, 마감으로 옮김 {len(report.closed)}, "
             f"건너뜀 {len(report.skipped)}"
@@ -85,8 +92,10 @@ def _check(
     return action
 
 
-def _process(engine: Engine, settings: Settings, today: Callable[[], date]) -> Callable[[], str]:
-    """`oax run`과 같은 일. 실행 잠금은 스케줄러가 이미 쥐고 있다."""
+def process_action(
+    engine: Engine, settings: Settings, today: Callable[[], date] = date.today
+) -> Callable[[], str]:
+    """`oax run`과 같은 일(스케줄러 · `/api/process`). 실행 잠금은 부르는 쪽이 쥔다."""
 
     def action() -> str:
         try:
@@ -97,14 +106,7 @@ def _process(engine: Engine, settings: Settings, today: Callable[[], date]) -> C
             raise TaskFailedError(str(error)) from error
         except OSError as error:
             raise TaskFailedError(f"설정 파일을 읽지 못했다({type(error).__name__})") from error
-        notifier, _ = notifier_from(settings)
-        notify_jobs(
-            notifier,
-            engine,
-            APPROVAL_HEADING,
-            needing_approval(report.moved),
-            web_base_url(settings),
-        )
+        after_pipeline(settings, engine, report)
         return (
             f"옮긴 전이 {len(report.moved)}, 실패 {len(report.failed)}, "
             f"LLM 호출 {report.llm_calls}번"

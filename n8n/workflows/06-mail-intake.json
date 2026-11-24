@@ -1,0 +1,206 @@
+{
+  "id": "3ed5000444af53",
+  "name": "oax 메일로 공고 등록",
+  "nodes": [
+    {
+      "id": "09665403-b863-563f-849e-ac0bcb329606",
+      "name": "공고 메일",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "simple",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\", [\"SUBJECT\", \"[oax]\"]]"
+        }
+      },
+      "credentials": {
+        "imap": {
+          "id": "b90d566a-5557-5649-a8b0-ad218560e588",
+          "name": "메일 받기"
+        }
+      }
+    },
+    {
+      "id": "8f45a7c6-0c7d-5512-a690-78df7c691003",
+      "name": "주소 찾기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\n// 제목이 [oax]로 시작하는 메일: 본문의 첫 위시켓 · 프리모아 주소와 본문 글로 공고를 등록한다.\nconst out = [];\nfor (const item of $input.all()) {\n  const text = String(item.json.text || '');\n  const match = text.match(/https?:\\/\\/(?:www\\.)?(?:wishket\\.com|freemoa\\.net)\\/[^\\s<>\"]+/);\n  if (!match) {\n    out.push({ json: { ...CONFIG, skip: true, subject: '[oax] 등록 못 함', text: '메일 본문에 위시켓 · 프리모아 공고 주소가 없다.' } });\n    continue;\n  }\n  out.push({ json: { ...CONFIG, url: match[0], body: text.replace(match[0], '').trim() } });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "2975b95b-2676-55e6-b24c-ff7f2f639a8a",
+      "name": "찾았나",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.skip ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "09592441-fc12-57fd-84a6-7ae3b9603578",
+      "name": "oax에 등록",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8765/api/jobs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.url, body: $json.body }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ff0020e4-cfd6-5d10-a186-9df2051d9e5c",
+          "name": "oax API 토큰"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9f753c79-d9ed-5c5d-8f77-f054a765fd43",
+      "name": "답장 쓰기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\nconst out = [];\nfor (const item of $input.all()) {\n  const res = item.json;\n  const ok = res.statusCode === 200 || res.statusCode === 201;\n  const body = res.body || {};\n  out.push({ json: { ...CONFIG,\n    subject: ok ? `[oax] 공고 ${body.created ? '등록' : '이미 있음'} #${body.job_id}` : '[oax] 등록 못 함',\n    text: ok ? body.link : (body.error || `oax 응답 ${res.statusCode || '없음'}`),\n  } });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "f6e9ab05-816d-5ac9-b35b-d70b9d15aa26",
+      "name": "답장",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.mail_from }}",
+        "toEmail": "={{ $json.mail_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "99b64b61-a4e9-558d-9c07-f0b04e109ea9",
+          "name": "메일 보내기"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "공고 메일": {
+      "main": [
+        [
+          {
+            "node": "주소 찾기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "주소 찾기": {
+      "main": [
+        [
+          {
+            "node": "찾았나",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "찾았나": {
+      "main": [
+        [
+          {
+            "node": "oax에 등록",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "답장",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "oax에 등록": {
+      "main": [
+        [
+          {
+            "node": "답장 쓰기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "답장 쓰기": {
+      "main": [
+        [
+          {
+            "node": "답장",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

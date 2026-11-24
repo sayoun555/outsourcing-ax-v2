@@ -2616,3 +2616,70 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **고칠 곳**: `src/oax/web/auth.py` · `auth_routes.py`(새) · `app.py`(허용 목록 · 로그인 검사) · `templates/login.html`(새) · `templates/base.html`(상대 경로 · 로그아웃), `src/oax/settings.py`(`web_public_url` · `web_password_hash` · `web_session_key_path`) · `.env.example`, `src/oax/application/notify.py`(`web_base_url`), `src/oax/cli.py`(`oax web-password`, 켜기 전 확인), `docs/deploy.md` 4절, `PLAN.md` A-D5, `CLAUDE.md`, 시험 `tests/test_web_login.py`(새)
 
+
+### ADR-079 n8n은 "연결"만 맡는다: oax가 사건을 웹훅으로 보내고, n8n이 메일 · 디스코드 · 구글 캘린더 · 노션으로 나르며, 예약 보고 · 상태 감시 · 백업 · 메일 등록 · 바로 돌리기는 토큰으로 지킨 `/api`를 부른다 — 2026-11-24 확정
+
+**배경**
+- PLAN A-D1은 "n8n 없음"이었다. v1에서 셸 주입 · 기본값 50 · 사라진 워크플로가 n8n 흐름 안에 있었다.
+- 사용자: "왜 n8n을 안 쓸려고하는거야? n8n이 지금 유행인거 아냐?", "그럼 n8n을 아무도 안 써야지 많이 쓰던데?", "n8n 웹훅용으로 쓰자는거 아냐? 어디어디가 가능해", "저거 다해 슬랙이랑 텔레그램 구글 시트 빼고", "하는김에 n8n에서 할수있는 좋은 기능 다 넣어".
+- 공고 36개 중 12개가 "업무 자동화(n8n · Zapier · RPA · 스크립트)"를 요구한다(필수 5 · 우대 7, `docs/research/raw` 집계).
+
+**결정**
+- **나누기**: 판단 · 수집 · 제출은 oax에 남긴다(시험으로 증명하는 곳). n8n은 바깥 서비스와 잇고 예약을 도는 일만 한다.
+- **oax → n8n 사건**(`OAX_N8N_WEBHOOK_URL`, 머리글 `X-Oax-Token`)
+  - 사건 9종: 새 공고 · 결재 필요 · 초안 완성 · 지원 결과(제출 · 이미 지원 · 미제출 · 실패 · 직접) · 처리 실패 · 마감 · 수주 결과 · 사이트 로그인 실패
+  - 담는 것: 공고 번호 · 사이트 · 제목(연락처가 보이면 "공고 #번호") · 적합도 · 상태 · 마감일 · 결재 화면 주소 · 사이트 공고 주소, 사건별 짧은 사실(이유 글은 연락처를 가림)
+  - 못 보내도 흐름은 그대로다.
+  - 웹훅 주소는 같은 기계(http://127.0.0.1…)나 https만 받는다.
+  - 명령줄 · 스케줄러 · 웹이 같은 함수(`application/outbound.py`)로 보낸다.
+- **n8n → oax 입구**(`/api`, `OAX_API_TOKEN` 32자 이상, Bearer)
+  - `health` · `pending` · `summary` · `collect` · `process` · `jobs` · `backup`
+  - 토큰이 없으면 닫힌다(404). 바깥 주소(oax.example.com)로 온 요청은 받지 않는다(같은 기계만).
+  - 쿠키 로그인 · Origin 검사를 지나지 않는다(브라우저가 토큰을 붙이지 않아 CSRF가 닿지 않는다).
+  - 수집 · 처리는 실행 잠금을 쥐고 뒤에서 돈다. 잠겨 있으면 409다.
+  - 지원 결정 · 제안서 수정은 입구에 없다.
+- **흐름 8개**(`n8n/workflows/`, `n8n/build_workflows.py`가 만든다)
+  - 사건 나르기
+  - 아침 결재 요약(8:30, 마감 D-1 디스코드)
+  - 주간 보고(월 9:00)
+  - 상태 감시(10분, 바뀔 때만 알림)
+  - DB 백업(3:00, SQLite 백업 · 14개 보관 · 0600)
+  - 메일로 공고 등록(IMAP `[oax]`)
+  - 바로 돌리기 폼
+  - n8n 실패 알림
+- **받는 곳**: 메일 · 디스코드(휴대폰 알림) · 구글 캘린더 · 노션. 슬랙 · 텔레그램 · 구글 시트는 넣지 않는다.
+  - 캘린더 일정 id는 `oajob<번호>`로 정해서, 지울 때 찾지 않는다.
+  - 노션은 "oax ID"로 찾아 결과를 고친다.
+- **AI 노드는 쓰지 않는다**: n8n AI 노드는 API 종량제라 COMMON §2에 걸린다.
+- **배치**: n8n은 같은 기계에서 `127.0.0.1:5678`만 듣는다. `oax service install --with-n8n`으로 함께 서비스에 올린다(n8n은 npm 설치). 한국 시각으로 예약을 돌고, 실행 기록은 14일 뒤 지운다.
+- **확인**: Docker `n8nio/n8n:2.49.5`로 8개를 가져오고 실행했다.
+  - 웹훅 토큰이 틀리면 403이다.
+  - 사건 6종이 각각 갈 곳으로 갔다.
+  - 02~08은 API 흉내 서버로 끝까지 돌았다.
+  - 상태 감시는 바뀔 때만 알렸다.
+
+**누가**
+- 사람 결정: n8n을 연결용으로 쓰기, 표의 일 모두, 슬랙 · 텔레그램 · 구글 시트 빼기, n8n의 좋은 기능 더하기(위의 사용자 말).
+- 에이전트 결정
+  - 사건 · 입구의 모양과 토큰
+  - 흐름 8개의 구성
+  - AI 노드 · 지원 결정 제외(COMMON §2, ADR-013 · ADR-070)
+  - 같은 기계 배치
+  - 휴대폰 알림을 디스코드 앱으로(이미 씀)
+
+**이유**
+- n8n은 서비스 잇기 · 예약 · 재시도가 빠르고 보이는 흐름이라 고치기 쉽다. 판정 로직은 단위 시험 · 리뷰가 어렵다. 그래서 판정은 oax에, 연결은 n8n에 두는 것이 둘의 장점을 함께 쓴다.
+- 포트폴리오에는 "v1은 n8n에 판단까지 넣었다가 문제가 났고, v2는 판단을 시험되는 코드로 옮기고 n8n은 연결만 맡겼다"가 남는다.
+- 입구를 같은 기계로 묶으면, 토큰이 새도 바깥에서 부를 길이 없다.
+- 흐름 JSON을 스크립트로 만들고 시험하면 v1처럼 흐름이 사라지거나 손으로 고친 것이 섞이지 않는다.
+
+**버린 선택지**
+- n8n 없이(이전 A-D1): 운영은 단순하지만, 사용자가 원한 n8n 기능 · 포트폴리오 이야기가 없다.
+- v1처럼 n8n 중심: 판정이 다시 시험 밖으로 나간다.
+- n8n을 Docker로: 컨테이너 안의 127.0.0.1은 oax가 아니라서, oax를 집 네트워크에 열거나 호스트 망을 써야 한다. npm 설치가 단순하다.
+- 흐름 JSON을 손으로 관리: 바뀐 곳 리뷰가 어렵고 v1처럼 사라진다.
+- 슬랙 · 텔레그램 · 구글 시트: 사용자가 뺐다.
+
+**남은 것**: 실제 메일 · 구글 · 노션 계정으로 보내는 것은 자격 증명이 필요해 사람이 설치한 뒤 한 번 확인한다(`n8n/README.md`). 바로 돌리기 폼 · n8n 화면은 같은 기계(맥북이면 그대로, 미니 PC면 SSH 터널)에서 연다.
+
+**고칠 곳**: `src/oax/application/events.py` · `outbound.py`(새) · `schedule_tasks.py` · `scheduler.py`(`SchedulerStatus`) · `closed_check.py`(이유) · `apply_command.py` · `notify.py`(`safe_title`), `src/oax/infrastructure/notify/webhook.py`(새) · `run_lock.py`(`acquire_run_lock`) · `service_install.py`(n8n), `src/oax/web/api_routes.py`(새) · `app.py` · `application_routes.py`, `src/oax/cli.py`(`--with-n8n` · 사건), `src/oax/settings.py` · `.env.example`, `n8n/`(새: 만드는 스크립트 · 흐름 8개 · README), `pyproject.toml`(ruff), `PLAN.md` A-D1, `docs/deploy.md`, `CLAUDE.md`, 시험 `tests/test_n8n.py`(새)

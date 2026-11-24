@@ -1,0 +1,409 @@
+{
+  "id": "19646e9c6dff5c",
+  "name": "oax 사건",
+  "nodes": [
+    {
+      "id": "cdf4d16f-ce2d-535e-9c3c-d7cb5385c367",
+      "name": "oax 웹훅",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "oax-events",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0a9f73ee-1866-52d5-ac1c-6db2bc42b3e4",
+          "name": "oax 웹훅 토큰"
+        }
+      },
+      "webhookId": "43604d24-e56e-585c-af3c-f0777d2bf8ee"
+    },
+    {
+      "id": "582edf3e-827d-5589-b9f1-d68fb8091d07",
+      "name": "사건 나누기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ── 여기만 고친다 ───────────────────────────────\nconst CONFIG = {\n  mail_from: 'oax@example.com',      // 메일 보내기(SMTP) 주소\n  mail_to: 'you@example.com',        // 알림 받을 주소\n  calendar_id: 'primary',            // 구글 캘린더 id(기본 캘린더는 primary)\n  notion_database_id: 'NOTION_DATABASE_ID',  // 노션 지원 이력 DB id\n};\n// ────────────────────────────────────────────────\nconst LABELS = { wishket: '위시켓', freemoa: '프리모아' };\nconst OUTCOMES = {\n  submitted: '제출함', already_applied: '이미 지원돼 있음', not_submitted: '제출 안 함',\n  failed: '실패', self: '직접 지원',\n};\nconst RESULTS = { submitted: '제출함', meeting: '미팅', won: '수주', lost: '탈락', no_response: '응답 없음' };\nconst ROUTE = { mail: 0, discord: 1, calendar_add: 2, calendar_remove: 3, notion_add: 4, notion_result: 5 };\nconst out = [];\nconst push = (route, fields) => out.push({ json: { route, ...CONFIG, ...fields } });\nconst line = (j) => `- [${LABELS[j.site] || j.site}] ${j.title}`\n  + (j.score != null ? ` · 적합도 ${Math.round(j.score)}` : '')\n  + (j.deadline ? ` · 마감 ${j.deadline}` : '') + ` — ${j.link}`;\nconst sendMail = (subject, text) => push(ROUTE.mail, { subject: `[oax] ${subject}`, text });\nconst alert = (text) => push(ROUTE.discord, { content: text.slice(0, 1900) });\nconst eventId = (id) => `oajob${id}`;   // 구글 캘린더 일정 id(a~v · 숫자만)\nconst nextDay = (day) => { const t = new Date(`${day}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };\n\nfor (const item of $input.all()) {\n  const e = item.json.body || item.json;\n  const jobs = e.jobs || [];\n  const d = e.detail || {};\n  const list = jobs.map(line).join('\\n');\n  switch (e.event) {\n    case 'jobs.collected':\n      sendMail(`새 공고 ${jobs.length}건(${LABELS[d.site] || d.site})`, list);\n      break;\n    case 'jobs.need_approval':\n      sendMail(`결재 필요 ${jobs.length}건`, list);\n      for (const j of jobs) {\n        if (!j.deadline) continue;\n        push(ROUTE.calendar_add, {\n          event_id: eventId(j.id), summary: `[oax] 마감: ${j.title}`,\n          description: `${j.link}\\noax#${j.id}`, start: j.deadline, end: nextDay(j.deadline),\n        });\n      }\n      break;\n    case 'draft.ready':\n      sendMail(`제안서 초안 완성 ${jobs.length}건`, list);\n      break;\n    case 'apply.result': {\n      const j = jobs[0];\n      if (!j) break;\n      const outcome = OUTCOMES[d.outcome] || d.outcome;\n      const text = `${line(j)}\\n결과: ${outcome}` + (d.reason ? `(${d.reason})` : '');\n      if (d.outcome === 'failed' || d.outcome === 'not_submitted') {\n        alert(`⚠️ 자동 지원 ${outcome}\\n${text}`);\n        sendMail(`자동 지원 ${outcome}: ${j.title}`, text);\n      } else {\n        sendMail(`지원 ${outcome}: ${j.title}`, text);\n        push(ROUTE.calendar_remove, { event_id: eventId(j.id) });\n        push(ROUTE.notion_add, {\n          job: j, outcome, bid_price_won: d.bid_price_won ?? null,\n          applied_on: String(e.sent_at || '').slice(0, 10),\n        });\n      }\n      break;\n    }\n    case 'job.failed': {\n      const j = jobs[0];\n      if (!j) break;\n      const text = `${line(j)}\\n단계: ${d.stage} · 이유: ${d.reason}`;\n      alert(`⚠️ 처리 실패\\n${text}`);\n      sendMail(`처리 실패: ${j.title}`, text);\n      break;\n    }\n    case 'job.closed':\n      for (const j of jobs) push(ROUTE.calendar_remove, { event_id: eventId(j.id) });\n      break;\n    case 'application.result': {\n      const j = jobs[0];\n      if (!j) break;\n      const result = RESULTS[d.result] || d.result;\n      sendMail(`수주 결과 ${result}: ${j.title}`, `${line(j)}\\n결과: ${result}`);\n      push(ROUTE.notion_result, { oax_id: j.id, result });\n      break;\n    }\n    case 'site.login_failed':\n      alert(`🔒 ${LABELS[d.site] || d.site} 로그인 실패 — 그 사이트 수집이 멈췄다. 비밀번호를 고치고 oax를 다시 띄운다`);\n      sendMail(`${LABELS[d.site] || d.site} 로그인 실패`, '비밀번호를 고치고 oax 서비스를 다시 띄운다(uv run oax service install).');\n      break;\n  }\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "a91f4791-fe65-5926-b669-3baa38f178a8",
+      "name": "어디로",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 6,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
+      "id": "1b6e322e-9b43-5932-9811-044d931ae852",
+      "name": "메일",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.mail_from }}",
+        "toEmail": "={{ $json.mail_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "99b64b61-a4e9-558d-9c07-f0b04e109ea9",
+          "name": "메일 보내기"
+        }
+      }
+    },
+    {
+      "id": "cae71577-859a-52de-aa45-f24b78f4e5af",
+      "name": "디스코드(휴대폰 알림)",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        700,
+        150
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}",
+        "options": {}
+      },
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "b9b11cbb-13d0-508f-b88f-cc91ab3cb82e",
+          "name": "디스코드 웹훅"
+        }
+      }
+    },
+    {
+      "id": "a81976c2-dd04-5c34-ab4e-834b1b07e958",
+      "name": "캘린더에 마감일",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($json.calendar_id) }}/events",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.event_id, summary: $json.summary, description: $json.description, start: { date: $json.start }, end: { date: $json.end } }) }}"
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "5b74eb11-13e0-50fb-88ac-4fd6184af12d",
+          "name": "구글 캘린더"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1bea0c46-d18e-5790-b7f0-204a663f2a37",
+      "name": "캘린더에서 지우기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        450
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($json.calendar_id) }}/events/{{ $json.event_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "5b74eb11-13e0-50fb-88ac-4fd6184af12d",
+          "name": "구글 캘린더"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "aecf4b24-1b09-5e0e-9927-b5002d12934f",
+      "name": "노션 지원 이력",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  parent: { database_id: $json.notion_database_id },\n  properties: {\n    '이름': { title: [{ text: { content: $json.job.title } }] },\n    'oax ID': { number: $json.job.id },\n    '사이트': { select: { name: { wishket: '위시켓', freemoa: '프리모아' }[$json.job.site] || $json.job.site } },\n    '상태': { select: { name: $json.outcome } },\n    '지원일': { date: { start: $json.applied_on } },\n    '금액': { number: $json.bid_price_won },\n    '결재 화면': { url: $json.job.link },\n    '공고': { url: $json.job.site_url },\n  },\n}) }}"
+      },
+      "credentials": {
+        "notionApi": {
+          "id": "16d99c4a-ad2a-5735-88a1-8ac4bd4cddbb",
+          "name": "노션"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "857a4f32-0fed-5ee1-9572-d1c854e0f31d",
+      "name": "노션에서 찾기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        750
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $json.notion_database_id }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { property: 'oax ID', number: { equals: $json.oax_id } } }) }}"
+      },
+      "credentials": {
+        "notionApi": {
+          "id": "16d99c4a-ad2a-5735-88a1-8ac4bd4cddbb",
+          "name": "노션"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "33766503-7886-5d79-a05d-ccd5ece0d99f",
+      "name": "고칠 페이지",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        750
+      ],
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const page = (item.json.results || [])[0];\n  const asked = $('사건 나누기').all().find((i) => i.json.route === 5);\n  if (page && asked) out.push({ json: { page_id: page.id, result: asked.json.result } });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "8450634d-3d1b-561f-a53e-465645c11c55",
+      "name": "노션 결과 고치기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        750
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.notion.com/v1/pages/{{ $json.page_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { '결과': { select: { name: $json.result } } } }) }}"
+      },
+      "credentials": {
+        "notionApi": {
+          "id": "16d99c4a-ad2a-5735-88a1-8ac4bd4cddbb",
+          "name": "노션"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "oax 웹훅": {
+      "main": [
+        [
+          {
+            "node": "사건 나누기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "사건 나누기": {
+      "main": [
+        [
+          {
+            "node": "어디로",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "어디로": {
+      "main": [
+        [
+          {
+            "node": "메일",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "디스코드(휴대폰 알림)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "캘린더에 마감일",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "캘린더에서 지우기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "노션 지원 이력",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "노션에서 찾기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "노션에서 찾기": {
+      "main": [
+        [
+          {
+            "node": "고칠 페이지",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "고칠 페이지": {
+      "main": [
+        [
+          {
+            "node": "노션 결과 고치기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

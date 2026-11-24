@@ -47,6 +47,10 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP"]
 
+[tool.ruff.lint.per-file-ignores]
+# n8n 흐름의 JavaScript · 주소를 문자열로 그대로 담는다. 줄을 자르면 JS가 깨진다(ADR-079).
+"n8n/build_workflows.py" = ["E501"]
+
 [tool.alembic]
 # 개발자가 `uv run alembic revision --autogenerate -m "..."`로 새 이관을 만들 때 쓴다.
 # DB 위치는 env.py가 oax 설정(OAX_DB_PATH)에서 읽는다.

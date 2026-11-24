@@ -1,0 +1,126 @@
+{
+  "id": "cac05ff9748552",
+  "name": "oax 바로 돌리기",
+  "nodes": [
+    {
+      "id": "6e438432-16ac-5b06-ab99-55aaca0ca23b",
+      "name": "oax 바로 돌리기 폼",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "formTitle": "oax 바로 돌리기",
+        "formDescription": "결과는 메일 · 디스코드 알림으로 온다.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "할 일",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "처리 지금 돌리기"
+                  },
+                  {
+                    "option": "프리모아 지금 수집"
+                  },
+                  {
+                    "option": "위시켓 지금 수집"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "webhookId": "551b35d9-42db-50c1-a7fd-236dcccab506"
+    },
+    {
+      "id": "a7562ca0-516b-5931-9582-18deae775447",
+      "name": "고른 일",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const choice = $input.first().json['할 일'];\nconst table = {\n  '처리 지금 돌리기': { path: '/api/process', body: {} },\n  '프리모아 지금 수집': { path: '/api/collect', body: { site: 'freemoa' } },\n  '위시켓 지금 수집': { path: '/api/collect', body: { site: 'wishket' } },\n};\nconst picked = table[choice];\nif (!picked) return [];\nreturn [{ json: picked }];\n"
+      }
+    },
+    {
+      "id": "231c3ab8-2a11-5935-acee-042857440688",
+      "name": "oax에 시키기",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8765{{ $json.path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ff0020e4-cfd6-5d10-a186-9df2051d9e5c",
+          "name": "oax API 토큰"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "oax 바로 돌리기 폼": {
+      "main": [
+        [
+          {
+            "node": "고른 일",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "고른 일": {
+      "main": [
+        [
+          {
+            "node": "oax에 시키기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
