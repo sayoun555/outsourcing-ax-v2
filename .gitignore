@@ -23,3 +23,7 @@ data/screenshots/
 # 파생 자료: 검색 색인 · 내려받은 모델
 data/search.db
 data/models/
+# 평가: 정답셋(공고 글 · 본인 판정)과 LLM 결과 캐시. 기준선(eval/baseline.json)은 커밋한다
+eval/gold/
+eval/cache/
+eval/runs/

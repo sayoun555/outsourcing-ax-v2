@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     """공고에 템플릿을 따로 고르지 않았을 때 쓰는 템플릿 이름. 이 이름의 파일이 있어야 한다.
     이름은 한글로 쓸 수 있다(ADR-062)."""
 
+    eval_gold_dir: Path = Path("eval/gold")
+    """정답셋(D23, ADR-067). 사람이 판정해 채운 `*.jsonl`. git이 무시한다(공고 글이 든다)."""
+    eval_baseline_path: Path = Path("eval/baseline.json")
+    """회귀 게이트 기준선(D23). 숫자뿐이라 커밋한다."""
+    eval_cache_dir: Path = Path("eval/cache")
+    """평가 실행의 LLM 결과 캐시(A-R12.3, ADR-069). git이 무시한다."""
+
     search_db_path: Path = Path("data/search.db")
     """검색 색인 파일(D22, ADR-049). 사실 그래프와 수주한 제안서로 다시 만들 수 있다."""
     embedding_model: str = "intfloat/multilingual-e5-small"

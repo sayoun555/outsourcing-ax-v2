@@ -4,7 +4,7 @@ A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18),
 한 번, A-R1.x · E4), `oax portfolio`(포트폴리오 목록, A-R18 · E2),
 `oax web`(로컬 웹 화면, D7 · D20), `oax run`(파이프라인 한 번, A-R4.2 · D16),
 `oax stats`(처리 현황, A-R4.3), `oax schedule`(주기 수집 · 마감 확인, E7),
-`oax apply`(자동 지원 한 번, A-R22 · E3)이다.
+`oax apply`(자동 지원 한 번, A-R22 · E3), `oax eval`(평가, A-R12)이다.
 
 예
 - `pbpaste | oax add wishket --url https://www.wishket.com/project/12345/ --body-file -`
@@ -53,6 +53,9 @@ from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
 from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
 from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
+from oax.eval.gold import InvalidGoldError, load_gold
+from oax.eval.metrics import Metric, baseline_json, compute_metrics, load_baseline, regressions
+from oax.eval.observe import observations_from_db
 from oax.infrastructure.collectors.base import DEFAULT_MAX_PER_RUN, CollectError
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.infrastructure.db.migrate import migrated_engine
@@ -87,6 +90,7 @@ _COLLECT_REFUSED = "수집하지 않았다"
 _PORTFOLIO_REFUSED = "포트폴리오 목록을 바꾸지 않았다"
 _RUN_REFUSED = "실행하지 않았다"
 _APPLY_REFUSED = "자동 지원하지 않았다"
+_EVAL_REFUSED = "평가하지 않았다"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -143,6 +147,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     apply.add_argument("job_id", type=int, metavar="공고_번호", help="결재함의 공고 번호(#)")
     apply.set_defaults(run=_run_apply)
+    _configure_eval(commands.add_parser("eval", help="정답셋으로 평가 지표를 내고 회귀를 막는다"))
     web = commands.add_parser("web", help="로컬 웹 화면을 연다(127.0.0.1)")
     web.description = (
         "웹 화면을 127.0.0.1에서 연다(다른 컴퓨터에서는 열 수 없다). 포트는 OAX_WEB_PORT(기본 "
@@ -520,6 +525,71 @@ def _describe_apply(outcome: ApplyOutcome) -> str:
     if outcome.screenshot:
         line += f" (화면: {outcome.screenshot})"
     return line
+
+
+def _configure_eval(evaluation: argparse.ArgumentParser) -> None:
+    commands = evaluation.add_subparsers(title="평가 명령", dest="eval_command")
+    commands.required = True
+    check = commands.add_parser("check", help="지금 DB 결과로 지표를 내고 기준선과 견준다")
+    check.description = (
+        "정답셋(OAX_EVAL_GOLD_DIR)의 공고마다 DB의 처리 결과로 지표를 낸다. 기준선"
+        "(OAX_EVAL_BASELINE_PATH)보다 나빠진 지표가 있으면 종료 코드 1이다."
+    )
+    check.set_defaults(run=_run_eval_check)
+    baseline = commands.add_parser("baseline", help="지금 지표를 기준선으로 적는다")
+    baseline.add_argument("--tolerance", type=float, default=0.0, help="허용 폭(기본 0)")
+    baseline.set_defaults(run=_run_eval_baseline)
+
+
+def _current_metrics(settings: Settings) -> dict[str, Metric]:
+    cases = load_gold(settings.eval_gold_dir.glob("*.jsonl"))
+    if not cases:
+        raise InvalidGoldError(
+            f"정답셋이 없다({settings.eval_gold_dir}). `oax eval export`로 만들고 판정을 채운다"
+        )
+    with migrated_engine(settings.db_path) as engine, Session(engine) as session:
+        return compute_metrics(cases, observations_from_db(session, cases))
+
+
+def _describe_metrics(metrics: dict[str, Metric]) -> str:
+    lines = []
+    for name, metric in metrics.items():
+        value = "값 없음" if metric.value is None else f"{metric.value:.4f}"
+        lines.append(f"{name}: {value} (n={metric.n})")
+    return "\n".join(lines)
+
+
+def _run_eval_check(args: argparse.Namespace) -> int:
+    settings = Settings()
+    try:
+        metrics = _current_metrics(settings)
+        baseline = load_baseline(settings.eval_baseline_path)
+    except (InvalidGoldError, OSError, ValueError, KeyError) as error:
+        return _refuse(_EVAL_REFUSED, str(error))
+    print(_describe_metrics(metrics))
+    if baseline is None:
+        print(f"기준선이 없다({settings.eval_baseline_path}). `oax eval baseline`으로 적는다")
+        return EXIT_OK
+    found = regressions(metrics, baseline)
+    for regression in found:
+        current = "값 없음" if regression.current is None else f"{regression.current:.4f}"
+        print(f"회귀: {regression.name} 기준 {regression.baseline:.4f} → 지금 {current}")
+    return EXIT_INPUT_REFUSED if found else EXIT_OK
+
+
+def _run_eval_baseline(args: argparse.Namespace) -> int:
+    settings = Settings()
+    try:
+        metrics = _current_metrics(settings)
+        settings.eval_baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        settings.eval_baseline_path.write_text(
+            baseline_json(metrics, args.tolerance) + "\n", encoding="utf-8"
+        )
+    except (InvalidGoldError, OSError, ValueError) as error:
+        return _refuse(_EVAL_REFUSED, str(error))
+    print(_describe_metrics(metrics))
+    print(f"기준선을 적었다: {settings.eval_baseline_path}")
+    return EXIT_OK
 
 
 WEB_HOST = "127.0.0.1"

@@ -119,7 +119,7 @@
 | 파이프라인 | `oax/application/pipeline.py` + CLI `oax run`: 단계 연결, 트랜잭션 경계, 실행당 LLM 호출 상한, 파일 잠금, FAILED 처리, 전이마다 감사 로그. 세부 ADR-053 | A-R4.2. 완성 정의 1을 한 명령으로 돌린다 | B4, B5 |
 | 처리 현황 | CLI `oax stats [--check-completion]`: 상태별 건수, 완성 정의 1 충족 여부(미달이면 종료 코드 1). 세는 법 ADR-054 | A-R4.3. 완성 정의 1을 명령으로 확인한다 | C1, C4 |
 | 웹 결재 화면 | `oax/web` + `oax web`(127.0.0.1): 인박스(결재 대기·정책 거절·실패 탭), 공고 상세(요구·근거·적합도 경로·v1 점수·제안서 문장과 인용), 초안 요청·수정·승인·거절·보류·다시 시도·수동 등록 폼, Host·Origin 검사(D20) | A-R10.2·A-R10.3·A-R2.2, 완성 정의 2 | F1, F3, F5 |
-| 평가 지표 | `eval/metrics.py`: 고정 정답셋으로 지표 계산, `eval/baseline.json` 대비 회귀 게이트 | A-R12.1, 완성 정의 3 | C4 |
+| 평가 지표 | `eval/metrics.py`(구현은 `src/oax/eval/`, ADR-067): 고정 정답셋으로 지표 계산, `eval/baseline.json` 대비 회귀 게이트 | A-R12.1, 완성 정의 3 | C4 |
 | LLM 심판 | `eval/judge.py`: 제안서 품질 판정(프롬프트·스키마, SUSPECTED), 사람 판정과의 일치율 | A-R12.2. COMMON §1의 SUSPECTED 판정을 숫자로 믿을 수 있게 한다 | C4 |
 | 평가 실행기 | `oax eval export`(라벨 템플릿) · `oax eval run`(실제 CLI, 프롬프트 해시 + 모델 키로 결과 캐시). 적합도 정답은 감사 로그의 APPLY·REJECT도 쓴다 | A-R12.3. 정답셋 만들기와 실제 회귀 실행 | C4 |
 
