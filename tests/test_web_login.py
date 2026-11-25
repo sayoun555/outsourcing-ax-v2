@@ -187,14 +187,14 @@ def test_public_address_without_a_password_never_starts(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(WebAuthConfigError, match="비밀번호가 있어야"):
+    with pytest.raises(WebAuthConfigError, match="로그인이 있어야"):
         create_app(engine, settings=settings_for(tmp_path, web_public_url=PUBLIC))
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OAX_WEB_PUBLIC_URL", PUBLIC)
     monkeypatch.delenv("OAX_WEB_PASSWORD_HASH", raising=False)
     assert main(["serve"]) == EXIT_INPUT_REFUSED
-    assert "비밀번호가 있어야" in capsys.readouterr().err
+    assert "로그인이 있어야" in capsys.readouterr().err
 
 
 def test_broken_password_hash_never_starts(engine: Engine, tmp_path: Path) -> None:

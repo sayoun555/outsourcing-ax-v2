@@ -983,7 +983,7 @@
 
 ## 첨부 파서 구현 (PDF · HWPX)
 
-### ADR-034 PDF · HWPX 추출: 라이브러리 경계 하나씩, 실패 이유에는 라이브러리 문구 대신 예외 종류만, pypdf 기록은 끄고, 구역 XML은 흘려 읽는다 — 2026-11-24 확정
+### ADR-034 PDF · HWPX 추출: 라이브러리 경계 하나씩, 실패 이유에는 라이브러리 문구 대신 예외 종류만, pypdf 기록은 끄고, 구역 XML은 흘려 읽는다 — 2026-11-24 확정 ("cryptography는 넣지 않는다"는 대체됨 → ADR-085)
 
 **배경**: attach-parse 기능에서 A-R3.1 · S5("HWPX는 해제 크기 상한")와 구성 요소 "첨부 파서"의 PDF · HWPX를 코드로 옮겼다. 하네스로 세 번 시도했고 세 번 다 반려되어 막혔다(ADR-033). 그 시도의 코드와 결정(ADR-028)은 `harness/attach-parse` 갈래에만 있고 main에 들어오지 않았다. ADR-028 번호는 그 시도가 썼으므로 비워 두고(ADR-029 참고), 그 내용 가운데 이어 쓸 것을 이 결정으로 옮긴다. 반려 사유는 셋이다.
 1. zip 경계가 `BadZipFile` · `zlib.error`만 받아, 구역 암호 비트 · Deflate64 · 필요 버전 7.0 · 틀린 중앙 목록 위치에서 다른 예외가 샜다.
@@ -2904,3 +2904,115 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 시험 고정본 결과를 성과처럼 적기: 실제 공고가 아니라 성과가 아니다.
 
 **고칠 곳**: `README.md`(새), `CLAUDE.md`(읽는 순서)
+
+### ADR-085 팀원은 사람마다 자기 이메일로: Access 그룹 "oax 팀" + oax가 Access 토큰을 직접 검사 + 사람 행동 기록에 이메일 — 2026-11-25 확정
+
+**배경**
+- 사용자: "근데 내 메일 계정만 가능해? 내 팀은 어떻게 사용해"
+- 이어서 사용자: "서버용 컴퓨터로 배포하고 거기 ai구독형 쓸거야 팀원 이메일 일단 두명인데 더 나올수도 있다 사람별로 구분하자"
+- 그때까지의 상태(ADR-078 · ADR-080):
+  - Access 정책 "oax 본인만"은 이메일 하나만 허용했다.
+  - oax 로그인은 공용 비밀번호 하나였다.
+  - 기록(`audit_log`)에는 `actor`(human · pipeline)만 있어서, 누가 결재했는지 남지 않았다.
+
+**결정**
+- **사람 관리는 Cloudflare Access 그룹 하나로 한다.**
+  - 그룹 "oax 팀"(Include: 이메일 목록)을 만들고, 정책 이름을 "oax 팀"으로 바꿔 이 그룹을 허용한다. 처음 그룹에는 사용자 이메일 하나가 들어 있다.
+  - 팀원을 더하거나 뺄 때는 그룹의 이메일 목록만 고친다. 정책 · 앱 · oax 코드 · `.env`는 그대로다.
+- **oax가 Access 토큰을 직접 검사해 이메일을 꺼낸다**(`web/access_identity.py`).
+  - Cloudflare가 붙이는 `Cf-Access-Jwt-Assertion`을 읽는다.
+  - 팀 공개 열쇠(`/cdn-cgi/access/certs`, kid로 고름, 1시간 캐시)로 RS256 서명을 확인한다.
+  - 발급자(`https://<팀 주소>`) · 앱 AUD · 만료를 확인한다. 이메일은 소문자로 바꾼다.
+  - 설정은 `OAX_ACCESS_TEAM_DOMAIN`(`*.cloudflareaccess.com`만 받는다) · `OAX_ACCESS_AUD`다. 둘이 다 있을 때만 켜진다.
+- **어느 요청에 토큰을 요구하는지**
+  - 바깥 주소(Host = `oax.example.com`)로 온 요청과, Host와 상관없이 `Cf-Ray`가 붙은 요청(터널을 거친 것)이다. 토큰이 없거나 틀리면 403이다. 기본값으로 들여보내지 않는다(COMMON §1).
+  - 바깥에서는 공용 비밀번호로 들어올 수 없다.
+  - 그 기계 안에서 127.0.0.1:8790을 직접 열면 지금처럼 비밀번호 쿠키로 들어온다. 이때 기록에 사람 이메일은 없다.
+  - 바깥 주소가 있는데 비밀번호도 Access 설정도 없으면 oax가 켜지지 않는다(ADR-078 규칙을 넓힘).
+- **사람이 한 일에 이메일을 남긴다.**
+  - `audit_log.user_email` 칸을 더했다(마이그레이션 `e7b2c4d6f8a1`). 기록 표의 트리거를 살리려고 batch 없이 칸만 더한다.
+  - 로그인 확인이 요청 동안 `current_user`(contextvar)를 정한다.
+  - SQLAlchemy `before_insert`가 `actor == "human"`인 행에만 그 값을 넣는다. 결재 · 수정 · 지원 기록이 여기에 해당하고, 처리 단계(pipeline) 행에는 넣지 않는다.
+  - 결재 뒤 자동 지원처럼 뒤에서 도는 일(`start_in_thread`)은 시작한 사람의 값을 복사해 가져간다.
+- **화면**
+  - 머리띠와 앱 바에 들어온 사람의 이메일을 보인다.
+  - 나가기는 Access 세션을 끝내는 `/cdn-cgi/access/logout`로 간다. 비밀번호로 들어온 경우는 지금처럼 `/logout`이다.
+  - 공고 상세의 기록에는 `actor` 대신 이메일이 보인다.
+- **사람마다 권한을 다르게 두지는 않는다.** 그룹에 든 사람은 모두 같은 일을 할 수 있다.
+- **의존성**: PyJWT(`pyjwt[crypto]`)를 더했다. 이것이 `cryptography`를 끌고 온다.
+  - 그래서 소유자 암호만 AES로 건 PDF가 이제 읽힌다. ADR-034의 "AES를 풀 cryptography는 넣지 않는다"를 대체한다.
+  - 시험 `aes-without-package`(실패 기대)를 "원본과 같은 글자로 읽힌다"로 바꿨다. brotli 같은 다른 선택 패키지 경로(`DependencyError`)는 그대로 둔다.
+- 적용(2026-11-25, 맥북):
+  - Cloudflare API로 그룹 · 정책을 바꿨다. `.env`에 두 값을 넣었다(AUD 값은 출력 · 커밋하지 않음).
+  - 서비스를 다시 올리고 확인했다:
+    - 바깥 주소 로그인 전에는 Access로 302된다.
+    - 직접 열면 비밀번호 화면으로 303된다.
+    - `Cf-Ray`만 있고 토큰이 없으면 403이다.
+    - 공개 열쇠 2개를 받아 왔다.
+
+**누가**
+- 사람 결정: "사람별로 구분하자", "팀원 이메일 일단 두명인데 더 나올수도 있다".
+- 에이전트 결정(설계 기준 COMMON §1 "근거 없으면 실패", ADR-078 "열린 채로 나가지 않는다"):
+  - 그룹으로 관리
+  - 토큰을 직접 검사
+  - Cf-Ray 기준
+  - 기록 칸
+
+**이유**
+- 사람이 더 나올 수 있으니, 더하는 일이 한 곳(그룹의 이메일 목록)에서 끝나야 한다.
+- 이메일 확인은 Access가 이미 해 준다(사용자가 고른 Zero Trust Free 요금제). Free의 인원 한도는 원문 확인 전이라, 사람이 많이 늘면 그때 확인한다. oax가 계정 · 초대 · 비밀번호 재설정을 새로 만들 까닭이 없다.
+- Cloudflare 문서는 원본 서버가 Access 토큰을 검증하라고 권한다(Validate JWTs). 헤더의 이메일만 믿으면, 누군가 Cloudflare를 거치지 않고 원본에 닿았을 때 헤더를 지어 보낼 수 있다.
+- `Cf-Ray` 기준을 더한 이유: 터널 설정에서 Host를 바꾸더라도 바깥에서 온 요청이 비밀번호 경로로 빠지지 않게 하려는 것이다. 서버 안에서 이 헤더를 지어 붙이면 더 엄격해질 뿐이다.
+- 누가 결재했는지는 사람이 여럿일 때 처음으로 의미가 생긴다. 사람 행동 행에만 남겨서, 처리 단계의 기록과 섞이지 않게 했다.
+
+**버린 선택지**
+- **공용 비밀번호 하나를 팀에 나눠 주기**: 대가는 누가 했는지가 남지 않는다는 것이다. 한 사람이 나가면 모두 비밀번호를 바꿔야 한다. 사용자가 "사람별로 구분"을 골랐다.
+- **oax 안에 사용자 표 · 개인 비밀번호 · 초대 만들기**: 대가는 계정 저장 · 비밀번호 재설정 · 초대 메일을 새로 만들고 지켜야 한다는 것이다. Access가 같은 일을 이미 한다.
+- **Access가 붙이는 `Cf-Access-Authenticated-User-Email` 헤더만 믿기**: 대가는 서명 검사가 없어서 위조를 막지 못한다는 것이다. 코드는 몇 줄 더 짧지만 버렸다.
+- **정책에 이메일을 바로 나열하기(그룹 없이)**: 대가는 크지 않다. 다만 정책을 고칠 때마다 다른 규칙까지 함께 건드리게 되고, 나중에 n8n 같은 다른 앱에 같은 사람 목록을 다시 쓸 수 없다.
+- **사람마다 권한 나누기(예: 본인만 자동 지원)**: 묻지 않은 기능이다. 필요해지면 `request.state.user`로 나눌 수 있게 길은 열어 두었다.
+
+**아직 정하지 않은 것 — 서버의 AI 구독을 팀이 쓰는 문제(사용자 확인 필요)**
+- oax에서 AI(공식 `claude` CLI)를 부르는 곳은 처리 단계뿐이다: 30분 일정 · `oax run` · n8n `/api` · 웹의 "지금 처리".
+- 결재 · 수정 · 자동 지원은 AI를 부르지 않는다. 다만 팀원이 결재하면 다음 처리 때 그 공고의 제안서 초안을 만들면서 AI가 불린다. 팀원의 행동이 서버 구독의 호출로 이어진다.
+- 2026-11-25에 원문을 열어 본 대목:
+  - [Claude Code Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+    - "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude Code and the Agent SDK."
+    - "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."
+    - 같은 문서는 Team · Enterprise도 구독(OAuth) 대상 요금제로 든다.
+  - [Consumer Terms](https://www.anthropic.com/legal/consumer-terms)
+    - 한국어판을 열어 옮긴 내용이다. 영어 원문 대조 전이라 인용 전에 다시 연다.
+    - 로그인 정보 · 계정을 남과 나누지 않는다.
+    - 봇 · 스크립트 같은 자동화 접근은 API 키를 쓰거나 Anthropic이 명시적으로 허락한 경우만 된다.
+  - 두 문서 모두 "내 팀이 내 서버의 결재 화면만 쓰는" 경우를 따로 다루지는 않는다.
+- **미룸(2026-11-25)**: 사용자: "일단 팀원 넣고 그때 생각할 예정". 팀원을 그룹에 넣을 때 아래 선택지를 다시 꺼낸다. 그 전까지는 (가)와 같은 상태다. 서버 구독은 사용자 것이고 팀원은 아직 없다.
+- 지금 COMMON §2는 "쓰는 사람은 나 하나, 내 맥에서"다. 팀이 쓰는 서버로 바꾸려면 먼저 사용자 확인이 필요하다(공유 문서, 루트 CLAUDE.md).
+- 사용자가 고를 선택지:
+  - (가) 서버에 사용자 개인 구독, 팀원은 결재만: 비용이 없다. 대신 위 "individual usage" · "on behalf of their users"와 부딪칠 수 있다.
+  - (나) 서버를 Team 요금제 계정으로 로그인: 구독 방식을 유지하고 여럿이 쓰는 요금제다. 대신 자리마다 요금이 든다(값은 원문 확인 전).
+  - (다) API 키: 문서가 "the customer's own authorized users"에 허용한다. 대신 종량제라 COMMON §2의 사용자 결정(API 종량제 안 씀)을 바꿔야 한다.
+
+**고칠 곳**
+- 코드
+  - `src/oax/web/access_identity.py`(새)
+  - `src/oax/infrastructure/db/identity.py`(새)
+  - `models.py`(`user_email` · 기록 리스너)
+  - 마이그레이션 `e7b2c4d6f8a1_audit_user_email.py`
+  - `settings.py` · `.env.example`(`OAX_ACCESS_*`)
+  - `web/app.py`(로그인 확인)
+  - `web/apply_routes.py`(뒤에서 도는 일에 사람 값 복사)
+  - `templates/base.html` · `job.html` · `static/app.css`
+  - `infrastructure/parsing/pdf.py`(주석)
+  - `pyproject.toml`
+- 시험
+  - `tests/test_access_identity.py`(새, 15개)
+  - `tests/test_web_login.py`
+  - `tests/test_attach_parse.py`
+- 문서
+  - `docs/deploy.md` 구성 · 4-1 · 4-3 · 4-4(새) · 4-5
+  - `README.md` 화면 · 배포 · 시험 수
+  - `CLAUDE.md` 상태 · 핵심
+  - ADR-034 제목(대체 표시)
+- 남은 일
+  - 팀원 이메일 두 개를 받으면 그룹 "oax 팀"에 더한다.
+  - COMMON §2는 위 선택지를 사용자가 고른 뒤에 고친다.

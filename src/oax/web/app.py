@@ -27,8 +27,10 @@ from oax.application.apply_command import apply_job
 from oax.application.inbox import load_today
 from oax.application.market import DEFAULT_PERIOD_DAYS, PERIOD_CHOICES, load_market
 from oax.domain.job import Site
+from oax.infrastructure.db.identity import acting_as
 from oax.settings import Settings
 from oax.web import charts
+from oax.web.access_identity import ACCESS_HEADER, AccessIdentityError, AccessVerifier
 from oax.web.action_routes import router as action_router
 from oax.web.api_routes import check_api_access
 from oax.web.api_routes import router as api_router
@@ -153,10 +155,14 @@ def create_app(
 
 def _configure_login(app: FastAPI, settings: Settings) -> None:
     secret = settings.web_password_hash.get_secret_value() if settings.web_password_hash else ""
-    if settings.web_public_url and not secret:
+    app.state.access = None
+    if settings.access_team_domain and settings.access_aud:
+        app.state.access = AccessVerifier(settings.access_team_domain, settings.access_aud)
+    if settings.web_public_url and not (secret or app.state.access):
         raise WebAuthConfigError(
-            "바깥 주소(OAX_WEB_PUBLIC_URL)를 열려면 비밀번호가 있어야 한다. "
-            "`uv run oax web-password`로 해시를 만들어 .env의 OAX_WEB_PASSWORD_HASH에 넣는다"
+            "바깥 주소(OAX_WEB_PUBLIC_URL)를 열려면 로그인이 있어야 한다. Cloudflare Access "
+            "(OAX_ACCESS_TEAM_DOMAIN · OAX_ACCESS_AUD)나 비밀번호(`uv run oax web-password`)를 "
+            "넣는다"
         )
     app.state.auth_enabled = bool(secret)
     app.state.signer = None
@@ -184,12 +190,30 @@ async def _api_guard(
 async def _login_guard(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """로그인이 켜져 있으면 로그인 화면 · 정적 파일 말고는 유효한 쿠키가 있어야 한다."""
+    """바깥 주소로 온 요청은 Access가 확인한 이메일로(ADR-085), 서버 안에서 연 요청은 비밀번호
+    쿠키로 들어온다. 로그인 화면 · 정적 파일 · n8n 입구(토큰)는 여기서 보지 않는다."""
     state = request.app.state
-    # n8n 입구는 쿠키가 아니라 토큰으로 지킨다(_api_guard).
-    if not state.auth_enabled or request.url.path.startswith((*_OPEN_PATHS, _API_PREFIX)):
+    request.state.user = None
+    request.state.via = None
+    if request.url.path.startswith((*_OPEN_PATHS, _API_PREFIX)):
+        return await call_next(request)
+    # 터널을 거친 요청에는 Cloudflare가 Cf-Ray를 붙인다. Host와 상관없이 Access 신원을 본다.
+    from_cloudflare = "cf-ray" in request.headers
+    if state.access is not None and (request.url.hostname == state.public_host or from_cloudflare):
+        try:
+            email = state.access.email(request.headers.get(ACCESS_HEADER))
+        except AccessIdentityError:
+            return PlainTextResponse(
+                "Cloudflare Access를 거쳐 들어온다. 새로고침해 이메일 확인을 다시 한다",
+                status_code=403,
+            )
+        request.state.user, request.state.via = email, "access"
+        with acting_as(email):
+            return await call_next(request)
+    if not state.auth_enabled:
         return await call_next(request)
     if state.signer.valid(request.cookies.get(SESSION_COOKIE), state.clock()):
+        request.state.via = "password"
         return await call_next(request)
     if request.method in SAFE_METHODS:
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")

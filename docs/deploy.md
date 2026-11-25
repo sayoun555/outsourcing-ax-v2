@@ -1,4 +1,4 @@
-# 배포: 웹사이트 https://oax.example.com, 맥북 → 미니 PC (ADR-077 · ADR-078)
+# 배포: 웹사이트 https://oax.example.com, 맥북 → 미니 PC (ADR-077 · ADR-078 · ADR-085)
 
 ## 구성
 - **도는 곳은 한 대**다. 지금은 맥북, 옮긴 뒤에는 미니 PC(리눅스)가 `oax serve` 하나를 계속 돌린다.
@@ -7,7 +7,7 @@
   - 마감 확인: 1시간마다
   - 처리(AI 단계): 30분마다
   - 자동 지원: 결재 화면에서 지원을 결정하면 그 기계가 제출한다
-- **웹사이트처럼 쓴다**: https://oax.example.com 을 맥북 · 휴대폰 어디서나 브라우저로 열고 비밀번호로 로그인한다.
+- **웹사이트처럼 쓴다**: https://oax.example.com 을 맥북 · 휴대폰 어디서나 브라우저로 연다. 팀원마다 자기 이메일로 들어오고(Cloudflare Access 확인 코드), 결재 · 수정 기록에 그 이메일이 남는다(ADR-085).
   - 앱은 그 기계 안(127.0.0.1:8790)에서만 듣는다.
   - Cloudflare Tunnel(`cloudflared`)이 바깥 주소를 그 기계에 잇는다. 공유기 포트를 열지 않는다.
   - HTTPS는 Cloudflare가 붙인다.
@@ -64,7 +64,8 @@ journalctl --user -u oax.service -f    # 기록 보기
 ## 4. 웹사이트로 열기: https://oax.example.com
 `example.com`의 DNS는 Cloudflare에 있다(2026-11-24 확인). 지금 쓰는 `www`(Vercel)는 건드리지 않고, 하위 주소 `oax`만 쓴다.
 
-### 4-1. 로그인 비밀번호 (oax가 도는 기계)
+### 4-1. 로그인 비밀번호 (oax가 도는 기계 안에서 열 때)
+바깥 주소(https://oax.example.com)로는 비밀번호를 쓰지 않는다. 비밀번호는 그 기계에서 http://127.0.0.1:8790 을 직접 열 때만 쓴다(4-4).
 ```sh
 uv run oax web-password    # 12자 이상을 두 번 넣으면 해시 한 줄이 나온다
 ```
@@ -86,22 +87,37 @@ OAX_WEB_PASSWORD_HASH=scrypt$…(위에서 나온 값)
   - 계정: Cloudflare Tunnel 편집 · Access: 앱 및 정책 편집 · Access: 조직, ID 공급자 및 그룹 편집
   - 영역(`example.com`): 영역 읽기 · DNS 편집
 
-### 4-3. Cloudflare Access (이메일 확인 코드, 본인만)
-`oax.example.com` 앞에 Access 자체 호스팅 앱을 둔다. 로그인 방식은 이메일 확인 코드(One-time PIN), 정책은 "허용: 내 이메일 하나"다. Access를 먼저 걸고 나서 DNS를 연다. 그래서 Access 없이 공개되는 순간이 없다.
+### 4-3. Cloudflare Access (이메일 확인 코드, 팀 그룹)
+`oax.example.com` 앞에 Access 자체 호스팅 앱을 둔다. 로그인 방식은 이메일 확인 코드(One-time PIN)다. 정책은 처음에 "허용: 내 이메일 하나"였고, 지금은 "허용: 그룹 oax 팀"이다(ADR-085). Access를 먼저 걸고 나서 DNS를 연다. 그래서 Access 없이 공개되는 순간이 없다.
 - 계정에서 Zero Trust를 처음 쓰면 대시보드 → Zero Trust에서 팀 이름과 Free 요금제를 한 번 고른다(결제 수단 입력이 필요하지만 청구되지 않는다).
 - **2026-11-25에 적용했다.**
   - 팀 주소는 `example-team.cloudflareaccess.com`이다.
   - 로그인 방식은 이메일 확인 코드만 쓰고, 그 화면으로 바로 간다.
-  - 정책은 "oax 본인만"(허용 1명)이다.
+  - 정책은 처음 "oax 본인만"(허용 1명)이었다. 같은 날 "oax 팀"으로 바꿨다(그룹 "oax 팀"을 허용, ADR-085).
   - 세션은 7일(168h)이고, 앱 목록(App Launcher)에는 보이지 않는다.
   - DNS(`oax` CNAME → 터널, 프록시)는 Access를 건 뒤에 열었다.
 - **확인한 것**: `/` · `/dashboard` · `/api/health` 모두 Access 로그인으로 302된다(oax에 닿기 전).
-- **허용 이메일을 바꾸거나 더할 때**: Zero Trust → Access → Policies → "oax 본인만"(API로도 된다)
+- **팀원을 더하거나 뺄 때**: Zero Trust → Access → **Groups → "oax 팀"** → Include의 이메일 목록을 고친다. 정책 · 앱 · oax는 건드리지 않는다. 다음 로그인부터 바로 적용된다. API로도 되고, 에이전트에게 이메일을 주면 바꿔 준다.
+  - 뺀 사람이 이미 받은 세션은 7일까지 남는다. 바로 끊으려면 Zero Trust → My Team → Users에서 그 사람의 세션을 취소한다(Revoke).
 
-### 4-4. 미니 PC로 옮길 때
+### 4-4. oax가 Access 신원을 확인한다 (사람별 구분, ADR-085)
+Cloudflare는 Access를 통과한 요청에 서명된 토큰(`Cf-Access-Jwt-Assertion`)을 붙여 보낸다. oax는 이 토큰을 직접 검사해 이메일을 꺼낸다.
+- 검사 항목: Access 공개 열쇠(`https://<팀 주소>/cdn-cgi/access/certs`)로 서명(RS256), 발급자(`https://<팀 주소>`), 앱 AUD 태그, 만료 시각
+- 통과하면 화면 위에 그 이메일이 보이고, 그 사람이 한 결재 · 수정 · 지원 기록(`audit_log.user_email`)에 이메일이 남는다. 공고 상세의 기록에도 이메일로 보인다.
+- 토큰이 없거나 틀리면 403이다. 바깥 주소로 온 요청, 그리고 Host와 상관없이 Cloudflare 표시(`Cf-Ray`)가 붙은 요청이 여기에 해당한다. 공용 비밀번호로는 바깥에서 들어올 수 없다.
+- 그 기계 안에서 http://127.0.0.1:8790 을 직접 열면 비밀번호(4-1)로 들어온다. 이때 기록에는 사람 이메일이 남지 않는다.
+- `.env`에 두 줄이 있다(2026-11-25 맥북에 넣었다). AUD는 Zero Trust → Access → Applications → oax → 개요의 "Application Audience (AUD) Tag"다.
+```
+OAX_ACCESS_TEAM_DOMAIN=example-team.cloudflareaccess.com
+OAX_ACCESS_AUD=…(64자)
+```
+- 나가기 단추는 `/cdn-cgi/access/logout`(Access 세션을 끝낸다)로 간다.
+- **확인한 것(2026-11-25)**: 바깥 주소 로그인 전에는 Access 로그인 화면으로 302된다. 서버 안에서 직접 열면 비밀번호 화면으로 303된다. `Cf-Ray`가 붙었는데 토큰이 없으면 403이다. Access 공개 열쇠 2개를 받아 왔다.
+
+### 4-5. 미니 PC로 옮길 때
 - 맥북: `uv run oax service uninstall --with-tunnel`
 - 미니 PC: 3절대로 `data/`를 복사하면 `data/cloudflared-token`도 함께 간다. `brew` 대신 리눅스용 cloudflared를 설치하고 `uv run oax service install --with-tunnel`을 실행한다.
-- 같은 터널을 쓰므로 주소 · Access 설정은 그대로다. 두 대에서 동시에 돌면 Cloudflare가 두 연결로 나눠 보내서, 한 번에 한 대만 돈다는 규칙(1절)이 더 중요해진다.
+- 같은 터널을 쓰므로 주소 · Access 설정은 그대로다. `.env`의 `OAX_ACCESS_*` 두 줄도 함께 옮긴다. 두 대에서 동시에 돌면 Cloudflare가 두 연결로 나눠 보내서, 한 번에 한 대만 돈다는 규칙(1절)이 더 중요해진다.
 
 ### 다른 방법(필요할 때만)
 웹사이트 대신 SSH 터널로도 열린다: `ssh -N -L 8790:127.0.0.1:8790 사용자@미니PC` 뒤 http://127.0.0.1:8790

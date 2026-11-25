@@ -262,7 +262,7 @@
     <summary>기록 {{ detail.timeline | length }}개</summary>
     <ol>
       {% for entry in detail.timeline %}
-      <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.actor }}</span></li>
+      <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.user_email or entry.actor }}</span></li>
       {% endfor %}
     </ol>
   </details>

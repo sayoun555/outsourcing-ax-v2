@@ -13,7 +13,8 @@ HWPX 해제 크기 상한 초과 → 실패. 깨진 PDF와 깨진 HWPX 묶음은
 - `scanned.pdf`: 그림 한 장뿐인 1쪽.
 - `password-locked.pdf`: `proposal-request.pdf`에 열람 암호(RC4-128)를 걸었다.
 - `owner-locked-aes.pdf`: `proposal-request.pdf`에 소유자 암호만 AES-128로 걸었다.
-  cryptography가 있는 임시 환경에서 pypdf로 만들었다. 이 저장소에는 cryptography가 없다.
+  cryptography가 있는 임시 환경에서 pypdf로 만들었다. 지금은 Access 토큰 검증(ADR-085) 때문에
+  이 저장소에도 cryptography가 있어서, 이 문서는 원본과 같은 글자로 읽힌다.
 - `screen-spec.hwpx`: 한글 HWPX의 묶음 구조(mimetype · version.xml · Contents/header.xml ·
   section0 · section1 · content.hpf · META-INF/container.xml)를 따른 2구역 문서. 구역 정의가
   든 첫 문단, 빈 문단, 탭 · 줄 바꿈 · 묶음 빈칸 · 고정폭 빈칸, 형광펜, 2×2 표가 있다.
@@ -167,6 +168,15 @@ def test_pdf_text_layer_is_extracted_with_page_numbers() -> None:
     ]
 
 
+def test_owner_locked_aes_pdf_reads_like_the_original() -> None:
+    # 소유자 암호만 건 AES 문서는 열람 암호가 없다. cryptography가 있으면(ADR-085) 원본과 같다.
+    def texts(name: str) -> list[tuple[PageLocation, str]]:
+        segments = extract_pdf_text(fixture_bytes(name))
+        return [(segment.location, collapse_whitespace(segment.text)) for segment in segments]
+
+    assert texts("owner-locked-aes.pdf") == texts("proposal-request.pdf")
+
+
 def test_contact_pdf_made_by_the_test_is_read() -> None:
     # 아래 개인정보 시험의 바탕이 멀쩡한 PDF인지 먼저 본다.
     assert extract_pdf_text(contact_pdf()) == (TextSegment(CONTACT_LINE, PageLocation(1)),)
@@ -186,12 +196,6 @@ def test_pdf_without_text_layer_fails_as_no_text() -> None:
             lambda: fixture_bytes("password-locked.pdf"),
             "열람 암호가 걸려 있다",
             id="user-password",
-        ),
-        # 선택 패키지 안내는 pypdf 소스의 고정 문자열이라 그대로 남긴다.
-        pytest.param(
-            lambda: fixture_bytes("owner-locked-aes.pdf"),
-            "이 PDF를 풀 선택 패키지가 없다: cryptography>=3.1 is required for AES algorithm",
-            id="aes-without-package",
         ),
     ],
 )

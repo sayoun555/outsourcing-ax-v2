@@ -51,6 +51,16 @@ class Settings(BaseSettings):
             raise ValueError("OAX_API_TOKEN은 32자 이상이다(`openssl rand -hex 32`)")
         return value
 
+    @field_validator("access_team_domain")
+    @classmethod
+    def _team_domain(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        host = value.strip().removeprefix("https://").rstrip("/")
+        if not host.endswith(".cloudflareaccess.com") or "/" in host:
+            raise ValueError("OAX_ACCESS_TEAM_DOMAIN은 <팀>.cloudflareaccess.com 꼴이다")
+        return host
+
     @field_validator("web_public_url")
     @classmethod
     def _public_url(cls, value: str | None) -> str | None:
@@ -117,6 +127,11 @@ class Settings(BaseSettings):
     web_password_hash: SecretStr | None = None
     """결재 화면 비밀번호의 scrypt 해시(`oax web-password`가 만든다). 있으면 로그인해야 들어온다."""
     web_session_key_path: Path = Path("data/web-session.key")
+    access_team_domain: str | None = None
+    """Cloudflare Access 팀 주소(예: example-team.cloudflareaccess.com). AUD와 함께 있으면 바깥
+    주소로 온 요청은 Access가 확인한 이메일로 들어온다(사람별, 공용 비밀번호 없음, ADR-085)."""
+    access_aud: str | None = None
+    """oax Access 앱의 AUD 태그. 다른 앱용 토큰을 받지 않게 한다."""
     tunnel_token_path: Path = Path("data/cloudflared-token")
     """Cloudflare 터널 토큰 파일(0600, git 무시). `oax service install --with-tunnel`이
     cloudflared에 넘긴다(ADR-080). 미니 PC로 옮길 때 `data/`와 함께 복사한다."""

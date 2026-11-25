@@ -8,6 +8,7 @@
 감사 로그와 지원 이력에 남고, 공고 상세가 진행 중 · 마지막 결과를 보인다.
 """
 
+import contextvars
 import threading
 from collections.abc import Callable
 from typing import Annotated
@@ -56,7 +57,9 @@ class ApplyJobs:
 
 
 def start_in_thread(work: Callable[[], None]) -> None:
-    threading.Thread(target=work, daemon=True).start()
+    """뒤에서 돈다. 시작한 요청의 "지금 사용자"(ADR-085)를 물려받게 contextvars를 복사한다."""
+    context = contextvars.copy_context()
+    threading.Thread(target=context.run, args=(work,), daemon=True).start()
 
 
 @router.post("/jobs/{job_id}/auto-apply")

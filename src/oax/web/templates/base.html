@@ -27,7 +27,10 @@
       <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
     </nav>
-    {% if request.app.state.auth_enabled %}
+    {% if request.state.via == 'access' %}
+    <span class="who" title="Cloudflare Access로 들어옴">{{ request.state.user }}</span>
+    <a class="button" href="/cdn-cgi/access/logout">로그아웃</a>
+    {% elif request.state.via == 'password' %}
     <form method="post" action="/logout"><button class="button" type="submit">로그아웃</button></form>
     {% endif %}
   </header>
@@ -39,7 +42,9 @@
     </div>
     <div class="app-bar-title">{{ self.title() | trim }}</div>
     <div class="app-bar-side end">
-      {% if request.app.state.auth_enabled %}
+      {% if request.state.via == 'access' %}
+      <a class="app-bar-btn text" href="/cdn-cgi/access/logout" aria-label="나가기({{ request.state.user }} 로그아웃)">나가기</a>
+      {% elif request.state.via == 'password' %}
       <form method="post" action="/logout"><button class="app-bar-btn text" type="submit" aria-label="나가기(로그아웃)">나가기</button></form>
       {% endif %}
     </div>

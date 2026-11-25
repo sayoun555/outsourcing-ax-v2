@@ -7,8 +7,18 @@
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, MetaData, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    ForeignKey,
+    MetaData,
+    UniqueConstraint,
+    event,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from oax.infrastructure.db.identity import current_user
 
 # 이름 없는 제약은 SQLite에서 이관(표 재작성)으로 지울 수 없어 이름 규칙을 둔다.
 NAMING_CONVENTION = {
@@ -154,6 +164,16 @@ class AuditLogEntry(Base):
     """상태를 바꾸지 않는 행동(제안서 수정 등)은 from·to가 비어 있다."""
     detail: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSON)
     created_at: Mapped[CreatedAt]
+    user_email: Mapped[str | None] = mapped_column(default=None)
+    """사람 행동을 한 사람(Cloudflare Access가 확인한 이메일, ADR-085). 비밀번호 로그인 · 명령줄은
+    비어 있다."""
+
+
+@event.listens_for(AuditLogEntry, "before_insert")
+def _stamp_user(mapper: Any, connection: Any, target: AuditLogEntry) -> None:
+    """사람 행동이면 지금 요청한 사람을 적는다(호출하는 곳마다 넘기지 않는다)."""
+    if target.actor == "human" and target.user_email is None:
+        target.user_email = current_user.get()
 
 
 class LlmRun(Base):
