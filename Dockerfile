@@ -26,7 +26,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN uv sync --frozen --no-dev \
  && /opt/venv/bin/playwright install --with-deps chromium \
- && chown -R oax:oax /app /opt/ms-playwright
+ && chown -R oax:oax /app /opt/ms-playwright \
+ && mkdir -p /var/lib/oax && chown oax:oax /var/lib/oax
+# /var/lib/oax: DB · 실행 잠금 · 스케줄러 상태를 두는 Docker 볼륨 자리(ADR-093). 빈 볼륨은 이 소유자를
+# 물려받는다.
 
 USER oax
 ENV PATH="/opt/venv/bin:/home/oax/.local/bin:${PATH}"

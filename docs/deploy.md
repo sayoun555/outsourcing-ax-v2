@@ -133,11 +133,19 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
 ## 아직 안 되는 것
 - **윈도우 미니 PC**: 잠금 코드가 유닉스 기능(`fcntl`)을 써서 돌지 않는다. 윈도우면 알려 주면 고친다. WSL2 안에서는 리눅스처럼 돈다.
 
-## 7. Windows PC(Docker)에서 돌리기 (2026-11-26, ADR-092)
+## 7. Windows PC(Docker)에서 돌리기 (2026-11-26, ADR-093)
 윈도우에서는 잠금 코드(`fcntl`) 때문에 바로 돌지 않아 Docker Desktop의 리눅스 컨테이너로 돌린다.
-- 구성: `compose.yaml`의 `oax`(웹 · 수집 · 처리 · 정리) · `oax-n8n` · `oax-tunnel`(`--profile tunnel`). n8n과 터널은 oax의 네트워크를 함께 써서 127.0.0.1이 같다.
+- 구성(`compose.yaml`)
+  - `edge`(Caddy): 이 PC의 127.0.0.1:8790 · 터널 · n8n이 들어오는 문. 웹 두 벌로 나눠 보낸다.
+  - `web-blue` · `web-green`: 결재 화면(`oax web`) 두 벌. 평소에는 블루가 받고, 블루를 바꿔 끼울 때 그린이 받는다.
+  - `oax`: 스케줄러(`oax schedule`) 한 벌. 명령은 여기서 친다: `docker compose exec oax oax collect wishket`
+  - `n8n` · `tunnel`(`--profile tunnel`): edge의 네트워크를 함께 쓴다.
+- DB(`oax.db`) · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨 `oax_db`에 있다. 사람이 고치는 파일(사실 · 템플릿 · 포트폴리오 · 쿠키 · 백업)은 `data/`다. DB를 파일로 보려면 `/api/backup`이 만든 `data/backups/`를 본다.
 - 비밀값: `.env`(OAX_ 키), `docker.env`(Claude 구독 토큰), `data/cloudflared-token`. 셋 다 git에 넣지 않는다.
   - `OAX_WEB_PASSWORD_HASH`는 작은따옴표로 감싼다. compose가 `$`를 변수로 읽어 해시가 깨진다.
 - 터널은 HTTP/2로 잇는다. Docker Desktop 안에서는 QUIC(UDP 7844)이 나가지 못한다.
-- 고친 코드 올리기: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`. 이미지를 먼저 빌드하고 컨테이너만 바꿔 끼운다. 웹은 약 7~8초 끊긴다. 터널도 늘 함께 다시 만든다(프로필 없이 oax만 바꾸면 바깥 주소가 끊긴다).
+- **고친 코드 올리기(무중단)**: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`
+  - 빌드 → 그린 교체 · 건강 대기 → 블루 교체 · 건강 대기 → 스케줄러 교체. 끝에 바꿔 끼우는 동안 실패한 요청 수를 보인다(실측 0).
+  - Caddyfile을 고쳤을 때만 앞단을 다시 만든다(몇 초 끊긴다): `docker compose --profile tunnel up -d --force-recreate edge n8n tunnel`
+  - 자동 지원이 도는 중에는 배포하지 않는다(브라우저가 끊긴다).
 - 절전 · 최대 절전은 끈다. Docker Desktop은 Windows에 로그인해야 켜지므로, 재부팅에 대비해 자동 로그인을 켠다.

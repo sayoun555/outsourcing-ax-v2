@@ -249,6 +249,7 @@ def api_client(engine: Engine, tmp_path: Path, **values: Any) -> TestClient:
         db_path=tmp_path / "oax.db",
         run_lock_path=tmp_path / "run.lock",
         backup_dir=tmp_path / "backups",
+        scheduler_status_path=tmp_path / "scheduler-status.json",
         **values,
     )
     app = create_app(engine, today=lambda: date(2026, 11, 24), settings=settings)
@@ -489,3 +490,25 @@ def test_n8n_service_listens_only_on_this_machine(tmp_path: Path) -> None:
     assert 'ExecStart="/usr/bin/n8n" "start"' in plan.content
     assert 'Environment="N8N_LISTEN_ADDRESS=127.0.0.1"' in plan.content
     assert 'Environment="GENERIC_TIMEZONE=Asia/Seoul"' in plan.content
+
+
+def test_health_reads_the_status_file_when_the_scheduler_runs_elsewhere(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """웹과 스케줄러가 다른 컨테이너에서 돌면(ADR-093) 스케줄러가 남긴 파일을 읽는다."""
+    from oax.application.collect import utc_now
+    from oax.application.scheduler import load_status, save_status
+
+    path = tmp_path / "scheduler-status.json"
+    status = SchedulerStatus(utc_now(), {"처리": timedelta(minutes=30)})
+    status.record(TaskResult("처리", True, "옮긴 전이 0, 실패 0, LLM 호출 0번"), utc_now())
+    save_status(status, path)
+
+    loaded = load_status(path)
+    assert loaded is not None and loaded.to_json() == status.to_json()
+    body = api_client(engine, tmp_path).get("/api/health", headers=AUTH).json()
+    assert body["ok"] is True
+    assert body["scheduler"]["처리"]["line"] == "옮긴 전이 0, 실패 0, LLM 호출 0번"
+
+    path.write_text("{ 깨진 파일", encoding="utf-8")
+    assert load_status(path) is None  # 읽지 못하면 스케줄러가 돌지 않는 것으로 본다

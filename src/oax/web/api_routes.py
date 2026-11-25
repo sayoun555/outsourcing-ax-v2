@@ -27,6 +27,7 @@ from oax.application.intake import register_job
 from oax.application.market import load_market
 from oax.application.notify import safe_title, web_base_url
 from oax.application.schedule_tasks import collect_action, process_action
+from oax.application.scheduler import load_status
 from oax.domain.job import JobStatus, Site
 from oax.domain.registration import InvalidRegistrationError, JobRegistration
 from oax.infrastructure.db.models import Application, Job
@@ -67,10 +68,14 @@ def health(request: Request) -> Response:
     state = request.app.state
     now = utc_now()
     problems: list[str] = []
-    status = getattr(state, "scheduler_status", None)
+    # `oax serve`는 같은 프로세스의 상태를, 웹과 스케줄러가 따로 돌면(블루 · 그린, ADR-093)
+    # 스케줄러가 남긴 파일을 읽는다.
+    status = getattr(state, "scheduler_status", None) or load_status(
+        state.settings.scheduler_status_path
+    )
     scheduler: dict[str, Any] | None = None
     if status is None:
-        problems.append("스케줄러가 돌지 않는다(oax web만 도는 중이거나 할 일이 없다)")
+        problems.append("스케줄러가 돌지 않는다(상태 파일이 없거나 할 일이 없다)")
     else:
         problems.extend(status.problems(now))
         scheduler = {

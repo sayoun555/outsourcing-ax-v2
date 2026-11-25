@@ -45,7 +45,7 @@ from oax.application.portfolio_catalog import (
 )
 from oax.application.run_command import RunRefusedError, load_reviewed_facts, pipeline_context
 from oax.application.schedule_tasks import scheduled_tasks
-from oax.application.scheduler import Scheduler, SchedulerStatus, TaskResult
+from oax.application.scheduler import Scheduler, SchedulerStatus, TaskResult, save_status
 from oax.application.stats import COMPLETION_JOB_COUNT, load_stats
 from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
@@ -576,10 +576,19 @@ def _run_schedule(args: argparse.Namespace) -> int:
                 "비밀번호를 바꾼 뒤 수집을 켠다",
             )
         scheduler = Scheduler(tasks, settings.run_lock_path)
+        status = SchedulerStatus(utc_now(), {task.name: task.every for task in tasks})
+        # 웹이 다른 컨테이너(블루 · 그린)에서 돌 때 /api/health가 이 파일을 읽는다(ADR-093).
+        save_status(status, settings.scheduler_status_path)
+
+        def report(result: TaskResult) -> None:
+            status.record(result, utc_now())
+            save_status(status, settings.scheduler_status_path)
+            print(_describe_task(result), flush=True)
+
         print("스케줄 시작: " + ", ".join(task.name for task in tasks) + " (Ctrl+C로 끈다)")
         stop = threading.Event()
         try:
-            scheduler.serve(stop, lambda result: print(_describe_task(result), flush=True))
+            scheduler.serve(stop, report)
         except KeyboardInterrupt:
             stop.set()
     return EXIT_OK

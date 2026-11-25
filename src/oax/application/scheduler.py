@@ -15,11 +15,14 @@
 - 결과 줄에는 건수 · 실패 이유만 있고, 공고 본문 · 계정은 없다(S9).
 """
 
+import json
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from oax.application.collect import utc_now
 from oax.infrastructure.collectors.base import CollectError, LoginFailedError
@@ -77,6 +80,45 @@ class SchedulerStatus:
                     minutes = int((now - at).total_seconds() // 60)
                     found.append(f"{name}: {minutes}분째 돌지 않았다")
             return found
+
+    def to_json(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "started_at": self.started_at.isoformat(),
+                "every": {name: every.total_seconds() for name, every in self.every.items()},
+                "last": {
+                    name: {"ok": ok, "line": line, "at": at.isoformat()}
+                    for name, (ok, line, at) in self.last.items()
+                },
+            }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "SchedulerStatus":
+        return cls(
+            started_at=datetime.fromisoformat(data["started_at"]),
+            every={name: timedelta(seconds=float(s)) for name, s in data["every"].items()},
+            last={
+                name: (bool(item["ok"]), str(item["line"]), datetime.fromisoformat(item["at"]))
+                for name, item in data["last"].items()
+            },
+        )
+
+
+def save_status(status: SchedulerStatus, path: Path) -> None:
+    """스케줄러 상태를 파일로 남긴다(ADR-093). 웹과 스케줄러가 다른 컨테이너에서 돌 때 웹의
+    `/api/health`가 이 파일을 읽는다. 같은 폴더의 임시 파일에 쓰고 바꿔 끼워 반쯤 쓴 파일이 없다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(status.to_json(), ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def load_status(path: Path) -> SchedulerStatus | None:
+    """파일에 남은 스케줄러 상태. 없거나 읽지 못하면 None(스케줄러가 돌지 않는 것으로 본다)."""
+    try:
+        return SchedulerStatus.from_json(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 SKIPPED_LOCKED = "다른 실행이 돌고 있어 건너뜀"

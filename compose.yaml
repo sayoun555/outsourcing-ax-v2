@@ -1,42 +1,82 @@
-# oax + n8n + cloudflared — 컨테이너 셋, 따로 관리(재시작 · 이미지 갱신 · 기록).
-#   docker compose up -d --build        모두 올리기
-#   docker compose logs -f oax          기록 보기 (n8n · tunnel 도 같은 식)
-#   docker compose pull n8n tunnel      n8n · cloudflared 이미지만 갱신
+# oax — 무중단 배포 구성(ADR-093). 고친 코드는 scripts/deploy.ps1로 올린다(웹을 한 벌씩 바꿔 끼운다).
 #
-# 셋은 oax 컨테이너의 네트워크를 함께 쓴다(network_mode: service:oax). 그래서 원래 설계(docs/deploy.md,
-# n8n/README.md)대로 서로 127.0.0.1로만 주고받는다 — 앱 코드 · .env · Cloudflare 설정을 바꾸지 않는다.
-#   oax  → n8n : http://127.0.0.1:5688/webhook/oax-events  (OAX_N8N_WEBHOOK_URL)
-#   n8n  → oax : http://127.0.0.1:8790/api                  (OAX_API_TOKEN)
-#   tunnel → oax : oax.example.com → http://127.0.0.1:8790  (원격 관리 터널, 기존 설정 그대로)
+#   edge(Caddy) ── :8790 ──▶ web-blue · web-green(`oax web`, 두 벌 · 평소에는 블루)
+#      │ └─ :5689 ──▶ n8n(같은 네트워크의 127.0.0.1:5688)
+#      ├─ n8n     (network_mode: service:edge — n8n → oax는 127.0.0.1:8790 = Caddy)
+#      └─ tunnel  (network_mode: service:edge — oax.example.com → 127.0.0.1:8790 = Caddy, 원격 설정 그대로)
+#   oax(`oax schedule`, 한 벌): 수집 · 마감 확인 · 처리 · 정리. 두 벌이면 같은 공고를 두 번 다룬다.
 #
-# 이 PC에서 직접 열 때(socat이 이어 준다): 결재 화면 http://localhost:8790 · n8n http://localhost:5688
-# 주의: 맥북 등 다른 기계에서 oax · 터널이 돌고 있으면 먼저 내린다(두 대 동시 실행 금지, deploy.md 1절).
+# DB · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨(oax_db, /var/lib/oax)에 둔다. 여러
+# 컨테이너가 같은 SQLite를 함께 쓰므로, Windows 폴더 공유(data/)보다 파일 잠금이 믿을 만한 곳에 둔다.
+# 사람이 고치는 파일(사실 · 템플릿 · 포트폴리오 · 쿠키 · 백업)은 그대로 data/(Windows 폴더)다.
+#
+# 이 PC에서 직접 열 때: 결재 화면 http://127.0.0.1:8790 · n8n http://127.0.0.1:5688
+# 명령: docker compose exec oax oax collect wishket  (스케줄러 컨테이너에서 돈다)
+# 주의: 다른 기계에서 oax · 터널이 돌고 있으면 먼저 내린다(두 대 동시 실행 금지, deploy.md 1절).
+
+x-oax: &oax
+  image: oax:local
+  restart: unless-stopped
+  # .env 는 OAX_ 키만(앱이 모르는 키를 거부한다). claude 구독 토큰은 docker.env 에 따로 둔다.
+  env_file:
+    - .env
+    - docker.env
+  environment:
+    OAX_DB_PATH: /var/lib/oax/oax.db
+    OAX_SEARCH_DB_PATH: /var/lib/oax/search.db
+    OAX_RUN_LOCK_PATH: /var/lib/oax/oax-run.lock
+    OAX_SCHEDULER_STATUS_PATH: /var/lib/oax/scheduler-status.json
+    N8N_FORWARD_TO: edge:5689   # 앱 → n8n 웹훅(127.0.0.1:5688)을 edge 안의 n8n으로 잇는다
+  volumes:
+    - ./data:/app/data
+    - ./eval:/app/eval
+    - ./config:/app/config
+    - oax_db:/var/lib/oax
+  shm_size: "1gb"   # Chromium(자동 지원 · 수집)
+  stop_grace_period: 20s
+
+x-web-health: &web-health
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-H", "Host: 127.0.0.1:8790", "http://127.0.0.1:8790/login"]
+    interval: 2s
+    timeout: 3s
+    retries: 3
+    start_period: 30s
 
 services:
-  oax:
+  web-blue:
+    <<: [*oax, *web-health]
     build: .
-    image: oax:local
+    container_name: oax-web-blue
+    command: ["oax", "web"]
+
+  web-green:
+    <<: [*oax, *web-health]
+    container_name: oax-web-green
+    command: ["oax", "web"]
+
+  oax:
+    <<: *oax
     container_name: oax
+    command: ["oax", "schedule"]
+
+  edge:
+    image: caddy:2.10-alpine
+    container_name: oax-edge
     restart: unless-stopped
-    # .env 는 OAX_ 키만(앱이 모르는 키를 거부한다). claude 구독 토큰은 docker.env 에 따로 둔다.
-    env_file:
-      - .env
-      - docker.env
     ports:
-      - "127.0.0.1:8790:8791"   # 결재 화면
-      - "127.0.0.1:5688:5689"   # n8n 화면(같은 네트워크를 쓰므로 포트는 여기서 연다)
+      - "127.0.0.1:8790:8790"   # 결재 화면
+      - "127.0.0.1:5688:5689"   # n8n 화면
     volumes:
-      - ./data:/app/data
-      - ./eval:/app/eval
-      - ./config:/app/config
-    shm_size: "1gb"   # Chromium
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
 
   n8n:
     image: n8nio/n8n:2.49.5   # n8n/README.md 에서 흐름 8개를 확인한 판
     container_name: oax-n8n
     restart: unless-stopped
-    network_mode: "service:oax"
-    depends_on: [oax]
+    network_mode: "service:edge"
+    depends_on: [edge]
     environment:
       # service_install.py 의 N8N_ENVIRONMENT 와 같다
       N8N_LISTEN_ADDRESS: 127.0.0.1
@@ -60,8 +100,8 @@ services:
     image: cloudflare/cloudflared:latest
     container_name: oax-tunnel
     restart: unless-stopped
-    network_mode: "service:oax"
-    depends_on: [oax]
+    network_mode: "service:edge"
+    depends_on: [edge]
     # 토큰은 파일로만 넘긴다(ADR-080). data/cloudflared-token 이 있어야 뜬다.
     # Docker Desktop(Windows) 안에서는 QUIC(UDP 7844)이 나가지 못해 HTTP/2(TCP 443)로 잇는다.
     command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "run", "--token-file", "/etc/cloudflared/token"]
@@ -71,3 +111,5 @@ services:
 
 volumes:
   n8n_data:
+  oax_db:
+  caddy_data:

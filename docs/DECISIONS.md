@@ -3213,3 +3213,40 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 완전 무중단(두 벌을 띄워 터널이 번갈아 보내기)은 하지 않는다. 쓰는 사람이 팀 몇 명이고, 끊김은 수 초이며, 상시 실행 일(수집 · 처리 · 정리)이 두 벌에서 겹쳐 돌면 같은 공고를 두 번 다룬다(두 대 동시 실행 금지와 같은 문제, deploy.md 1절).
 
 **고칠 곳**: `scripts/deploy.ps1`(새), `docs/deploy.md`(Windows PC 절), `compose.yaml`(터널 HTTP/2, ADR 없이 e77684e)
+
+### ADR-093 무중단 배포: 웹은 두 벌(블루 · 그린)을 Caddy 뒤에 두고 한 벌씩 바꿔 끼운다, 스케줄러는 한 벌, DB는 Docker 볼륨 — 2026-11-26 확정 (ADR-092를 대체)
+
+**배경**
+- 사용자: "왜 끊켜? 도커 젠키스는 무지연이던데", 이어서 "응 진행해".
+- ADR-092 구성은 컨테이너 한 벌(`oax serve`: 웹 + 스케줄러)을 터널이 바로 봐서, 바꿔 끼우는 7~8초 동안 받을 곳이 없었다.
+- 무중단의 원리는 Jenkins가 아니라 블루-그린(앞단 프록시 + 두 벌 + 건강 확인 뒤 전환)이다.
+- 걸림돌
+  - 한 프로세스가 웹과 스케줄러를 함께 돌려, 두 벌이 겹치면 같은 공고를 두 번 수집 · 처리한다.
+  - SQLite DB가 Windows 폴더 공유(`data/`)에 있었다. 여러 컨테이너가 동시에 쓰면 파일 잠금을 믿기 어렵다.
+  - `/api/health`는 같은 프로세스의 스케줄러 상태만 읽었다.
+
+**결정**
+- 컨테이너
+  - `web-blue` · `web-green`: `oax web` 두 벌. 앱은 그대로 127.0.0.1에서만 듣고, entrypoint의 socat이 0.0.0.0:8791을 잇는다. 건강 확인은 `/login`(로그인 없이 200).
+  - `oax`: `oax schedule` 한 벌(수집 · 마감 확인 · 처리 · 정리). `docker compose exec oax oax …` 명령은 여기서 돈다.
+  - `edge`: Caddy. `:8790` → 웹 두 벌(`lb_policy first`라 평소에는 블루, 블루가 없으면 그린). 보내다 끊기면 다른 벌로 다시 보낸다(`lb_try_duration 20s`). Host 머리글은 그대로 넘겨 Host 허용 목록 · Access 확인이 그대로 돈다. `:5689` → n8n.
+  - `n8n` · `tunnel`: edge의 네트워크를 함께 쓴다. 터널의 원격 설정(`oax.example.com → http://127.0.0.1:8790`)을 바꾸지 않아도 127.0.0.1:8790이 Caddy다.
+  - 앱 → n8n 웹훅은 그대로 127.0.0.1:5688이고(ADR-079), 웹 · 스케줄러 컨테이너의 socat이 `edge:5689`로 잇는다(`N8N_FORWARD_TO`).
+- DB · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨 `oax_db`(`/var/lib/oax`)에 둔다(`OAX_DB_PATH` 등을 compose가 넣는다). 사람이 고치는 파일(사실 · 템플릿 · 포트폴리오 · 쿠키 · 백업 · 터널 토큰)은 그대로 `data/`다.
+- 스케줄러는 일마다 상태를 `OAX_SCHEDULER_STATUS_PATH` 파일에 남기고(임시 파일 → 바꿔 끼우기), 웹의 `/api/health`는 같은 프로세스 상태가 없으면 이 파일을 읽는다.
+- `scripts/deploy.ps1`: 빌드 → 앞단이 없을 때만 띄움 → 그린 교체 · 건강 대기 → 블루 교체 · 건강 대기 → 스케줄러 교체. 바꿔 끼우는 동안 결재 화면을 0.2초마다 열어 실패 수를 센다.
+- 실측(2026-11-26): 바꿔 끼우는 동안 요청 55번 성공 · 0번 실패. edge · 터널은 그대로였다.
+- 한 번의 전환(이 구성으로 처음 옮길 때)은 옛 컨테이너를 내리고 DB를 볼륨으로 옮기느라 약 20초 끊겼다. 옛 `data/oax.db`는 `data/oax.db.pre-volume-20261126`으로 이름을 바꿔 남겼다(옮긴 DB: 공고 3 · 기록 22, integrity_check ok).
+
+**아직 끊기는 경우**
+- Caddyfile을 고쳐 edge를 바꿔 끼울 때(드물다). `docker compose --profile tunnel up -d --force-recreate edge n8n tunnel`.
+- 웹에서 돌던 자동 지원(브라우저)이 바꿔 끼우는 순간에 걸리면 끊긴다. 자동 지원 기록은 "누른 뒤 실패"로 남아 다음 지원을 막는다(ADR-072 그대로). 자동 지원이 도는 중에는 배포하지 않는다.
+- 블루 · 그린이 잠깐 겹치는 동안 화면의 메모리 상태(자동 지원 진행 표시)는 벌마다 따로다.
+
+**버린 선택지**
+- 한 벌 유지(ADR-092): 7~8초 끊김. 사용자가 무중단을 원했다.
+- 웹 · 스케줄러를 함께 두 벌: 같은 공고를 두 번 수집 · 처리 · 지원한다.
+- DB를 Windows 폴더에 둔 채 두 벌: 컨테이너 사이 SQLite 잠금을 믿기 어렵다(Docker Desktop 폴더 공유).
+- 쿠버네티스 · Swarm: 한 대 · 사용자 몇 명에 비해 무겁다.
+
+**고칠 곳**: `compose.yaml`, `docker/Caddyfile`(새), `docker/entrypoint.sh`, `Dockerfile`(`/var/lib/oax`), `scripts/deploy.ps1`, `src/oax/application/scheduler.py`(`save_status` · `load_status`), `src/oax/cli.py`(`oax schedule`이 상태를 남김), `src/oax/web/api_routes.py`(`/api/health`), `src/oax/settings.py` · `.env.example`(`OAX_SCHEDULER_STATUS_PATH`), `tests/test_n8n.py`, `docs/deploy.md` 7절, `.gitignore`(`.deploy-probe-stop`)

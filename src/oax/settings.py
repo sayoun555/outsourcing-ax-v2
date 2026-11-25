@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     """정책 기준값(D9 · D9b, ADR-040)."""
     run_lock_path: Path = Path("data/oax-run.lock")
     """`oax run`이 한 번에 하나만 돌게 하는 잠금 파일(D16)."""
+    scheduler_status_path: Path = Path("data/scheduler-status.json")
+    """`oax schedule`이 일마다 마지막 결과를 남기는 파일(ADR-093). 웹과 스케줄러가 다른 프로세스
+    (컨테이너)일 때 웹의 `/api/health`가 읽는다. `oax serve`는 한 프로세스라 쓰지 않는다."""
 
     portfolios_path: Path = Path("data/portfolios.yaml")
     """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
