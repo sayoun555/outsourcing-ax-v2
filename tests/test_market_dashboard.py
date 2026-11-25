@@ -280,8 +280,9 @@ def test_dashboard_renders_numbers_charts_and_table_views(engine: Engine) -> Non
     assert "1,500만 원" in html
     assert html.count("표로 보기") >= 5
     assert "위시켓" in html and "프리모아" in html
-    # 마스코트(ADR-058)는 머리띠에만 있고, 화면 읽기 프로그램이 건너뛰는 장식이다.
-    assert html.count('class="mascot"') == 1
+    # 마스코트(ADR-058)는 머리띠(데스크톱)와 앱 바(앱뷰, ADR-083)에 하나씩 있고, 화면에는 둘 중
+    # 하나만 보인다. 화면 읽기 프로그램이 건너뛰는 장식이다.
+    assert html.count('class="mascot"') == 2
     assert 'class="mascot" width="24" height="24" viewBox="0 0 24 24"' in html
     # 공고에서 온 글은 이스케이프되어 들어간다.
     assert "<script>alert(1)</script>" not in html

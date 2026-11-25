@@ -255,25 +255,49 @@ details > summary:hover { color: var(--text-primary); }
 .today a.card.hot { border-left: 3px solid var(--accent-strong); }
 .section-head { margin-top: 8px; }
 
-/* 뒤로 가기(ADR-082): 앱 화면(홈 화면에 추가)에는 브라우저 뒤로 단추가 없다 */
-.back {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; margin-left: -8px;
-  color: #ffffff; text-decoration: none; font-size: 22px; line-height: 1;
+/* 앱뷰(ADR-083): 휴대폰 폭이거나 홈 화면 앱으로 열었을 때만. 데스크톱 웹은 머리띠 그대로 */
+.app-bar, .tab-bar { display: none; }
+@media (max-width: 720px), (display-mode: standalone) {
+  .app-header { display: none; }
+  .app-bar {
+    position: sticky; top: 0; z-index: 10;
+    display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center;
+    height: calc(52px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top);
+    background: var(--header); color: #ffffff; border-bottom: 3px solid var(--accent);
+    --mascot-dark: #f0efec; --mascot-light: var(--header);
+  }
+  .app-bar-side { display: flex; justify-content: flex-start; padding-left: 4px; }
+  .app-bar-side.end { justify-content: flex-end; padding: 0 8px 0 0; }
+  .app-bar-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; height: 44px; padding: 0 6px;
+    color: #ffffff; background: none; border: none; font: inherit; font-size: 22px; text-decoration: none;
+  }
+  .app-bar-btn.text { font-size: 14px; font-weight: 600; }
+  .app-bar-title {
+    text-align: center; font-weight: 800; font-size: 16px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tab-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface-1); border-top: 1px solid var(--rule);
+  }
+  .tab-bar a {
+    display: flex; align-items: center; justify-content: center; height: 56px;
+    font-size: 13px; color: var(--text-secondary); text-decoration: none;
+    border-top: 3px solid transparent; margin-top: -1px;
+  }
+  .tab-bar a[aria-current] { color: var(--text-primary); font-weight: 800; border-top-color: var(--accent-strong); }
+  main { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  /* 앱 바가 제목을 보이니, 화면 안의 같은 제목 · 위치 표시는 뺀다(공고 상세의 긴 제목은 남긴다) */
+  .page-head > h1, .page-head .crumb { display: none; }
 }
-.back:hover { color: var(--accent); }
-
-/* 앱 화면: 아이폰 노치 · 홈 막대를 피한다(viewport-fit=cover) */
-.app-header { padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
-main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* 휴대폰(ADR-082) */
 @media (max-width: 720px) {
-  .app-header { gap: 12px; padding-left: 12px; padding-right: 12px; }
-  .app-header nav { gap: 16px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-  .app-header nav::-webkit-scrollbar { display: none; }
-  .app-header form .button { padding: 4px 8px; font-size: 13px; }
-  main { padding: 16px 12px calc(24px + env(safe-area-inset-bottom)); }
+  main { padding: 16px 12px calc(80px + env(safe-area-inset-bottom)); }
   .page-head { flex-wrap: wrap; align-items: flex-start; }
   .page-head h1 { white-space: nowrap; }
   .page-head > .button-row { width: 100%; }
@@ -289,8 +313,8 @@ main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
   .list-table, .list-table tbody, .list-table tr, .list-table td { display: block; width: 100%; }
   .list-table tr { padding: 12px 14px; border-bottom: 1px solid var(--grid); }
   .list-table td, .card.flush .list-table td:first-child, .card.flush .list-table td:last-child { padding: 0; border: none; }
-  .list-table td.meta { display: inline-block; width: auto; margin: 6px 12px 0 0; font-size: 13px; color: var(--text-secondary); text-align: left; }
-  .list-table td.meta::before { content: attr(data-label) " "; color: var(--text-muted); }
+  .list-table td.cell-meta { display: inline-block; width: auto; margin: 6px 12px 0 0; font-size: 13px; color: var(--text-secondary); text-align: left; }
+  .list-table td.cell-meta::before { content: attr(data-label) " "; color: var(--text-muted); }
   .table-scroll { overflow-x: auto; }
   .card { overflow-x: auto; }
 }

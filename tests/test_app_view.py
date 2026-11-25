@@ -28,7 +28,8 @@ def client(tmp_path: Path, **values: object) -> TestClient:
     return TestClient(create_app(engine, settings=settings), base_url="http://127.0.0.1:8790")
 
 
-def test_back_button_everywhere_but_the_main_page(tmp_path: Path) -> None:
+def test_app_bar_has_back_everywhere_but_the_main_page(tmp_path: Path) -> None:
+    """앱뷰의 뒤로 가기는 앱 바에만 있다. 데스크톱 머리띠에는 없다(ADR-083)."""
     c = client(tmp_path)
     pages = {
         "/inbox": "/dashboard",
@@ -39,8 +40,38 @@ def test_back_button_everywhere_but_the_main_page(tmp_path: Path) -> None:
     }
     for url, parent in pages.items():
         html = c.get(url).text
-        assert f'<a class="back" href="{parent}" data-back' in html, url
-    assert 'class="back"' not in c.get("/dashboard").text
+        assert f'<a class="app-bar-btn" href="{parent}" data-back' in html, url
+        header = html[html.index('<header class="app-header">') : html.index("</header>")]
+        assert "data-back" not in header, url
+    dashboard = c.get("/dashboard").text
+    assert 'data-back aria-label="뒤로"' not in dashboard
+    # 메인에서는 같은 자리에 까치(메인으로)가 있어 칸이 비지 않는다(흔들리지 않음).
+    assert '<a class="app-bar-btn" href="/" aria-label="메인(대시보드)">' in dashboard
+
+
+def test_app_view_has_a_bottom_tab_bar_and_exit(tmp_path: Path) -> None:
+    c = client(
+        tmp_path,
+        web_public_url="https://oax.example.com",
+        web_password_hash=hash_password("correct horse battery"),
+    )
+    c.post(
+        "/login",
+        data={"password": "correct horse battery", "next": "/inbox"},
+        headers={"origin": "http://127.0.0.1:8790"},
+    )
+    html = c.get("/inbox").text
+    tab_bar = html[html.index('<nav class="tab-bar"') :]
+
+    assert '<a href="/inbox" aria-current="page">결재함</a>' in tab_bar
+    assert ">나가기</button>" in html  # 앱 바 오른쪽(로그아웃)
+
+
+def test_inbox_cells_do_not_reuse_other_class_names() -> None:
+    """`.meta`는 정의 목록(격자)용이다. 결재함 칸에 같은 이름을 쓰면 데스크톱 표가 깨진다."""
+    template = (STATIC.parent / "templates" / "inbox.html").read_text(encoding="utf-8")
+    assert 'class="meta"' not in template and "num meta" not in template
+    assert "cell-meta" in template
 
 
 def test_back_uses_history_inside_the_site_only() -> None:
@@ -79,6 +110,8 @@ def test_app_files_load_before_login(tmp_path: Path) -> None:
 
 def test_phone_rules_exist() -> None:
     css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert "@media (max-width: 720px), (display-mode: standalone)" in css  # 앱뷰
+    assert ".app-bar, .tab-bar { display: none; }" in css  # 데스크톱에서는 숨김
     assert "@media (max-width: 720px)" in css
     assert "env(safe-area-inset-top)" in css
     assert "minmax(min(420px, 100%), 1fr)" in css  # 두 칸 배치가 휴대폰에서 넘치지 않는다

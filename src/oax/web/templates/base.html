@@ -15,11 +15,11 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 {% from "_mascot.html" import mascot %}
-{# 뒤로 가기가 갈 곳(앞 화면 기록이 없을 때, ADR-082). 메인(대시보드)에는 없다. #}
+{# 앱뷰의 뒤로 가기가 갈 곳(앞 화면 기록이 없을 때, ADR-082 · ADR-083). 메인(대시보드)에는 없다. #}
 <body data-back="{% block back %}{% endblock %}">
+  {% set back_href = self.back() | trim %}
+  {# 데스크톱 웹: 머리띠(뒤로 단추 없음). 앱뷰(휴대폰 폭 · 홈 화면 앱)에서는 숨긴다. #}
   <header class="app-header">
-    {% set back_href = self.back() | trim %}
-    {% if back_href %}<a class="back" href="{{ back_href }}" data-back aria-label="뒤로">&#8592;</a>{% endif %}
     <a class="app-name" href="/" aria-label="메인(대시보드)으로">{{ mascot(24) }}oax</a>
     <nav aria-label="화면">
       <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
@@ -31,9 +31,29 @@
     <form method="post" action="/logout"><button class="button" type="submit">로그아웃</button></form>
     {% endif %}
   </header>
+  {# 앱뷰: 위 앱 바(왼쪽 · 가운데 · 오른쪽 칸 폭이 늘 같아 화면을 옮겨도 흔들리지 않는다) #}
+  <header class="app-bar">
+    <div class="app-bar-side">
+      {% if back_href %}<a class="app-bar-btn" href="{{ back_href }}" data-back aria-label="뒤로">&#8592;</a>
+      {% else %}<a class="app-bar-btn" href="/" aria-label="메인(대시보드)">{{ mascot(24) }}</a>{% endif %}
+    </div>
+    <div class="app-bar-title">{{ self.title() | trim }}</div>
+    <div class="app-bar-side end">
+      {% if request.app.state.auth_enabled %}
+      <form method="post" action="/logout"><button class="app-bar-btn text" type="submit" aria-label="나가기(로그아웃)">나가기</button></form>
+      {% endif %}
+    </div>
+  </header>
   <main>
     {% block content %}{% endblock %}
   </main>
+  {# 앱뷰: 아래 탭 바 #}
+  <nav class="tab-bar" aria-label="앱 화면">
+    <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
+    <a href="/inbox" {% if active == 'inbox' %}aria-current="page"{% endif %}>결재함</a>
+    <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
+    <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
+  </nav>
   <script src="/static/charts.js" defer></script>
   <script src="/static/forms.js" defer></script>
 </body>
