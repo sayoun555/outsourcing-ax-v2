@@ -14,6 +14,7 @@ from typing import Final
 
 from bs4 import Tag
 
+from oax.domain.budget import budget_ceiling_won
 from oax.domain.job import Site
 from oax.domain.listing import (
     CustomQuestion,
@@ -29,7 +30,7 @@ from oax.infrastructure.collectors.base import (
     ListPage,
     LoginRequiredError,
 )
-from oax.infrastructure.collectors.html import block_text, first_match, inline_text, parse_html
+from oax.infrastructure.collectors.html import block_text, inline_text, parse_html
 
 BASE_URL: Final = "https://www.wishket.com"
 LIST_URL: Final = f"{BASE_URL}/project/"
@@ -43,8 +44,15 @@ LOGGED_IN_SELECTOR: Final = (
 """로그인한 화면에만 있는 요소(v1 scraper.py의 확인 셀렉터와 auth.py의 로그인 확인 셀렉터를
 합침). `.user-profile-img`는 뺐다: 로그아웃한 첫 화면에도 4개 있어(파트너 사진 등, 2026-11-25 실제
 사이트 확인) 로그인을 건너뛰고 상세가 가려졌다. 로그아웃 링크는 로그인한 화면에만 있다."""
-APPLY_BUTTON_SELECTOR: Final = ".btn-apply-project, .btn-wishket-apply, a[href*='/proposal/apply']"
-"""상세의 지원 단추. `.submit-btn`은 폼의 제출 단추에도 붙어 뺐다(ADR-072)."""
+APPLY_PATH: Final = "/proposal/apply/"
+"""지원 폼 주소의 끝. 상세의 "프로젝트 지원하기"가 `<공고 주소>/proposal/apply/`로 가는 링크다."""
+APPLY_FORM_SELECTOR: Final = "form#project_apply_form"
+
+
+def apply_url(job_url: str) -> str:
+    """공고 주소 → 지원 폼 주소(www.wishket.com 쪽. 상세는 project.wishket.com으로 넘어간다)."""
+    return job_url.rstrip("/") + APPLY_PATH
+
 
 _PROJECT_PATH = re.compile(r"/project/(?P<number>\d+)/")
 _PERIOD_SELECTORS = (
@@ -56,20 +64,10 @@ _PERIOD_SELECTORS = (
     ".duration",
 )
 _PERIOD_UNITS = ("일", "개월", "주")
-_DESCRIPTION_SELECTORS = (
-    ".project-description-box",
-    ".project-description",
-    "[class*='description-box']",
-    "#description",
-)
-_SKILL_SELECTORS = (
-    ".project-detail .skill-tag",
-    ".project-skill-wrap .skill-tag",
-    ".project-skill-tag",
-)
-_DEADLINE_SELECTORS = (".condition-title", ".project-condition", "[class*='deadline']")
-_DEADLINE_LABEL = "모집 마감일"
 _MAX_SKILL_CHARS = 40
+_PROJECT_TYPE_SELECTOR = ".project-type-mark"
+"""목록 칸의 공고 종류 표시("외주" · "기간제", 2026-11 확인)."""
+_TERM_CONTRACT_TYPE = "기간제"
 
 # 거르기(v1 filters.py). 단순히 "BOOST" 글자만으로는 거르지 않는다: 홍보 버튼이 일반 공고에도 있다.
 _PRIVATE_BADGE_SELECTOR = (
@@ -94,29 +92,6 @@ _APPLIED_PHRASES = ("프로젝트 지원 완료", "지원 완료", "지원완료
 _APPLIED_BADGE_SELECTOR = (
     ".badge-applied, [class*='applied'], [class*='submitted'], .status-applied, .btn-applied"
 )
-
-# 지원 폼에서 추가 질문이 아닌 기본 칸(v1 scraper.py의 skip_keywords).
-_STANDARD_FORM_LABELS = (
-    "지원 금액",
-    "진행 기간",
-    "포트폴리오",
-    "제안 내용",
-    "예상 금액",
-    "예상 기간",
-)
-
-# 의뢰인 정보(v1 parser.extract_client_info_from_source). 페이지 원문 HTML에서 찾는다.
-_CLIENT_COUNTS = {
-    "projects_registered": "프로젝트 등록",
-    "projects_contracted": "계약한 프로젝트",
-    "projects_ongoing": "진행 중인 프로젝트",
-    "projects_completed": "완료한 프로젝트",
-}
-_CLIENT_RATING = re.compile(
-    r"client-rating-point[^>]*>\s*(?P<rating>\d+(?:\.\d+)?)\s*<span[^>]*>\s*\((?P<count>\d+)\)"
-)
-_CLIENT_CONTRACT_RATE = re.compile(r"프로젝트 계약률</p>\s*<p[^>]*>\s*(?P<value>\d+)\s*%")
-_CLIENT_TOTAL_AMOUNT = re.compile(r"누적 완료 금액</p>\s*<p[^>]*>\s*(?P<value>[\d,]+)\s*만원")
 
 
 class WishketParser:
@@ -212,6 +187,8 @@ def list_skip_reason(box: Tag, *, title: str, price_text: str | None) -> SkipRea
     contract_reason = contract_skip_reason(title=title, price_text=price_text)
     if contract_reason is not None:
         return contract_reason
+    if inline_text(box.select_one(_PROJECT_TYPE_SELECTOR)) == _TERM_CONTRACT_TYPE:
+        return SkipReason.TERM_CONTRACT
     if _is_private(box, box_text, price_text):
         return SkipReason.PRIVATE
     if _is_closed(box, box_text):
@@ -254,7 +231,31 @@ def _is_applied(box: Tag, box_text: str) -> bool:
     )
 
 
-# 상세
+# 상세(2026-11 개편 화면, ADR-088): project.wishket.com의 Next.js 화면이다. 클래스 이름은
+# Tailwind 유틸리티라 자주 바뀌므로, 화면에 보이는 제목 글 · 접근성 역할(role) · data-testid ·
+# id처럼 덜 바뀌는 표시를 기준으로 읽는다.
+
+_HERO_SELECTOR: Final = ".grid-in-hero"
+_SUMMARY_SELECTOR: Final = ".grid-in-summary"
+_DETAIL_SELECTOR: Final = "#main-project-detail"
+DETAIL_READY_SELECTOR: Final = "#main-project-detail, .grid-in-hero"
+_SKILL_CHIP_SELECTOR: Final = "[data-testid='design-system-skill-chip']"
+_SKILL_EXPERIENCE = re.compile(r"\s*·\s*(?:\d+\s*~\s*\d+\s*년|\d+\s*년\s*이상|경력\s*무관)\s*$")
+"""기간제 공고의 기술 칩 "Airflow · 2~15년"에서 뒤의 경력 범위."""
+_DESCRIPTION_HEADING: Final = "업무 내용"
+_CORE_TASKS_HEADING: Final = "핵심 과업"
+_CLIENT_HEADING: Final = "클라이언트 거래 이력"
+_SUMMARY_LABELS: Final = (
+    "예상 금액",
+    "월 금액",
+    "예상 기간",
+    "예상 시작일",
+    "근무 시작일",
+    "근무 위치",
+    "경력",
+)
+"""요약 칸(이름 옆에 값 하나)에서 조건으로 읽는 이름. 금액 · 기간은 목록에서도 읽지만, 상세에만
+있는 시작일 · 근무 위치와 함께 결재 화면에 보인다."""
 
 
 def is_logged_in(html: str) -> bool:
@@ -280,8 +281,7 @@ def parse_detail_page(html: str, *, today: date) -> ListingDetail:
     document = parse_html(html)
     if document.select_one(LOGGED_IN_SELECTOR) is None:
         raise LoginRequiredError("위시켓 상세가 로그인하지 않은 화면이다")
-    description_element = first_match(document, _DESCRIPTION_SELECTORS)
-    description = block_text(description_element) if description_element is not None else ""
+    description = _description(document)
     if not description:
         raise ListingPageError("위시켓 상세에서 본문을 찾지 못했다(셀렉터 확인 필요)")
     if _is_blurred(description):
@@ -292,111 +292,324 @@ def parse_detail_page(html: str, *, today: date) -> ListingDetail:
         meta=ListingMeta(
             skills=_skills(document),
             conditions=_conditions(document),
-            client_info=parse_client_info(html),
+            client_info=_client_info(document),
         ),
     )
 
 
+def _heading(root: Tag, title: str) -> Tag | None:
+    """제목 글이 title인 h2 · h3 · h4."""
+    for heading in root.find_all(["h2", "h3", "h4"]):
+        if inline_text(heading) == title:
+            return heading
+    return None
+
+
+def _description(document: Tag) -> str:
+    """ "프로젝트 상세"의 "업무 내용" 칸 글(제목 줄은 뺀다). 칸 제목이 없으면 프로젝트 상세
+    전체다."""
+    detail = document.select_one(_DETAIL_SELECTOR)
+    if detail is None:
+        return ""
+    heading = _heading(detail, _DESCRIPTION_HEADING)
+    block = heading.parent if heading is not None else None
+    if heading is None or block is None:
+        return block_text(detail)
+    lines = block_text(block).split("\n")
+    if lines and lines[0] == _DESCRIPTION_HEADING:
+        lines = lines[1:]
+    return "\n".join(lines)
+
+
 def _deadline(document: Tag, today: date) -> date | None:
-    """ "모집 마감일"이 붙은 요소에서 먼저 찾고, 없으면 페이지 글 전체에서 찾는다(v1 순서)."""
-    for selector in _DEADLINE_SELECTORS:
-        for element in document.select(selector):
-            text = inline_text(element) or ""
-            if _DEADLINE_LABEL in text:
-                found = read_site_date(text.split(_DEADLINE_LABEL, 1)[1], today=today)
-                if found is not None:
-                    return found
-    page_text = inline_text(document) or ""
-    match = re.search(r"모집\s*마감일[:\s]*(?P<rest>.{0,40})", page_text)
-    if match is not None:
-        return read_site_date(match["rest"], today=today)
+    """머리 칸의 "모집 마감일: 2026.12.09."에서 먼저 찾고, 없으면 페이지 글 전체에서 찾는다."""
+    for root in (document.select_one(_HERO_SELECTOR), document):
+        text = inline_text(root) or ""
+        match = re.search(r"모집\s*마감일[:\s]*(?P<rest>.{0,40})", text)
+        if match is not None:
+            found = read_site_date(match["rest"], today=today)
+            if found is not None:
+                return found
     return None
 
 
 def _skills(document: Tag) -> tuple[str, ...]:
-    for selector in _SKILL_SELECTORS:
-        tags = [inline_text(tag) for tag in document.select(selector)]
-        skills = [tag for tag in tags if tag is not None and len(tag) <= _MAX_SKILL_CHARS]
-        if skills:
-            return tuple(dict.fromkeys(skills))
-    return ()
+    """요약 칸의 기술 칩. 아래 "유사 프로젝트"의 칩은 다른 공고 것이라 읽지 않는다. 외주 공고는
+    칩이 없는 경우가 많다(비어 있으면 빈 값)."""
+    summary = document.select_one(_SUMMARY_SELECTOR)
+    if summary is None:
+        return ()
+    skills = []
+    for chip in summary.select(_SKILL_CHIP_SELECTOR):
+        text = inline_text(chip)
+        if text is None:
+            continue
+        skill = _SKILL_EXPERIENCE.sub("", text).strip()
+        if skill and len(skill) <= _MAX_SKILL_CHARS:
+            skills.append(skill)
+    return tuple(dict.fromkeys(skills))
 
 
 def _conditions(document: Tag) -> tuple[tuple[str, str], ...]:
+    """요약 칸의 값(예상 금액 · 기간 · 시작일 · 근무 위치), 핵심 과업, 그리고 요약 · 프로젝트 상세의
+    표(role=rowheader · cell 짝: 수행 · 협업 조건, 진행 고려 사항, 미팅, 근무 환경, 모집 요건)."""
+    rows: list[tuple[str, str]] = []
+    summary = document.select_one(_SUMMARY_SELECTOR)
+    if summary is not None:
+        rows += _labelled_values(summary)
+        tasks = _core_tasks(summary)
+        if tasks:
+            rows.append((_CORE_TASKS_HEADING, tasks))
+    for root in (summary, document.select_one(_DETAIL_SELECTOR)):
+        if root is not None:
+            rows += _table_rows(root)
+    return tuple(dict.fromkeys(rows))
+
+
+def _labelled_values(root: Tag) -> list[tuple[str, str]]:
+    """이름 글 하나와 값 하나가 나란히 있는 요약 칸. 이름 요소의 바로 다음 형제가 값이다."""
+    found = []
+    for label in _SUMMARY_LABELS:
+        for element in root.find_all("span"):
+            if inline_text(element) != label:
+                continue
+            value_element = element.find_next_sibling()
+            value = inline_text(value_element) if isinstance(value_element, Tag) else None
+            # 기간제 요약은 이름 줄과 값 줄이 따로 있어 다음 형제가 또 이름이다. 그런 칸은 읽지
+            # 않는다.
+            if value is not None and value not in _SUMMARY_LABELS:
+                found.append((label, value))
+                break
+    return found
+
+
+def _core_tasks(summary: Tag) -> str | None:
+    """핵심 과업 목록(번호와 글이 따로 있는 줄)을 "1. … / 2. …"로."""
+    title = summary.find(
+        string=lambda text: text is not None and text.strip() == _CORE_TASKS_HEADING
+    )
+    container = title.parent.parent if title is not None and title.parent is not None else None
+    if container is None:
+        return None
+    lines = block_text(container).split("\n")[1:]
+    tasks = []
+    index = 0
+    while index < len(lines):
+        if lines[index].isdigit() and index + 1 < len(lines):
+            tasks.append(f"{lines[index]}. {lines[index + 1]}")
+            index += 2
+        else:
+            index += 1
+    return " / ".join(tasks) or None
+
+
+def _table_rows(root: Tag) -> list[tuple[str, str]]:
     rows = []
-    for row in document.select(".project-detail-condition-row"):
-        label = inline_text(row.select_one(".condition-label"))
-        value = inline_text(row.select_one(".condition-data"))
-        if label is not None and value is not None:
+    for row in root.select("[role='row']"):
+        label = inline_text(row.select_one("[role='rowheader']"))
+        cells = [inline_text(cell) for cell in row.select("[role='cell']")]
+        value = " ".join(cell for cell in cells if cell)
+        if label is not None and value:
             rows.append((label, value))
-    return tuple(rows)
+    return rows
+
+
+# 의뢰인 정보: "클라이언트 거래 이력" 칸의 "이름 - - - 값" 줄들. 아이디(가린 것)는 읽지 않는다(S9).
+_CLIENT_COUNTS: Final = {
+    "프로젝트 등록": "projects_registered",
+    "계약한 프로젝트": "projects_contracted",
+    "진행 중 프로젝트": "projects_ongoing",
+    "진행 중인 프로젝트": "projects_ongoing",
+    "완료한 프로젝트": "projects_completed",
+}
+_CLIENT_CONTRACT_RATE: Final = "프로젝트 계약률"
+_CLIENT_TOTAL_AMOUNT: Final = "누적 완료 금액"
+_CLIENT_RATING = re.compile(r"(?P<rating>\d+(?:\.\d+)?)\s*\(\s*(?P<count>\d+)\s*\)")
+_LEADING_NUMBER = re.compile(r"\d[\d,]*")
 
 
 def parse_client_info(html: str) -> dict[str, bool | int | float]:
     """의뢰인의 인증 · 평점 · 프로젝트 건수 · 계약률 · 누적 완료 금액(만 원). 찾은 것만 넣는다."""
+    return _client_info(parse_html(html))
+
+
+def _client_info(document: Tag) -> dict[str, bool | int | float]:
     info: dict[str, bool | int | float] = {}
-    if "인증 완료" in html or "인증완료" in html:
+    heading = _heading(document, _CLIENT_HEADING)
+    section = (
+        heading.find_parent(lambda tag: "프로젝트 등록" in tag.get_text())
+        if heading is not None
+        else None
+    )
+    if section is None:
+        return info
+    text = inline_text(section) or ""
+    if "인증 완료" in text or "인증완료" in text:
         info["verified"] = True
-    if "평가 우수" in html or "평가우수" in html:
+    if "평가 우수" in text or "평가우수" in text:
         info["excellent_rating"] = True
-    rating = _CLIENT_RATING.search(html)
+    rating = _CLIENT_RATING.search(text)
     if rating is not None:
         info["rating"] = float(rating["rating"])
         info["review_count"] = int(rating["count"])
-    for key, label in _CLIENT_COUNTS.items():
-        count = re.search(re.escape(label) + r"</p>\s*<p[^>]*>\s*(?P<value>\d+)\s*건", html)
-        if count is not None:
-            info[key] = int(count["value"])
-    contract_rate = _CLIENT_CONTRACT_RATE.search(html)
-    if contract_rate is not None:
-        info["contract_rate_percent"] = int(contract_rate["value"])
-    total_amount = _CLIENT_TOTAL_AMOUNT.search(html)
-    if total_amount is not None:
-        info["completed_amount_10k_won"] = int(total_amount["value"].replace(",", ""))
+    for label, value in _client_stats(section):
+        if label in _CLIENT_COUNTS and (number := _LEADING_NUMBER.search(value)):
+            info[_CLIENT_COUNTS[label]] = int(number.group().replace(",", ""))
+        elif label == _CLIENT_CONTRACT_RATE and (number := _LEADING_NUMBER.search(value)):
+            info["contract_rate_percent"] = int(number.group().replace(",", ""))
+        elif label == _CLIENT_TOTAL_AMOUNT:
+            won = budget_ceiling_won([value])
+            if won is not None:
+                info["completed_amount_10k_won"] = won // 10_000
     return info
 
 
-# 마감 확인
+def _client_stats(section: Tag) -> list[tuple[str, str]]:
+    """이름 span과 같은 줄 끝의 값 span."""
+    labels = set(_CLIENT_COUNTS) | {_CLIENT_CONTRACT_RATE, _CLIENT_TOTAL_AMOUNT}
+    found = []
+    for element in section.find_all("span"):
+        label = inline_text(element)
+        if label not in labels or element.parent is None:
+            continue
+        spans = element.parent.find_all("span", recursive=False)
+        value = inline_text(spans[-1]) if len(spans) >= 2 else None
+        if value is not None and value != label:
+            found.append((label, value))
+    return found
 
 
-_CLOSED_PAGE_PHRASES = ("마감된 프로젝트", "종료된 프로젝트")
+# 마감 확인(2026-11 화면, ADR-088): 상세 머리 칸(.grid-in-hero)의 첫 표시가 "모집 중"이면 열려 있고,
+# 마감된 공고는 "모집 마감"이다(2026-11-26 실제 사이트 확인). 머리 칸에는 날짜 이름 "모집 마감일"도
+# 있어 그 글은 빼고 본다. 머리 칸이 없으면(접근 제한으로 목록에 돌려보내짐 · 점검 화면) 마감인지
+# 몰라 닫지 않고 건너뛴다. 마감은 되돌릴 수 없는 끝 상태다(ADR-072).
+
+
+_CLOSED_STATUSES = ("모집 마감", "모집 완료", "모집완료", "계약 완료")
+_DEADLINE_LABEL = "모집 마감일"
 _ERROR_PAGE_SELECTOR = ".error-page, .not-found"
-_SITE_CHROME = "nav, header, footer, aside"
-"""모든 화면에 붙는 메뉴 · 머리 · 꼬리. "종료된 프로젝트" 같은 메뉴 글이 있어 마감 표시를 찾을 때
-뺀다(ADR-072)."""
 
 
 def closed_reason(html: str) -> str | None:
-    """상세 페이지가 마감을 보이면 그 이유(v1 scraper.fetch_single_wishket_project의 판정). 열려
-    있으면 None이다. 삭제는 응답 코드(404 · 410)로만 본다. 오류 화면(.error-page)은 점검 · 일시
-    오류일 수 있어 닫지 않고 ListingPageError로 건너뛴다(ADR-072)."""
+    """상세 페이지가 마감을 보이면 그 이유, 열려 있으면 None이다. 삭제는 응답 코드(404 · 410)로만
+    본다. 오류 화면 · 머리 칸이 없는 화면은 ListingPageError로 건너뛴다."""
     document = parse_html(html)
     if document.select_one(_ERROR_PAGE_SELECTOR) is not None:
         raise ListingPageError("위시켓이 오류 화면을 보였다(삭제인지 일시 오류인지 몰라 건너뜀)")
-    for chrome in document.select(_SITE_CHROME):
-        chrome.decompose()
-    text = inline_text(document) or ""
-    if any(phrase in text for phrase in _CLOSED_PAGE_PHRASES):
+    hero = document.select_one(_HERO_SELECTOR)
+    if hero is None:
+        raise ListingPageError("위시켓 상세 화면이 아니다(접근 제한 · 점검일 수 있어 건너뜀)")
+    text = (inline_text(hero) or "").replace(_DEADLINE_LABEL, "")
+    if any(status in text for status in _CLOSED_STATUSES):
         return "마감된 공고"
     return None
 
 
-# 지원 폼
+# 지원 폼(2026-11 화면, ADR-088): 제목이 붙은 묶음(.form-group-light > .form-group-title)들이고,
+# 필수 묶음은 제목 끝에 "*"가 있다. "클라이언트의 질문" 묶음 안에는 질문 글(.form-input-question-
+# guide)과 그 답 칸(section 안의 textarea)이 차례로 반복된다. 답 칸은 모두
+# name="pre_question_answer"라 "pre_question_answer#0"처럼 순번을 붙여 구분한다.
+
+_FORM_SECTION_SELECTOR: Final = ".form-group-light"
+_FORM_SECTION_TITLE_SELECTOR: Final = ".form-group-title"
+_QUESTION_GUIDE_SELECTOR: Final = ".form-input-question-guide"
+_QUESTION_FIELD_SELECTOR: Final = "textarea[name], input[type='text'][name]"
+_REQUIRED_MARK: Final = "*"
+_INDEXED_FIELD = re.compile(r"^(?P<name>.+)#(?P<index>\d+)$")
+
+KNOWN_FORM_SECTIONS: Final = frozenset(
+    {
+        # 외주
+        "지원 금액",
+        "지원 기간",
+        "클라이언트의 질문",
+        "지원 내용",
+        "데모 URL",
+        "관련 포트폴리오",
+        "관련 포트폴리오 선택",
+        "관련 포트폴리오 설명",
+    }
+)
+"""자동 지원이 채울 줄 아는 묶음. 여기 없는 필수 묶음이 보이면 제출하지 않는다(ADR-088)."""
+
+
+def question_field_name(name: str, index: int | None) -> str:
+    return name if index is None else f"{name}#{index}"
+
+
+def split_question_field(field_name: str) -> tuple[str, int | None]:
+    """ "pre_question_answer#1" → ("pre_question_answer", 1). 순번이 없으면 (이름, None)."""
+    match = _INDEXED_FIELD.match(field_name)
+    if match is None:
+        return field_name, None
+    return match["name"], int(match["index"])
 
 
 def parse_apply_form(html: str) -> tuple[CustomQuestion, ...]:
-    """지원 폼의 추가 질문. 금액 · 기간 · 포트폴리오 · 제안 내용 같은 기본 칸은 뺀다."""
+    """지원 폼의 클라이언트 질문. 금액 · 기간 · 지원 내용 · 포트폴리오 같은 기본 칸은 질문이
+    아니다."""
+    document = parse_html(html)
+    form = document.select_one(APPLY_FORM_SELECTOR) or document
     questions: list[CustomQuestion] = []
-    for group in parse_html(html).select(".form-group"):
-        label = inline_text(group.select_one("label"))
-        if label is None or any(standard in label for standard in _STANDARD_FORM_LABELS):
+    for guide in form.select(_QUESTION_GUIDE_SELECTOR):
+        label = inline_text(guide)
+        field_element = _answer_field(guide)
+        if label is None or field_element is None:
             continue
-        field_element = group.select_one("textarea, input[type='text']")
-        if field_element is None:
-            continue
-        name = field_element.get("name") or field_element.get("id")
+        name = field_element.get("name")
         if not isinstance(name, str) or not name:
             continue
-        required = field_element.has_attr("required") or "필수" in label
-        questions.append(CustomQuestion(label=label, field_name=name, required=required))
+        same_name = form.select(f"[name='{name}']") if "'" not in name else [field_element]
+        # Tag의 == 는 내용이 같으면 참이라(빈 답 칸들은 모두 같다) 위치는 "is"로 찾는다.
+        index = (
+            next(i for i, element in enumerate(same_name) if element is field_element)
+            if len(same_name) > 1
+            else None
+        )
+        required = label.endswith(_REQUIRED_MARK) or field_element.has_attr("required")
+        limit = field_element.get("maxlength")
+        questions.append(
+            CustomQuestion(
+                label=label.removesuffix(_REQUIRED_MARK).strip(),
+                field_name=question_field_name(name, index),
+                required=required,
+                max_chars=int(limit) if isinstance(limit, str) and limit.isdigit() else None,
+            )
+        )
     return tuple(questions)
+
+
+def _answer_field(guide: Tag) -> Tag | None:
+    """질문 글 바로 뒤 묶음(section)의 답 칸. 다음 질문 글을 넘어가서 찾지 않는다."""
+    for sibling in guide.find_next_siblings():
+        if not isinstance(sibling, Tag):
+            continue
+        if _QUESTION_GUIDE_SELECTOR.lstrip(".") in (sibling.get("class") or []):
+            return None
+        found = sibling.select_one(_QUESTION_FIELD_SELECTOR)
+        if found is not None:
+            return found
+    return None
+
+
+def form_sections(html: str) -> tuple[tuple[str, bool], ...]:
+    """지원 폼 묶음들의 (제목, 필수인가). 제목 끝의 "*"는 떼어 낸다."""
+    document = parse_html(html)
+    form = document.select_one(APPLY_FORM_SELECTOR) or document
+    sections = []
+    for section in form.select(_FORM_SECTION_SELECTOR):
+        title = inline_text(section.select_one(_FORM_SECTION_TITLE_SELECTOR))
+        if title is None:
+            continue
+        required = title.endswith(_REQUIRED_MARK)
+        sections.append((title.removesuffix(_REQUIRED_MARK).strip(), required))
+    return tuple(sections)
+
+
+def unknown_required_sections(html: str) -> tuple[str, ...]:
+    """자동 지원이 채울 줄 모르는 필수 묶음 제목들. 비어 있어야 제출한다."""
+    return tuple(
+        title
+        for title, required in form_sections(html)
+        if required and title not in KNOWN_FORM_SECTIONS
+    )

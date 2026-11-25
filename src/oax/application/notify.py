@@ -1,14 +1,24 @@
-"""알림 글 만들기와 보내기(설계 E10 · A-R24 · S9, ADR-066).
+"""알림 글 만들기와 보내기(설계 E10 · A-R24 · S9, ADR-066 · ADR-089).
 
-알림에는 공고 제목 · 사이트 · 적합도 · 상태 · 로컬 결재 화면 주소만 넣는다. 공고 본문과 고객
-연락처는 넣지 않는다. 제목에 전화번호 · 이메일 꼴이 있으면 제목 대신 공고 번호를 쓴다.
+v1 디스코드 알림(`n8n/workflows/auto-ai-proposal.json`의 "디스코드 알림": 제목 · 적합도 · 예산 ·
+기간 · 카테고리 · AI 요약 · 링크)을 따르되, 사이트 정보(예산 · 기간 · 마감 · 카테고리 · 원문 링크)를
+먼저 쓰고 우리 정보(적합도 · AI 요약 · 결재 화면 링크)를 뒤에 쓴다(사람 결정: "내용이 너무 생략",
+"위시켓 링크도 안 달려 있고", "사이트 정보가 먼저", "너무 안 많아도 돼 v1을 참고하면 돼", ADR-089).
+공고 본문은 넣지 않는다.
+
+디스코드에 나간 글은 지울 수 없다(ADR-073). 그래서
+- 연락처(전화 · 이메일) 꼴이 있는 글은 넣지 않는다. 제목이면 공고 번호로 바꾸고, 다른 칸이면 뺀다.
+- 손으로 등록한 공고(사이트 정보 없음)는 제목 대신 번호만 쓴다(본문 첫 줄을 쓰지 않는다).
+- 사이트 글의 마크다운 기호 · 대괄호는 링크나 서식이 되지 않게 막는다.
 
 보내는 쪽(디스코드)이 없거나 실패해도 흐름은 그대로 간다. 보낸 결과만 돌려준다.
 """
 
-from collections.abc import Iterable, Sequence
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from datetime import date
+from typing import Any, Protocol
 
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -28,7 +38,17 @@ SITE_LABELS = {"wishket": "위시켓", "freemoa": "프리모아"}
 NEW_JOBS_HEADING = "새 공고"
 APPROVAL_HEADING = "결재 필요"
 MAX_LINES = 10
-MAX_TITLE_CHARS = 60
+"""한 번에 메시지로 보내는 공고 수. 넘는 공고는 마지막 메시지에 수로만 적는다. 디스코드 웹훅은
+채널에 분당 30개 안팎만 받는다."""
+MAX_TITLE_CHARS = 100
+MAX_FIELD_CHARS = 200
+MAX_SUMMARY_CHARS = 600
+"""AI 요약(2~3문장, ADR-045)은 v1처럼 끝까지 보인다. 이 길이는 이상한 출력만 막는다."""
+SEND_GAP_SECONDS = 0.5
+"""메시지를 여러 개 보낼 때 사이 간격(디스코드 웹훅 속도 제한)."""
+_MARKDOWN = str.maketrans(
+    {"[": "［", "]": "］", "*": "＊", "_": "＿", "~": "～", "`": "'", "|": "｜"}
+)
 
 
 class Notifier(Protocol):
@@ -41,16 +61,51 @@ class JobLine:
     site: str
     title: str
     score: float | None
+    url: str | None = None
+    price_text: str | None = None
+    period_text: str | None = None
+    deadline: date | None = None
+    category: str | None = None
+    summary: str | None = None
+
+
+def _plain(text: str, limit: int = MAX_FIELD_CHARS) -> str:
+    """사이트 글 한 줄: 공백을 줄이고, 마크다운 기호 · 대괄호를 막고, 길면 자른다."""
+    text = " ".join(text.split()).translate(_MARKDOWN)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def safe_title(job_id: int, title: str | None) -> str:
-    """사이트 제목만 보낸다. 손으로 넣은 공고(제목 없음)는 본문 첫 줄 대신 "공고 #번호"다.
-    디스코드에 나간 글은 지울 수 없다(E10 · ADR-066 · ADR-073). 대괄호는 링크 꼴이 되지 않게
-    막는다."""
+    """사이트 제목만 보낸다. 손으로 넣은 공고(제목 없음)는 본문 첫 줄 대신 "공고 #번호"다."""
     if not title or contains_contact(title):
         return f"공고 #{job_id}"
-    title = " ".join(title.split()).replace("[", "［").replace("]", "］")
-    return title if len(title) <= MAX_TITLE_CHARS else title[: MAX_TITLE_CHARS - 1] + "…"
+    return _plain(title, MAX_TITLE_CHARS)
+
+
+def _safe(text: str | None, limit: int = MAX_FIELD_CHARS) -> str | None:
+    if not text or contains_contact(text):
+        return None
+    return _plain(text, limit)
+
+
+def _site_url(url: str | None) -> str | None:
+    return url if url and url.startswith(("https://", "http://")) else None
+
+
+def _job_line(job: Job, score: float | None) -> JobLine:
+    meta: Mapping[str, Any] = job.source_meta or {}
+    return JobLine(
+        job_id=job.id,
+        site=job.site,
+        title=safe_title(job.id, job.title),
+        score=score,
+        url=_site_url(job.url) if meta else None,
+        price_text=_safe(meta.get("price_text")),
+        period_text=_safe(meta.get("period_text")),
+        deadline=job.deadline,
+        category=_safe(meta.get("category")),
+        summary=_safe(job.summary, MAX_SUMMARY_CHARS),
+    )
 
 
 def load_job_lines(engine: Engine, job_ids: Iterable[int]) -> list[JobLine]:
@@ -66,26 +121,53 @@ def load_job_lines(engine: Engine, job_ids: Iterable[int]) -> list[JobLine]:
                 )
             ).all()
         )
-        return [
-            JobLine(job.id, job.site, safe_title(job.id, job.title), scores.get(job.id))
-            for job in jobs
-        ]
+        return [_job_line(job, scores.get(job.id)) for job in jobs]
 
 
-def _line(line: JobLine, base_url: str) -> str:
-    score = "" if line.score is None else f" · 적합도 {round(line.score)}"
+def _block(heading: str, line: JobLine, base_url: str, today: date) -> str:
+    """공고 하나 = 메시지 하나. v1 디스코드 화면처럼 인용 칸에 큰 제목과 링크, 그 아래 코드 상자에
+    항목을 둔다. 코드 상자 안에는 굵게(**) 표시를 쓰지 않는다(글자 그대로 보인다). 사이트 정보
+    (예산 · 기간 · 마감 · 카테고리)를 먼저, 우리 정보(적합도 · AI 요약)를 뒤에 둔다(사람 결정:
+    "각 공고 마다 분리되게", "이렇게 깔끔하게 분리해 중간 ** 이건 없어도 된다", ADR-089)."""
     site = SITE_LABELS.get(line.site, line.site)
-    return f"- [{site}] {line.title}{score} — {base_url}/jobs/{line.job_id}"
+    rows = [f"> -# {heading} · {site}", f"> # {line.title}"]
+    if line.url:
+        rows.append(f"> {site} : 🔗 <{line.url}>")
+    rows.append(f"> 결재 : 🔗 <{base_url}/jobs/{line.job_id}>")
+    items = []
+    if line.price_text:
+        items.append(f"💰 예산: {line.price_text}")
+    if line.period_text:
+        items.append(f"⏱️ 기간: {line.period_text}")
+    if line.deadline is not None:
+        days = (line.deadline - today).days
+        items.append(f"📅 마감: {line.deadline:%Y-%m-%d}" + (f" (D-{days})" if days >= 0 else ""))
+    if line.category:
+        items.append(f"📂 카테고리: {line.category}")
+    if line.score is not None:
+        items.append(f"🎯 적합도 점수: {round(line.score)}점")
+    if line.summary:
+        items += ["", "📝 AI 요약:", line.summary]
+    if items:
+        rows += ["```", *items, "```"]
+    return "\n".join(rows)
 
 
-def compose(heading: str, lines: Sequence[JobLine], base_url: str) -> str | None:
-    """알림 한 개. 줄이 없으면 None(보내지 않음). 10줄이 넘으면 나머지는 수로만 적는다."""
+def compose(
+    heading: str, lines: Sequence[JobLine], base_url: str, *, today: date | None = None
+) -> list[str]:
+    """알림 메시지들: 공고마다 메시지 하나. 줄이 없으면 빈 목록(보내지 않음). MAX_LINES가 넘는
+    공고는 마지막 메시지 하나에 수로만 적는다."""
     if not lines:
-        return None
-    shown = [_line(line, base_url) for line in lines[:MAX_LINES]]
+        return []
+    today = today or date.today()
+    # 칸마다 길이를 줄여(제목 100자 · 요약 600자 · 나머지 200자) 메시지가 상한을 넘지 않는다.
+    # 글을 자르면 코드 상자 닫는 줄이 잘리므로 메시지를 통째로 자르지 않는다.
+    messages = [_block(heading, line, base_url, today) for line in lines[:MAX_LINES]]
     if len(lines) > MAX_LINES:
-        shown.append(f"- 외 {len(lines) - MAX_LINES}건 — {base_url}/inbox")
-    return "\n".join([f"**{heading}** {len(lines)}건", *shown])
+        rest = len(lines) - MAX_LINES
+        messages.append(f"> {heading} 외 {rest}건 · 결재함 🔗 <{base_url}/inbox>")
+    return messages
 
 
 def notify_jobs(
@@ -94,18 +176,25 @@ def notify_jobs(
     heading: str,
     job_ids: Iterable[int],
     base_url: str,
+    *,
+    pause: Callable[[float], None] = time.sleep,
 ) -> bool | None:
-    """보냈으면 True, 실패면 False, 보낼 것이 없거나 알림이 꺼져 있으면 None이다."""
+    """보냈으면 True, 하나라도 실패면 False, 보낼 것이 없거나 알림이 꺼져 있으면 None이다."""
     if notifier is None:
         return None
     try:
-        content = compose(heading, load_job_lines(engine, job_ids), base_url)
+        messages = compose(heading, load_job_lines(engine, job_ids), base_url)
     except SQLAlchemyError:
         # 알림은 곁가지다. DB를 못 읽어도 수집 · 실행 결과는 그대로 둔다(E10, ADR-073).
         return False
-    if content is None:
+    if not messages:
         return None
-    return notifier.send(content)
+    results = []
+    for index, content in enumerate(messages):
+        if index:
+            pause(SEND_GAP_SECONDS)
+        results.append(notifier.send(content))
+    return all(results)
 
 
 def needing_approval(moved: Iterable[tuple[int, str, str]]) -> list[int]:

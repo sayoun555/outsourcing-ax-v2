@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>프로젝트 찾기</title>
-<script>window.tracking = "목록 스크립트는 글로 읽지 않는다";</script></head>
+<script>window.tracking = "목록 스크립트는 글로 읽지 않는다";</script>
+<script>function replaceFilter(key, value) { window.pageFilter = value; } function search_project() { var d = new URLSearchParams(location.search).get("d") || ""; location.href = "/project/?d=" + d + "&page=" + window.pageFilter; }</script></head>
 <body>
 <header><img class="user-email" alt="내 프로필"></header>
 <button class="btn-sort-box dropdown-opener">정렬</button>

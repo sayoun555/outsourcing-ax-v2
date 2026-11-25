@@ -93,13 +93,20 @@ def questions_of(job: Job) -> tuple[CustomQuestion, ...]:
     meta = job.source_meta or {}
     items = meta.get("custom_questions") or []
     return tuple(
-        CustomQuestion(item["label"], item["field_name"], bool(item["required"])) for item in items
+        CustomQuestion(
+            item["label"],
+            item["field_name"],
+            bool(item["required"]),
+            item.get("max_chars") if isinstance(item.get("max_chars"), int) else None,
+        )
+        for item in items
     )
 
 
 def _render(answer_input: AnswerInput, facts: FactGraph) -> str:
     questions = "\n".join(
-        f"- field_name {question.field_name}{' (필수)' if question.required else ''}: "
+        f"- field_name {question.field_name}{' (필수)' if question.required else ''}"
+        f"{f' (최대 {question.max_chars}자)' if question.max_chars else ''}: "
         f"{question.label}"
         for question in answer_input.questions
     )

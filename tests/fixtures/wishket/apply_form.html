@@ -1,14 +1,27 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>프로젝트 지원</title></head>
 <body>
-<header><img class="user-email" alt="내 프로필"></header>
-<form class="proposal-form">
-  <div class="form-group"><label>지원 금액</label><input type="text" name="budget"></div>
-  <div class="form-group"><label>예상 기간</label><input type="text" name="term"></div>
-  <div class="form-group"><label>제안 내용</label><textarea name="body"></textarea></div>
-  <div class="form-group"><label>포트폴리오 선택</label><input type="checkbox" name="portfolio"></div>
-  <div class="form-group"><label>비슷한 예약 시스템을 만들어 본 경험이 있나요?</label><textarea name="question_1" required></textarea></div>
-  <div class="form-group"><label>유지보수 가능 기간 (선택)</label><input type="text" id="question_2"></div>
-  <div class="form-group"><label>이름 없는 칸</label><input type="text"></div>
+<!-- 2026-11 위시켓 지원 폼(ADR-088)을 줄인 것. 질문 글 뒤에 같은 이름의 답 칸이 반복된다. -->
+<header><a href="/accounts/logout/">로그아웃</a></header>
+<form id="project_apply_form" method="post">
+  <div class="form-group-light"><div class="form-group-title">지원 금액 *</div><input type="text" name="budget"></div>
+  <div class="form-group-light"><div class="form-group-title">지원 기간 *</div><input type="text" name="term"></div>
+  <div class="form-group-light"><div class="form-group-title">클라이언트의 질문 *</div>
+    <div class="form-group-guide">프로젝트 지원자를 대상으로 클라이언트가 직접 작성한 질문입니다.</div>
+    <div class="form-content">
+      <div class="form-input-question-guide mb8"><div class="question-text">비슷한 예약 시스템을 만들어 본 경험이 있나요? *</div></div>
+      <section class="mb24"><div class="ui-textarea-partner"><textarea name="pre_question_answer" maxlength="500"></textarea><span class="helper-text">500자 이내로 작성해 주세요.</span></div></section>
+      <div class="form-input-question-guide mb8"><div class="question-text">유지보수 가능 기간 (선택)</div></div>
+      <section class="mb24"><textarea name="pre_question_answer" maxlength="300"></textarea></section>
+      <div class="form-input-question-guide mb8"><div class="question-text">답 칸이 없는 질문</div></div>
+    </div>
+  </div>
+  <div class="form-group-light"><div class="form-group-title">지원 내용 *</div><textarea id="apply_body" name="body" maxlength="5000"></textarea></div>
+  <div class="form-group-light"><div class="form-group-title">데모 URL</div><input type="text" name="demo_url"></div>
+  <div class="form-group-light"><div class="form-group-title">관련 포트폴리오 *</div>
+    <input type="radio" name="has_related_portfolio" value="True"><input type="radio" name="has_related_portfolio" value="False">
+    <div class="form-group-light indented-form-group"><div class="form-group-title">관련 포트폴리오 선택</div></div>
+    <div class="form-group-light indented-form-group"><div class="form-group-title">관련 포트폴리오 설명</div><textarea name="related_description" maxlength="2000"></textarea></div>
+  </div>
 </form>
 </body></html>

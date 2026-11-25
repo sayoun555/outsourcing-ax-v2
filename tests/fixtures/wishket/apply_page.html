@@ -2,18 +2,34 @@
 <html lang="ko"><head><meta charset="utf-8"><title>프로젝트 지원</title>
 <style>.modal{display:none}.modal.open{display:block}</style></head>
 <body>
-<header><img class="user-email" alt="내 프로필"></header>
-<form id="apply_form" method="post">
-  <div class="form-group"><label>지원 금액</label><input type="text" name="budget"></div>
-  <div class="form-group"><label>예상 기간</label><input type="text" name="term"></div>
-  <div class="form-group"><label>제안 내용</label><textarea id="apply_body" name="body"></textarea></div>
-  <div class="form-group"><label>비슷한 예약 시스템을 만들어 본 경험이 있나요?</label><textarea name="question_1" required></textarea></div>
-  <div class="form-group"><label>관련 포트폴리오</label>
-    <label><input type="radio" name="has_related_portfolio" value="True"> 예</label>
-    <label><input type="radio" name="has_related_portfolio" value="False"> 아니요</label>
-    <button type="button" class="btn-select-related-portfolio" onclick="document.getElementById('portfolio_modal').classList.add('open')">포트폴리오 고르기</button>
-    <input type="hidden" name="portfolios" id="portfolios">
+<!-- 2026-11 위시켓 지원 폼 구조(ADR-088)를 줄인 것: 묶음(.form-group-light)과 제목(.form-group-title, 필수는 끝에 *),
+     클라이언트 질문은 질문 글(.form-input-question-guide) 뒤에 같은 이름(pre_question_answer)의 칸이 반복된다. -->
+<header><a href="/accounts/logout/">로그아웃</a></header>
+<form id="project_apply_form" method="post">
+  <div class="form-group-light"><div class="form-group-title">지원 금액 *</div>
+    <input type="text" name="budget"></div>
+  <div class="form-group-light"><div class="form-group-title">지원 기간 *</div>
+    <input type="text" name="term"></div>
+  <div class="form-group-light"><div class="form-group-title">클라이언트의 질문 *</div>
+    <div class="form-content">
+      <div class="form-input-question-guide mb8"><div class="question-text">비슷한 예약 시스템을 만들어 본 경험이 있나요? *</div></div>
+      <section class="mb24"><textarea name="pre_question_answer" maxlength="500"></textarea></section>
+      <div class="form-input-question-guide mb8"><div class="question-text">유지보수 가능 기간은? *</div></div>
+      <section class="mb24"><textarea name="pre_question_answer" maxlength="500"></textarea></section>
+    </div>
   </div>
+  <div class="form-group-light"><div class="form-group-title">지원 내용 *</div>
+    <textarea id="apply_body" name="body" maxlength="5000"></textarea></div>
+  <div class="form-group-light"><div class="form-group-title">데모 URL</div>
+    <input type="text" name="demo_url"></div>
+  <div class="form-group-light"><div class="form-group-title">관련 포트폴리오 *</div>
+    <label><input type="radio" name="has_related_portfolio" value="True"> 관련 포트폴리오가 있습니다.</label>
+    <label><input type="radio" name="has_related_portfolio" value="False"> 없습니다.</label>
+    <div class="form-group-light indented-form-group"><div class="form-group-title">관련 포트폴리오 선택</div>
+      <button type="button" class="btn-select-related-portfolio" onclick="document.getElementById('portfolio_modal').classList.add('open')">관련 포트폴리오 선택</button>
+      <input type="hidden" name="portfolios" id="portfolios"></div>
+  </div>
+  <!--EXTRA-->
   <label><input type="checkbox" name="apply_checkbox"> 약관에 동의합니다</label>
   <button type="button" id="proposal_review_btn" onclick="document.getElementById('confirm_modal').classList.add('open')">프로젝트 지원</button>
   <div class="modal" id="confirm_modal"><button type="submit" id="confirm_apply_btn">제출하기</button></div>

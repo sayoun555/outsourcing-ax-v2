@@ -277,3 +277,62 @@ def test_job_with_no_matchable_requirement_shows_no_score(
     html = client(engine, settings).get(f"/jobs/{job_id}").text
 
     assert "점수 없음" in html
+
+
+# 사이트 정보 먼저 · 원문 링크 · 본문 전체(ADR-089)
+
+
+def test_job_page_shows_site_info_and_full_body_before_ai_results(
+    engine: Engine, settings: Settings
+) -> None:
+    body = "■ 배경\n대중교통 데이터를 GTFS로 만든다.\n" + "세부 업무 설명입니다. " * 80
+    with Session(engine) as session, session.begin():
+        job = add_job(
+            session,
+            7,
+            "NEEDS_APPROVAL",
+            title="GTFS 데이터 구축",
+            url="https://www.wishket.com/project/159858/",
+            source_meta={
+                "version": 1,
+                "price_text": "10,000,000원",
+                "period_text": "60일",
+                "category": "개발",
+                "skills": [],
+                "conditions": [{"label": "미팅 주기", "value": "주 1회"}],
+                "client_info": {"projects_registered": 3},
+                "custom_questions": [
+                    {
+                        "label": "GTFS 경험이 있나요?",
+                        "field_name": "pre_question_answer#0",
+                        "required": True,
+                        "max_chars": 500,
+                    }
+                ],
+            },
+        )
+        job.body = body
+        job_id = job.id
+
+    page = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    assert 'href="https://www.wishket.com/project/159858/"' in page
+    assert "위시켓에서 보기" in page
+    assert body.splitlines()[-1].strip() in page  # 본문을 자르지 않는다
+    assert "GTFS 경험이 있나요?" in page and "500자 이내" in page
+    assert page.index("사이트 정보") < page.index("공고 본문") < page.index("적합도")
+
+
+def test_inbox_row_links_to_the_original_listing(engine: Engine, settings: Settings) -> None:
+    with Session(engine) as session, session.begin():
+        add_job(
+            session,
+            8,
+            "NEEDS_APPROVAL",
+            title="원문 있는 공고",
+            url="https://www.wishket.com/project/159830/",
+        )
+
+    page = client(engine, settings).get("/inbox?tab=approval").text
+
+    assert 'href="https://www.wishket.com/project/159830/"' in page

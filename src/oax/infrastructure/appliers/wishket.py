@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page
+from playwright.sync_api import Locator, Page
 
 from oax.application.auto_apply import ApplyForm, ApplyOutcome, OutcomeKind
 from oax.infrastructure.appliers.common import (
@@ -31,8 +31,12 @@ from oax.infrastructure.appliers.common import (
 from oax.infrastructure.collectors.base import CollectError, PageFetchError
 from oax.infrastructure.collectors.browser import BrowserSession
 from oax.infrastructure.collectors.wishket import WishketPages
+from oax.infrastructure.collectors.wishket_html import (
+    APPLY_PATH,
+    split_question_field,
+    unknown_required_sections,
+)
 
-APPLY_PATH = "/proposal/apply/"
 _ALREADY_APPLIED = (
     "button:has-text('지원 취소'), button:has-text('제안서 수정'), a:has-text('제안서 수정'), "
     ":text('이미 지원한')"
@@ -66,6 +70,12 @@ class WishketApplier:
             page.wait_for_selector('input[name="budget"]', timeout=_FORM_READY_MS)
         except PlaywrightError:
             return failed(page, self.screenshots_dir, label, "지원 폼을 찾지 못했다(셀렉터 확인)")
+        # 지원 폼은 공고마다 묶음이 다르다. 채울 줄 모르는 필수 묶음이 있으면 제출하지 않는다
+        # (ADR-088).
+        unknown = unknown_required_sections(page.content())
+        if unknown:
+            reason = "자동 지원이 채울 줄 모르는 필수 칸이 있다: " + ", ".join(unknown)
+            return failed(page, self.screenshots_dir, label, reason)
         try:
             problem = _fill(page, form)
         except PlaywrightError as error:
@@ -111,20 +121,43 @@ def _fill(page: Page, form: ApplyForm) -> str | None:
     body = page.locator("#apply_body")
     if body.count() == 0:
         return "제안서 본문 칸을 찾지 못했다"
-    body.first.fill(form.body)
+    problem = _fill_text(body.first, form.body, "제안서 본문")
+    if problem is not None:
+        return problem
     for field_name, answer in form.custom_answers.items():
-        target = page.locator(
-            f"{attribute_selector('name', field_name)}, {attribute_selector('id', field_name)}"
-        )
-        if target.count() == 0:
+        target = _question_field(page, field_name)
+        if target is None:
             return f"추가 질문 칸을 찾지 못했다: {field_name}"
-        target.first.fill(answer)
+        problem = _fill_text(target, answer, f"추가 질문 {field_name}의 답")
+        if problem is not None:
+            return problem
     problem = _choose_portfolios(page, form.portfolio_numbers)
     if problem is not None:
         return problem
     agreement = page.locator('input[name="apply_checkbox"]')
     if agreement.count() > 0 and not agreement.first.is_checked():
         agreement.first.evaluate("element => element.click()")
+    return None
+
+
+def _question_field(page: Page, field_name: str) -> Locator | None:
+    """질문 칸. "pre_question_answer#1"처럼 순번이 붙은 이름은 같은 name 칸들 가운데 그 순번이다
+    (위시켓 사전 검증 질문은 칸 이름이 모두 같다, ADR-088). 순번이 없으면 name이나 id로 찾는다."""
+    name, index = split_question_field(field_name)
+    candidates = page.locator(attribute_selector("name", name))
+    if index is not None:
+        return candidates.nth(index) if candidates.count() > index else None
+    target = page.locator(f"{attribute_selector('name', name)}, {attribute_selector('id', name)}")
+    return target.first if target.count() > 0 else None
+
+
+def _fill_text(target: Locator, text: str, what: str) -> str | None:
+    """칸의 글자 수 상한(maxlength)을 넘으면 넣지 않고 이유를 돌려준다. 사이트가 잘라 보내거나
+    거부하지 않게, 넘친 글은 사람이 결재 화면에서 줄인다."""
+    limit = target.get_attribute("maxlength")
+    if limit is not None and limit.isdigit() and len(text) > int(limit):
+        return f"{what}이 {len(text)}자로 사이트 상한 {limit}자를 넘는다(결재 화면에서 줄인다)"
+    target.fill(text)
     return None
 
 

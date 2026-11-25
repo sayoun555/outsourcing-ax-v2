@@ -312,7 +312,9 @@ def url(number: int) -> str:
 
 def test_closed_and_deleted_listings_become_over(engine: Engine) -> None:
     open_page = (WISHKET / "detail.html").read_text(encoding="utf-8")
-    closed_page = open_page.replace("<body>", "<body><p>마감된 프로젝트입니다</p>")
+    # 2026-11 화면: 머리 칸의 첫 표시가 "모집 중" → "모집 마감"(ADR-088).
+    closed_page = open_page.replace("<span>모집 중</span>", "<span>모집 마감</span>")
+    assert closed_page != open_page
     with Session(engine) as session, session.begin():
         open_id = add_job(session, 1)
         closed_id = add_job(session, 2)
@@ -364,6 +366,8 @@ def test_closed_and_deleted_listings_become_over(engine: Engine) -> None:
         '<html><body><div class="error-page">잠시 후 다시 시도</div></body></html>',
         # 메뉴 글의 "종료된 프로젝트"는 마감 표시가 아니다.
         '<html><body><nav><a href="/x">종료된 프로젝트</a></nav><p>공고 본문</p></body></html>',
+        # 접근 제한(403)으로 공고 목록에 돌려보내진 화면: 목록 칸의 "모집 마감"을 보고 닫지 않는다.
+        '<html><body><div class="project-info-box">모집 마감</div></body></html>',
     ],
 )
 def test_error_pages_and_menu_words_do_not_close_a_job(engine: Engine, page: str) -> None:

@@ -101,12 +101,17 @@ class BrowserSession:
         error_name = type(last_error).__name__ if last_error is not None else "Error"
         raise PageFetchError(f"{failure_message} ({error_name})") from last_error
 
-    def _goto_once(self, url: str) -> Page:
+    def wait_turn(self) -> None:
+        """페이지를 새로 열기 전에, 지난번 연 때부터 최소 간격이 지나기를 기다린다. 주소 대신 사이트
+        스크립트로 다음 페이지를 여는 경우(위시켓 목록 쪽 넘김)도 이 간격을 지킨다."""
         if self._last_goto is not None:
             remaining = self._min_interval_seconds - (time.monotonic() - self._last_goto)
             if remaining > 0:
                 time.sleep(remaining)
         self._last_goto = time.monotonic()
+
+    def _goto_once(self, url: str) -> Page:
+        self.wait_turn()
         response = self.page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
         status = response.status if response is not None else None
         # 응답 코드를 본다(ADR-072). 점검 · 과부하 화면을 공고 화면으로 읽지 않는다.

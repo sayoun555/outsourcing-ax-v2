@@ -41,10 +41,13 @@ from oax.infrastructure.collectors.sites import site_credentials
 from oax.infrastructure.collectors.wishket import WishketPages, WishketUrls
 from oax.infrastructure.collectors.wishket_html import (
     WishketParser,
+    form_sections,
     parse_apply_form,
     parse_client_info,
     parse_detail_page,
     parse_list_page,
+    split_question_field,
+    unknown_required_sections,
 )
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
@@ -115,8 +118,6 @@ def test_detail_page_reads_description_deadline_skills_conditions() -> None:
 
     assert detail.deadline == date(2026, 12, 10)
     assert detail.description.splitlines() == [
-        "[프로젝트 진행 방식]",
-        "- 주 1회 화상 미팅",
         "[프로젝트의 현재 상황]",
         "병원 예약을 전화로 받고 있습니다. 예약 관리 웹 서비스를 새로 만들려고 합니다.",
         "[상세한 업무 내용]",
@@ -124,11 +125,16 @@ def test_detail_page_reads_description_deadline_skills_conditions() -> None:
         "관리자 화면에서 예약 확인 · 취소",
         "예산은 1,500만원, 기간은 60일입니다.",
     ]
+    # 기술 칩의 경력 범위는 떼고, 아래 "유사 프로젝트"의 칩(Python)은 읽지 않는다.
     assert detail.meta.skills == ("Java", "Spring Boot", "MySQL")
     assert detail.meta.conditions == (
+        ("예상 금액", "15,000,000원"),
+        ("예상 기간", "60일"),
         ("예상 시작일", "2026년 12월 15일"),
-        ("진행 분류", "신규 프로젝트"),
-        ("기획 상태", "상세한 기획 문서가 존재합니다"),
+        ("핵심 과업", "1. 예약 API 개발 / 2. 관리자 화면"),
+        ("진행 분류", "신규 프로젝트를 진행하려 합니다."),
+        ("기획 상태", "상세한 기획 문서가 존재 (요구사항 정의서)"),
+        ("사전 미팅 방식", "온라인 (화상, 전화미팅 등)"),
     )
 
 
@@ -170,10 +176,33 @@ def test_unreadable_detail_is_a_failure_not_a_placeholder(
 
 
 def test_apply_form_lists_custom_questions_only() -> None:
+    """금액 · 기간 · 지원 내용 · 포트폴리오 설명은 질문이 아니다. 같은 이름의 답 칸은 순번으로
+    가르고, 답 칸 없는 질문 글은 뺀다(ADR-088)."""
     assert parse_apply_form(fixture("apply_form.html")) == (
-        CustomQuestion("비슷한 예약 시스템을 만들어 본 경험이 있나요?", "question_1", True),
-        CustomQuestion("유지보수 가능 기간 (선택)", "question_2", False),
+        CustomQuestion(
+            "비슷한 예약 시스템을 만들어 본 경험이 있나요?", "pre_question_answer#0", True, 500
+        ),
+        CustomQuestion("유지보수 가능 기간 (선택)", "pre_question_answer#1", False, 300),
     )
+
+
+def test_apply_form_sections_and_unknown_required_ones() -> None:
+    html = fixture("apply_form.html")
+    assert ("클라이언트의 질문", True) in form_sections(html)
+    assert ("데모 URL", False) in form_sections(html)
+    assert unknown_required_sections(html) == ()
+    extra = (
+        '<div class="form-group-light"><div class="form-group-title">이력서(경력기술서) *</div>'
+        "</div>"
+    )
+    assert unknown_required_sections(html.replace("</form>", extra + "</form>")) == (
+        "이력서(경력기술서)",
+    )
+
+
+def test_question_field_names_round_trip() -> None:
+    assert split_question_field("pre_question_answer#2") == ("pre_question_answer", 2)
+    assert split_question_field("question_1") == ("question_1", None)
 
 
 @pytest.mark.parametrize(
@@ -262,8 +291,8 @@ def test_collect_skips_filtered_listings_and_reads_the_rest() -> None:
     assert first.deadline == date(2026, 12, 10)
     assert first.meta.price_text == "1,500만원"
     assert [question.field_name for question in first.meta.custom_questions] == [
-        "question_1",
-        "question_2",
+        "pre_question_answer#0",
+        "pre_question_answer#1",
     ]
     assert run.listings[1].meta.custom_questions == ()
     # 두 번째 목록 페이지는 첫 페이지와 같은 공고뿐이라 거기서 멈춘다.
@@ -346,15 +375,16 @@ def test_store_inserts_collected_job_with_meta_and_pipeline_audit(engine: Engine
         assert (job.site, job.external_id, job.status) == ("wishket", "150001", JobStatus.NEW)
         assert job.title == "예약 관리 웹 서비스 개발"
         assert job.deadline == date(2026, 12, 10)
-        assert job.body.startswith("[프로젝트 진행 방식]")
+        assert job.body.startswith("[프로젝트의 현재 상황]")
         assert job.source_meta is not None
         assert job.source_meta["version"] == 1
         assert job.source_meta["skills"] == ["Java", "Spring Boot", "MySQL"]
         assert job.source_meta["client_info"]["rating"] == 4.8
         assert job.source_meta["custom_questions"][0] == {
             "label": "비슷한 예약 시스템을 만들어 본 경험이 있나요?",
-            "field_name": "question_1",
+            "field_name": "pre_question_answer#0",
             "required": True,
+            "max_chars": 500,
         }
         entries = session.scalars(select(AuditLogEntry).where(AuditLogEntry.job_id == job.id)).all()
         assert [(entry.actor, entry.action, entry.to_status) for entry in entries] == [
@@ -448,8 +478,11 @@ class _FakeWishket(BaseHTTPRequestHandler):
             self._send(200, fixture("list.html"))
         elif path == "/project/150001/":
             self._send(200, fixture("detail.html"))
-        elif path == "/proposal/apply/150001/":
+        elif path == "/project/150001/proposal/apply/":
             self._send(200, fixture("apply_form.html"))
+        elif path == "/no-button/proposal/apply/":
+            # 지원할 수 없는 공고: 폼 대신 상세로 돌려보낸다(실제 사이트와 같음).
+            self._send(302, headers={"Location": "/no-button/"})
         else:
             self._send(404, "없음")
 
@@ -645,9 +678,9 @@ def test_long_description_mentioning_login_is_not_blurred() -> None:
         "회원이 로그인하고 결제하는 쇼핑몰입니다. " + "관리자 화면과 정산 기능이 필요합니다. " * 4
     )
     html = fixture("detail.html")
-    start = html.index('<div class="project-description-box">')
+    start = html.index('<div class="whitespace-pre-wrap">')
     end = html.index("</div>", start)
-    page = html[:start] + f'<div class="project-description-box"><p>{body}</p>' + html[end:]
+    page = html[:start] + f'<div class="whitespace-pre-wrap"><p>{body}</p>' + html[end:]
 
     assert "로그인하고" in parse_detail_page(page, today=TODAY).description
 
@@ -819,3 +852,85 @@ def test_wishket_reads_newest_then_closing_soon_without_opening_twice(engine: En
     # 최신순 2/3(4건) → 마감순 나머지(2건): 3은 이미 넣었고, 8은 마감이 30일보다 멀어 멈춘다.
     assert pages.opened == [f"https://www.wishket.com/project/{n}/" for n in (1, 2, 3, 4, 7)]
     assert len(report.new_job_ids) == 5
+
+
+# 실제 화면(2026-11-26 위시켓에서 저장해 스크립트 · 아이콘 · 계정 정보를 뺀 것, ADR-088)
+
+LIVE_TODAY = date(2026, 11, 26)
+
+
+def test_live_outsourcing_detail_reads_every_part() -> None:
+    detail = parse_detail_page(fixture("detail_live_outsourcing.html"), today=LIVE_TODAY)
+
+    assert detail.deadline == date(2026, 12, 9)
+    assert detail.description.startswith("■ 배경")
+    assert "업무 내용" not in detail.description.splitlines()[0]
+    assert detail.meta.skills == ()  # 외주 공고는 기술 칩이 없을 수 있다
+    conditions = dict(detail.meta.conditions)
+    assert conditions["예상 금액"] == "10,000,000원"
+    assert conditions["예상 기간"] == "60일"
+    assert conditions["핵심 과업"].startswith("1. 수도권")
+    assert conditions["미팅 주기"] == "주 1회"
+    assert detail.meta.client_info["projects_registered"] == 3
+    assert detail.meta.client_info["contract_rate_percent"] == 0
+
+
+def test_live_term_detail_reads_skill_chips_without_experience() -> None:
+    detail = parse_detail_page(fixture("detail_live_term.html"), today=LIVE_TODAY)
+
+    assert detail.meta.skills[:3] == ("Airflow", "k8s", "Iceberg")
+    conditions = dict(detail.meta.conditions)
+    assert conditions["근무 위치"] == "경기도 성남시 분당구"
+    assert "경력" not in conditions  # 이름 줄과 값 줄이 따로인 칸은 짝을 짓지 않는다
+    info = detail.meta.client_info
+    assert (info["verified"], info["rating"], info["review_count"]) == (True, 4.7, 7)
+    assert info["completed_amount_10k_won"] == 61959  # "6억 1,959만 원"
+
+
+def test_live_logged_out_detail_is_a_login_failure() -> None:
+    with pytest.raises(LoginRequiredError):
+        parse_detail_page(fixture("detail_live_logged_out.html"), today=LIVE_TODAY)
+
+
+def test_live_closed_detail_is_closed_and_open_one_is_not() -> None:
+    parser = WishketParser()
+
+    assert parser.closed_reason(fixture("detail_live_closed.html"), today=LIVE_TODAY) == (
+        "마감된 공고"
+    )
+    assert parser.closed_reason(fixture("detail_live_outsourcing.html"), today=LIVE_TODAY) is None
+
+
+def test_live_apply_form_questions_and_sections() -> None:
+    html = fixture("apply_live_outsourcing.html")
+
+    questions = parse_apply_form(html)
+
+    assert [question.field_name for question in questions] == [
+        "pre_question_answer#0",
+        "pre_question_answer#1",
+        "pre_question_answer#2",
+    ]
+    assert all(question.required and question.max_chars == 500 for question in questions)
+    assert questions[0].label.startswith("버스처럼 시간표가 아닌")
+    assert not questions[0].label.endswith("*")
+    assert unknown_required_sections(html) == ()
+
+
+def test_term_contract_listing_is_skipped_even_when_price_is_negotiable() -> None:
+    """기간제는 금액이 "협의 후 결정"이어도 거른다(사람 결정, ADR-088)."""
+    html = (
+        '<div class="project-info-box"><a class="project-link" href="/project/159853/">'
+        "<p>통합 결제 모듈 운영 멤버</p></a>"
+        '<div class="budget"><span class="body-1-medium">협의 후 결정</span></div>'
+        '<div class="status-mark project-type-mark with-img">'
+        '<img class="project-type-mark-img">기간제</div></div>'
+        '<div class="project-info-box"><a class="project-link" href="/project/159858/">'
+        "<p>대중교통 GTFS 데이터 구축</p></a>"
+        '<div class="status-mark project-type-mark with-img">'
+        '<img class="project-type-mark-img">외주</div></div>'
+    )
+
+    page = parse_list_page(html)
+
+    assert [item.skip_reason for item in page.items] == [SkipReason.TERM_CONTRACT, None]

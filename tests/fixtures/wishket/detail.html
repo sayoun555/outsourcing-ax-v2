@@ -1,39 +1,83 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><title>예약 관리 웹 서비스 개발</title></head>
+<html lang="ko"><head><meta charset="utf-8"><title>병원 예약 관리 웹 서비스 개발</title>
+<script>window.tracking = "스크립트 글은 본문이 아니다";</script></head>
 <body>
-<header><a class="header-user" href="/mywishket/">내 위시켓</a></header>
-<h1 class="title">예약 관리 웹 서비스 개발</h1>
-<div class="project-condition">
-  <p class="condition-title">모집 마감일 2026년 12월 10일</p>
+<!-- 2026-11 위시켓 상세(project.wishket.com, ADR-088)의 구조를 줄인 것. 클래스는 실제 화면의 일부만 남겼다. -->
+<header><a href="https://www.wishket.com/partners/p/me/">내 프로필</a><a href="/accounts/logout/">로그아웃</a></header>
+<main>
+<div class="box-border grid-in-hero">
+  <span>모집 중</span><span>NEW</span><span>외주</span>
+  <span>등록일자</span><span>2026.11.20.</span>
+  <h1>병원 예약 관리 웹 서비스 개발</h1>
+  <div><span>개발</span><span>웹</span></div>
+  <div><span>모집 마감일:</span><span>2026.12.10.</span><span>마감</span><span>2주</span><span>전</span></div>
 </div>
-<div class="project-detail">
-  <span class="skill-tag">Java</span>
-  <span class="skill-tag">Spring Boot</span>
-  <span class="skill-tag">MySQL</span>
-  <span class="skill-tag">Java</span>
+<div class="box-border grid-in-summary paywalled-content">
+  <div class="box-border flex flex-col">
+    <div class="box-border flex items-center justify-between"><span class="tracking-default typo-body14">예상 금액</span><span class="tracking-default typo-body16">15,000,000원</span></div>
+    <div class="box-border flex items-center justify-between"><span class="tracking-default typo-body14">예상 기간</span><span class="tracking-default typo-body16">60일</span></div>
+    <div class="box-border flex items-center justify-between"><span class="tracking-default typo-body14">예상 시작일</span><span class="tracking-default typo-body16">2026년 12월 15일</span></div>
+  </div>
+  <div class="box-border flex flex-col gap-4">
+    <span class="tracking-default">핵심 과업</span>
+    <div class="box-border"><span>1</span><span>예약 API 개발</span></div>
+    <div class="box-border"><span>2</span><span>관리자 화면</span></div>
+  </div>
+  <div class="box-border flex flex-wrap">
+    <div data-testid="design-system-skill-chip"><span>Java · 경력 무관</span></div>
+    <div data-testid="design-system-skill-chip"><span>Spring Boot · 2~15년</span></div>
+    <div data-testid="design-system-skill-chip"><span>MySQL</span></div>
+  </div>
+  <div class="box-border flex flex-col" role="table">
+    <div class="box-border flex items-start" role="row"><div role="rowheader">진행 분류</div><div role="cell">신규 프로젝트를 진행하려 합니다.</div></div>
+    <div class="box-border flex items-start" role="row"><div role="rowheader">기획 상태</div><div role="cell"><div>상세한 기획 문서가 존재<span>(요구사항 정의서)</span></div></div></div>
+  </div>
 </div>
-<div class="project-detail-condition-row"><span class="condition-label">예상 시작일</span><span class="condition-data">2026년 12월 15일</span></div>
-<div class="project-detail-condition-row"><span class="condition-label">진행 분류</span><span class="condition-data">신규 프로젝트</span></div>
-<div class="project-detail-condition-row"><span class="condition-label">기획 상태</span><span class="condition-data">상세한 기획 문서가 존재합니다</span></div>
-<div class="project-description-box">
-  <p>[프로젝트 진행 방식]</p>
-  <p>- 주 1회 화상 미팅</p>
-  <p>[프로젝트의 현재 상황]</p>
-  <p>병원 예약을 전화로 받고 있습니다.   예약 관리 웹 서비스를 새로 만들려고 합니다.</p>
-  <p>[상세한 업무 내용]</p>
-  <ul><li>Spring Boot로 예약 API 개발</li><li>관리자 화면에서 예약 확인 · 취소</li></ul>
-  <p>예산은 1,500만원, 기간은 60일입니다.</p>
+<section class="box-border scroll-mt-[75px]" id="main-project-detail">
+  <h2>프로젝트 상세</h2>
+  <div class="box-border grid-in-detail pt-16 paywalled-content">
+    <div class="box-border mt-8">
+      <div class="box-border">
+        <h3>업무 내용</h3>
+        <div class="whitespace-pre-wrap"><p>[프로젝트의 현재 상황]</p><p>병원 예약을 전화로 받고 있습니다. 예약 관리 웹 서비스를 새로 만들려고 합니다.</p><p>[상세한 업무 내용]</p><p>Spring Boot로 예약 API 개발</p><p>관리자 화면에서 예약 확인 · 취소</p><p>예산은 1,500만원, 기간은 60일입니다.</p></div>
+      </div>
+      <div class="box-border">
+        <h3>미팅</h3>
+        <div role="table">
+          <div role="row"><div role="rowheader">사전 미팅 방식</div><div role="cell">온라인 (화상, 전화미팅 등)</div></div>
+        </div>
+      </div>
+      <div class="box-border">
+        <h3>사전 검증 질문</h3>
+        <p>지원서 작성 시 클라이언트의 질문에 답변해 주세요.</p>
+        <p>비슷한 예약 시스템을 만들어 본 경험이 있나요?</p>
+      </div>
+      <div class="box-border mt-12">
+        <h3>클라이언트 거래 이력</h3>
+        <div class="box-border">
+          <span>cl******</span><span>인증 완료</span><span>평가 우수</span>
+          <div><span>4.8</span><span>(</span><span>12</span><span>)</span></div>
+          <div class="box-border grid grid-flow-col grid-rows-3">
+            <div class="box-border flex items-center gap-2"><span>프로젝트 등록</span><div class="border-dashed"></div><span>15건</span></div>
+            <div class="box-border flex items-center gap-2"><span>프로젝트 계약률</span><div class="border-dashed"></div><span>73%</span></div>
+            <div class="box-border flex items-center gap-2"><span>누적 완료 금액</span><div class="border-dashed"></div><span>1억 2,300만 원</span></div>
+            <div class="box-border flex items-center gap-2"><span>계약한 프로젝트</span><div class="border-dashed"></div><span>11건</span></div>
+            <div class="box-border flex items-center gap-2"><span>진행 중 프로젝트</span><div class="border-dashed"></div><span>2건</span></div>
+            <div class="box-border flex items-center gap-2"><span>완료한 프로젝트</span><div class="border-dashed"></div><span>9건</span></div>
+          </div>
+          <div role="table">
+            <div role="row"><div role="columnheader">프로젝트명</div><div role="columnheader">결과</div></div>
+            <div role="row"><div role="cell">예전 공고</div><div role="cell">모집 마감</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="grid-in-similar">
+  <h2>유사 프로젝트</h2>
+  <div data-testid="design-system-skill-chip"><span>Python</span></div>
 </div>
-<aside class="client-box">
-  <p class="client-account-info-base-username">cl******</p>
-  <span>인증 완료</span><span>평가 우수</span>
-  <p class="client-rating-point">4.8 <span class="count">(12)</span></p>
-  <div><p>프로젝트 등록</p><p class="v">15건</p></div>
-  <div><p>계약한 프로젝트</p><p class="v">11건</p></div>
-  <div><p>진행 중인 프로젝트</p><p class="v">2건</p></div>
-  <div><p>완료한 프로젝트</p><p class="v">9건</p></div>
-  <div><p>프로젝트 계약률</p><p class="v">73%</p></div>
-  <div><p>누적 완료 금액</p><p class="v">12,300만원</p></div>
-</aside>
-<a class="btn-apply-project" href="/proposal/apply/150001/">지원하기</a>
+</main>
+<footer>종료된 프로젝트 · 위시켓</footer>
 </body></html>

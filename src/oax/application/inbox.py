@@ -127,6 +127,8 @@ class InboxRow:
     v1_score: float | None
     summary: str | None
     failure_reason: str | None
+    url: str | None = None
+    """사이트 원문 주소(수집한 공고). 결재함에서 바로 연다."""
 
 
 # 거르기 · 정렬(ADR-081)
@@ -266,6 +268,7 @@ def load_inbox(
             v1_score=scores.get((job.id, FitMethod.LLM_V1)),
             summary=job.summary,
             failure_reason=job.failure_reason if job.status == JobStatus.FAILED else None,
+            url=job.url,
         )
         for job in jobs
     )

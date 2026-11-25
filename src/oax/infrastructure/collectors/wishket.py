@@ -13,12 +13,15 @@ from playwright.sync_api import Page
 from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
 from oax.infrastructure.collectors.wishket_html import (
-    APPLY_BUTTON_SELECTOR,
+    APPLY_FORM_SELECTOR,
+    APPLY_PATH,
     BASE_URL,
+    DETAIL_READY_SELECTOR,
     LIST_ITEM_SELECTOR,
     LIST_URL,
     LOGGED_IN_SELECTOR,
     LOGIN_URL,
+    apply_url,
 )
 
 _WAIT_FOR_LIST_MS = 10_000
@@ -31,7 +34,9 @@ _SUBMIT_SELECTOR = "button[type='submit'], button.login-btn, button.btn-login, i
 _SORT_OPENER = "button.btn-sort-box.dropdown-opener"
 SORT_NEWEST = "new"
 SORT_DEADLINE = "cls"
-_DETAIL_READY = ".project-description-box, .project-description, .title"
+_GO_TO_LIST_PAGE = "number => { replaceFilter('page', number); search_project(); }"
+"""목록의 쪽 단추가 부르는 사이트 스크립트
+(onclick="replaceFilter('page', 2); search_project();")."""
 
 
 @dataclass(frozen=True)
@@ -107,34 +112,50 @@ class WishketPages:
             page = self._session.goto(self._urls.project_list)
             self._sorted_list_url = _sort_by(page, self._sorting_type) or self._urls.project_list
         else:
-            separator = "&" if "?" in self._sorted_list_url else "?"
-            page = self._session.goto(f"{self._sorted_list_url}{separator}page={page_number}")
+            # 쪽 번호는 주소의 `d=` 값(압축한 거르기 조건) 안에 있다. `&page=N`은 사이트가 무시하고
+            # 1쪽을 다시 보인다(2026-11-26 실제 사이트 확인, ADR-088). 정렬한 1쪽을 연 뒤 사이트의
+            # 쪽 넘김 스크립트(쪽 단추가 부르는 것과 같음)로 N쪽을 연다.
+            page = self._session.goto(self._sorted_list_url)
+            self._open_list_page(page, page_number)
         _wait_quietly(page, LIST_ITEM_SELECTOR, _WAIT_FOR_LIST_MS)
         return page.content()
+
+    def _open_list_page(self, page: Page, page_number: int) -> None:
+        """사이트가 1쪽을 다 그린 뒤 쪽 넘김을 부르고, 주소가 실제로 바뀔 때까지 기다린다. 이동
+        사건만 기다리면 1쪽을 그리는 중의 주소 고쳐 쓰기를 이동으로 알고 1쪽을 다시 읽는다
+        (2026-11-26 실제 사이트에서 확인)."""
+        try:
+            page.wait_for_load_state("load", timeout=_WAIT_FOR_LIST_MS)
+            _wait_quietly(page, LIST_ITEM_SELECTOR, _WAIT_FOR_LIST_MS)
+            before = page.url
+            self._session.wait_turn()
+            page.evaluate(_GO_TO_LIST_PAGE, page_number)
+            page.wait_for_url(
+                lambda url: url != before, wait_until="domcontentloaded", timeout=_WAIT_FOR_LIST_MS
+            )
+        except PlaywrightError as error:
+            raise PageFetchError(
+                f"위시켓 목록 {page_number}쪽을 열지 못했다 ({type(error).__name__})"
+            ) from error
 
     def detail_page(self, url: str) -> str:
         self.ensure_logged_in()
         page = self._session.goto(url)
-        _wait_quietly(page, _DETAIL_READY, _WAIT_FOR_DETAIL_MS)
+        _wait_quietly(page, DETAIL_READY_SELECTOR, _WAIT_FOR_DETAIL_MS)
         return page.content()
 
     def apply_form(self, url: str) -> str | None:
-        """지원 버튼을 눌러 폼을 연다. 버튼이 없으면 None, 폼이 뜨지 않으면 PageFetchError다."""
+        """지원 폼(`<공고 주소>/proposal/apply/`)을 열기만 한다. 폼 주소에 머물지 못하고 다른
+        화면으로 돌려보내지면(마감 · 지원 자격 · 이미 지원 · 프라이빗) None, 폼이 뜨지 않으면
+        PageFetchError다. 단추를 누르지 않고 주소로 연다: 상세의 "프로젝트 지원하기"도 이 주소로
+        가는 링크다(ADR-088)."""
         self.ensure_logged_in()
-        page = self._session.goto(url)
-        if page.locator(APPLY_BUTTON_SELECTOR).count() == 0:
+        page = self._session.goto(apply_url(url))
+        if APPLY_PATH not in page.url:
             return None
-        # 단추는 한 번만 누른다. 다시 시도하며 또 누르면, 이미 열린 지원 폼 화면에서 다른 단추를
-        # 누를 수 있다(ADR-072). 폼을 기다리는 것만 다시 시도한다.
-        try:
-            page.locator(APPLY_BUTTON_SELECTOR).first.click()
-        except PlaywrightError as error:
-            raise PageFetchError(
-                f"위시켓 지원 단추를 누르지 못했다 ({type(error).__name__})"
-            ) from error
 
         def wait_for_form() -> str:
-            page.wait_for_selector(".form-group", timeout=_WAIT_FOR_FORM_MS)
+            page.wait_for_selector(APPLY_FORM_SELECTOR, timeout=_WAIT_FOR_FORM_MS)
             return page.content()
 
         return self._session.retrying(f"위시켓 지원 폼이 열리지 않았다: {url}", wait_for_form)

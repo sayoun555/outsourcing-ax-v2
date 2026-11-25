@@ -213,6 +213,10 @@ details > summary:hover { color: var(--text-primary); }
 .meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; font-size: 14px; }
 .meta dt { color: var(--text-secondary); }
 .meta dd { margin: 0; }
+.subhead { margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
+.question-list { margin: 0; padding-left: 20px; font-size: 14px; display: grid; gap: 4px; }
+.body-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; margin: 0; }
+.row-link { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 .timeline ol { margin: 12px 0 0; padding-left: 20px; font-size: 13px; }
 
 /* 차트(dataviz, ADR-051) */

@@ -93,8 +93,16 @@ class _FakeWishket(BaseHTTPRequestHandler):
         elif path == "/project/5/proposal/apply/":
             # 마감 · 자격 미달: 표시 없이 상세로 돌려보낸다.
             self._send(302, location="/project/5/")
+        elif path == "/project/7/proposal/apply/":
+            # 자동 지원이 모르는 필수 묶음이 있는 폼
+            extra = (
+                '<div class="form-group-light">'
+                '<div class="form-group-title">이력서(경력기술서) *</div></div>'
+            )
+            self._send(200, self._apply_page().replace("<!--EXTRA-->", extra))
         elif path in (
             "/project/1/proposal/apply/",
+            "/project/8/proposal/apply/",
             "/project/4/proposal/apply/",
             "/project/6/proposal/apply/",
         ):
@@ -150,6 +158,7 @@ def approved_job(
     price: int | None = 15_000_000,
     with_proposal: bool = True,
     status: str = "APPLY",
+    first_answer: str = "네, 있습니다.",
 ) -> int:
     with Session(engine) as session, session.begin():
         job = Job(site="wishket", external_id=url, url=url, body="본문", status=status, version=1)
@@ -166,11 +175,19 @@ def approved_job(
                 ],
                 custom_answers=[
                     {
-                        "field_name": "question_1",
+                        "field_name": "pre_question_answer#0",
                         "label": "경험이 있나요?",
                         "required": True,
-                        "sentences": [{"text": "네, 있습니다.", "kind": "general", "fact_ids": []}],
-                    }
+                        "sentences": [{"text": first_answer, "kind": "general", "fact_ids": []}],
+                    },
+                    {
+                        "field_name": "pre_question_answer#1",
+                        "label": "유지보수 가능 기간은?",
+                        "required": True,
+                        "sentences": [
+                            {"text": "1년 가능합니다.", "kind": "general", "fact_ids": []}
+                        ],
+                    },
                 ],
             )
             session.add(proposal)
@@ -245,7 +262,8 @@ def test_auto_mode_fills_every_field_and_submits_once(
     assert form["budget"] == ["15,000,000"]
     assert form["term"] == ["60"]
     assert form["body"] == ["안녕하세요  예약 API를 납품했습니다."]  # 이모지는 뺀다
-    assert form["question_1"] == ["네, 있습니다."]
+    # 같은 이름의 질문 칸 두 개에 순번대로 들어간다(ADR-088).
+    assert form["pre_question_answer"] == ["네, 있습니다.", "1년 가능합니다."]
     assert form["has_related_portfolio"] == ["True"]
     assert form["portfolios"] == ["111"]  # 위시켓 번호가 있는 포트폴리오만
     assert form["apply_checkbox"] == ["on"]
@@ -682,3 +700,31 @@ def test_apply_command_refuses_wishket_before_opening_a_browser(
 
     with pytest.raises(ApplyRefusedError, match="자동 지원하지 않는 사이트"):
         apply_command.apply_job(engine, settings, job_id)
+
+
+# 지원 폼 패턴(ADR-088)
+
+
+def test_unknown_required_section_stops_before_filling(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/7/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert "이력서(경력기술서)" in outcome.reason
+    assert not outcome.submit_clicked
+    assert _FakeWishket.posts == []
+
+
+def test_answer_over_the_site_limit_is_not_filled_or_submitted(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/8/", first_answer="가" * 501)
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert "501자" in outcome.reason and "500자" in outcome.reason
+    assert _FakeWishket.posts == []

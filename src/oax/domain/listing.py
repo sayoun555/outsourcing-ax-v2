@@ -30,6 +30,9 @@ class SkipReason(StrEnum):
     """월 단위 금액(기간제 상주 계약)이다. 외주 건 단위 지원이 아니다."""
     ON_SITE = "on_site"
     """제목에 상주가 있다."""
+    TERM_CONTRACT = "term_contract"
+    """위시켓 "기간제" 공고(근무 위치가 정해진 인력 계약). 금액이 "협의"여도 거른다. 지원 폼에
+    이력서 · 희망 근무 시작일 · 관련 경력이 필수다(사람 결정, ADR-088)."""
     CLOSED = "closed"
     """목록에 마감 표시가 있다."""
     APPLIED = "applied"
@@ -44,11 +47,21 @@ class CustomQuestion:
 
     label: str
     field_name: str
-    """입력란의 name(없으면 id). 폼에서 그 입력란을 찾는 열쇠다."""
+    """입력란의 name(없으면 id). 폼에서 그 입력란을 찾는 열쇠다. 같은 name 칸이 여럿이면
+    "name#순번"이다(위시켓 사전 검증 질문, ADR-088)."""
     required: bool
+    max_chars: int | None = None
+    """답 칸의 글자 수 상한(maxlength). 사이트가 밝히지 않으면 None이다."""
 
     def as_json(self) -> dict[str, Any]:
-        return {"label": self.label, "field_name": self.field_name, "required": self.required}
+        data: dict[str, Any] = {
+            "label": self.label,
+            "field_name": self.field_name,
+            "required": self.required,
+        }
+        if self.max_chars is not None:
+            data["max_chars"] = self.max_chars
+        return data
 
 
 @dataclass(frozen=True)

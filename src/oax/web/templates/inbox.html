@@ -82,6 +82,7 @@
           <div class="row-title">
             <a class="job-link" href="/jobs/{{ row.id }}">{{ row.title }}</a>
             <span class="tag">{{ site_labels.get(row.site, row.site) }}</span>
+            {% if row.url %}<a class="row-link" href="{{ row.url }}" target="_blank" rel="noreferrer noopener">원문 ↗</a>{% endif %}
             {% if row.urgent %}<span class="tag strong">급함</span>{% endif %}
           </div>
           {% if row.summary %}<p class="row-note">{{ row.summary }}</p>{% endif %}

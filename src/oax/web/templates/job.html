@@ -11,7 +11,7 @@
       <span class="tag">{{ status_labels.get(job.status, job.status) }}</span>
       {% if detail.policy and detail.policy.urgent %}<span class="tag strong">급함</span>{% endif %}
       {% if job.deadline %}<span>마감 {{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
-      {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">원문</a>{% endif %}
+      {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }} 원문 ↗</a>{% endif %}
       {% if job.hidden_at %}<span class="tag">삭제됨</span>{% endif %}
       {% if job.purged_at %}<span class="tag">본문 · 첨부 정리됨</span>{% endif %}
     </div>
@@ -26,6 +26,50 @@
 
 <div class="stack">
 {% for note in knowledge.notes %}<p class="notice">{{ note }}</p>{% endfor %}
+
+{# 사이트가 보인 정보를 먼저 둔다. 아래 AI 결과(요약 · 적합도 · 제안서)는 이것을 읽고 만든 것이다. #}
+{% set meta = job.source_meta or {} %}
+<section class="card">
+  <header class="card-head"><h2>사이트 정보</h2>
+    {% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }}에서 보기 ↗</a>{% endif %}
+  </header>
+  {% if meta %}
+  <dl class="meta">
+    {% if meta.price_text %}<dt>예산</dt><dd>{{ meta.price_text }}</dd>{% endif %}
+    {% if meta.period_text %}<dt>기간</dt><dd>{{ meta.period_text }}</dd>{% endif %}
+    {% if job.deadline %}<dt>마감</dt><dd>{{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} (D-{{ (job.deadline - today).days }}){% endif %}</dd>{% endif %}
+    {% if meta.category %}<dt>분야</dt><dd>{{ meta.category }}</dd>{% endif %}
+    {% if meta.skills %}<dt>기술</dt><dd>{{ meta.skills | join(", ") }}</dd>{% endif %}
+    {% for row in meta.conditions or [] %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}
+    {% set client = meta.client_info or {} %}
+    {% if client %}
+    {% set parts = [] %}
+    {% if client.rating is defined %}{% set _ = parts.append("평점 %s(%s)" | format(client.rating, client.review_count)) %}{% endif %}
+    {% if client.projects_registered is defined %}{% set _ = parts.append("등록 %s건" | format(client.projects_registered)) %}{% endif %}
+    {% if client.contract_rate_percent is defined %}{% set _ = parts.append("계약률 %s%%" | format(client.contract_rate_percent)) %}{% endif %}
+    {% if client.completed_amount_10k_won is defined %}{% set _ = parts.append("누적 완료 %s만 원" | format(client.completed_amount_10k_won)) %}{% endif %}
+    {% if client.verified %}{% set _ = parts.append("인증") %}{% endif %}
+    <dt>의뢰인</dt><dd>{{ parts | join(" · ") }}</dd>
+    {% endif %}
+  </dl>
+  {% set questions = meta.custom_questions or [] %}
+  {% if questions %}
+  <h3 class="subhead">클라이언트 질문 {{ questions | length }}개</h3>
+  <ol class="question-list">
+    {% for question in questions %}<li>{{ question.label }}{% if question.required %} <span class="tag">필수</span>{% endif %}{% if question.max_chars %} <span class="muted">{{ question.max_chars }}자 이내</span>{% endif %}</li>{% endfor %}
+  </ol>
+  {% endif %}
+  {% else %}
+  <p class="muted">손으로 등록한 공고라 사이트 정보가 없다.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>공고 본문</h2>{% if job.body %}<span class="card-meta">{{ job.body | length }}자</span>{% endif %}</header>
+  {% if job.purged_at %}<p class="muted">마감 · 거절 · 삭제 뒤 60일이 지나 본문을 정리했다.</p>
+  {% elif job.body %}<div class="body-text">{{ job.body }}</div>
+  {% else %}<p class="muted">없음</p>{% endif %}
+</section>
 
 {% if job.status == 'FAILED' %}
 <section class="card">
@@ -234,29 +278,6 @@
   {% endif %}
   {% else %}<p class="muted">아직 없음</p>{% endif %}
 </section>
-
-{% set meta = job.source_meta or {} %}
-{% if meta %}
-<section class="card">
-  <header class="card-head"><h2>사이트 정보</h2></header>
-  <dl class="meta">
-    {% if meta.price_text %}<dt>예산</dt><dd>{{ meta.price_text }}</dd>{% endif %}
-    {% if meta.period_text %}<dt>기간</dt><dd>{{ meta.period_text }}</dd>{% endif %}
-    {% if meta.category %}<dt>분야</dt><dd>{{ meta.category }}</dd>{% endif %}
-    {% if meta.skills %}<dt>기술</dt><dd>{{ meta.skills | join(", ") }}</dd>{% endif %}
-    {% for row in meta.conditions or [] %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}
-    {% set client = meta.client_info or {} %}
-    {% if client %}
-    {% set parts = [] %}
-    {% if client.rating is defined %}{% set _ = parts.append("평점 %s(%s)" | format(client.rating, client.review_count)) %}{% endif %}
-    {% if client.projects_registered is defined %}{% set _ = parts.append("등록 %s건" | format(client.projects_registered)) %}{% endif %}
-    {% if client.contract_rate_percent is defined %}{% set _ = parts.append("계약률 %s%%" | format(client.contract_rate_percent)) %}{% endif %}
-    {% if client.verified %}{% set _ = parts.append("인증") %}{% endif %}
-    <dt>의뢰인</dt><dd>{{ parts | join(" · ") }}</dd>
-    {% endif %}
-  </dl>
-</section>
-{% endif %}
 
 {% if detail.attachments %}
 <section class="card">

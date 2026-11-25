@@ -3,6 +3,7 @@
 import json
 import threading
 from collections.abc import Iterator
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from oax.application.notify import (
     APPROVAL_HEADING,
     MAX_LINES,
     NEW_JOBS_HEADING,
+    compose,
+    load_job_lines,
     needing_approval,
     notifier_from,
     notify_jobs,
@@ -51,12 +54,19 @@ class _FakeWebhook(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class _JoiningServer(ThreadingHTTPServer):
+    """닫을 때 요청 처리 스레드를 기다린다. 느린 웹훅 시험의 늦은 요청이 다음 시험의 받은 목록에
+    섞이지 않게 한다."""
+
+    daemon_threads = False
+
+
 @pytest.fixture
 def webhook() -> Iterator[str]:
     _FakeWebhook.received = []
     _FakeWebhook.status = 204
     _FakeWebhook.delay = 0.0
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWebhook)
+    server = _JoiningServer(("127.0.0.1", 0), _FakeWebhook)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/api/webhooks/1/token"
     server.shutdown()
@@ -94,29 +104,110 @@ def test_message_has_title_site_score_and_link_but_no_body_or_contact(
     first = add_job(engine, 1, "병원 예약 웹 개발", 80)
     second = add_job(engine, 2, "연락은 010-9999-8888로", None)
 
-    sent = notify_jobs(DiscordNotifier(webhook), engine, APPROVAL_HEADING, [first, second], BASE)
+    sent = notify_jobs(
+        DiscordNotifier(webhook),
+        engine,
+        APPROVAL_HEADING,
+        [first, second],
+        BASE,
+        pause=lambda _: None,
+    )
 
     assert sent is True
-    (payload,) = _FakeWebhook.received
-    content = str(payload["content"])
-    assert content.splitlines() == [
-        "**결재 필요** 2건",
-        f"- [위시켓] 병원 예약 웹 개발 · 적합도 80 — {BASE}/jobs/{first}",
-        f"- [프리모아] 공고 #{second} — {BASE}/jobs/{second}",
+    # 공고마다 메시지 하나(ADR-089).
+    contents = [str(payload["content"]) for payload in _FakeWebhook.received]
+    assert [content.splitlines() for content in contents] == [
+        [
+            "> -# 결재 필요 · 위시켓",
+            "> # 병원 예약 웹 개발",
+            f"> 결재 : 🔗 <{BASE}/jobs/{first}>",
+            "```",
+            "🎯 적합도 점수: 80점",
+            "```",
+        ],
+        [
+            "> -# 결재 필요 · 프리모아",
+            f"> # 공고 #{second}",
+            f"> 결재 : 🔗 <{BASE}/jobs/{second}>",
+        ],
     ]
-    assert "010" not in content and "@example.com" not in content and "의뢰 내용" not in content
-    assert payload["allowed_mentions"] == {"parse": []}
+    text = "\n".join(contents)
+    assert "010" not in text and "@example.com" not in text and "의뢰 내용" not in text
+    assert all(payload["allowed_mentions"] == {"parse": []} for payload in _FakeWebhook.received)
+
+
+def test_collected_job_shows_site_info_first_then_ours_like_v1(
+    engine: Engine, webhook: str
+) -> None:
+    """v1 디스코드 화면 꼴(인용 칸의 큰 제목 · 링크, 코드 상자의 항목, 코드 상자 안에 ** 없음).
+    사이트 정보 → 우리 정보 순이다(ADR-089)."""
+    with Session(engine) as session, session.begin():
+        job = Job(
+            site="wishket",
+            external_id="159858",
+            url="https://www.wishket.com/project/159858/",
+            body=CONTACT_BODY,
+            status="NEEDS_APPROVAL",
+            version=FIRST_VERSION,
+            title="대중교통 GTFS 데이터 구축",
+            deadline=date(2026, 12, 9),
+            summary="GTFS 데이터셋을 만든다.",
+            source_meta={
+                "version": 1,
+                "price_text": "10,000,000원",
+                "period_text": "60일",
+                "category": "개발",
+                "skills": [],
+                "conditions": [],
+                "client_info": {},
+                "custom_questions": [],
+            },
+        )
+        session.add(job)
+        session.flush()
+        session.add(FitResult(job_id=job.id, method="ontology", score=72.4))
+        job_id = job.id
+
+    messages = compose(
+        APPROVAL_HEADING, load_job_lines(engine, [job_id]), BASE, today=date(2026, 11, 26)
+    )
+
+    assert messages == [
+        "\n".join(
+            [
+                "> -# 결재 필요 · 위시켓",
+                "> # 대중교통 GTFS 데이터 구축",
+                "> 위시켓 : 🔗 <https://www.wishket.com/project/159858/>",
+                f"> 결재 : 🔗 <{BASE}/jobs/{job_id}>",
+                "```",
+                "💰 예산: 10,000,000원",
+                "⏱️ 기간: 60일",
+                "📅 마감: 2026-12-09 (D-13)",
+                "📂 카테고리: 개발",
+                "🎯 적합도 점수: 72점",
+                "",
+                "📝 AI 요약:",
+                "GTFS 데이터셋을 만든다.",
+                "```",
+            ]
+        )
+    ]
+    assert "의뢰 내용" not in messages[0]  # 공고 본문은 넣지 않는다
 
 
 def test_long_lists_are_cut_with_a_count(engine: Engine, webhook: str) -> None:
     ids = [add_job(engine, number, f"공고 {number}") for number in range(1, 14)]
 
-    notify_jobs(DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, ids, BASE)
+    sent = notify_jobs(
+        DiscordNotifier(webhook), engine, NEW_JOBS_HEADING, ids, BASE, pause=lambda _: None
+    )
 
-    lines = str(_FakeWebhook.received[0]["content"]).splitlines()
-    assert lines[0] == "**새 공고** 13건"
-    assert len(lines) == 1 + MAX_LINES + 1
-    assert lines[-1] == f"- 외 3건 — {BASE}/inbox"
+    assert sent is True
+    contents = [str(payload["content"]) for payload in _FakeWebhook.received]
+    assert len(contents) == MAX_LINES + 1
+    assert all(len(content) <= 2_000 for content in contents)  # 디스코드 상한
+    assert all(content.startswith("> -# 새 공고 · ") for content in contents[:MAX_LINES])
+    assert contents[-1] == f"> 새 공고 외 3건 · 결재함 🔗 <{BASE}/inbox>"
 
 
 def test_nothing_to_send_or_no_notifier_sends_nothing(engine: Engine, webhook: str) -> None:

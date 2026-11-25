@@ -49,6 +49,7 @@ SKIP_LABELS: Mapping[SkipReason, str] = {
     SkipReason.PRIVATE: "전용 · 프라이빗",
     SkipReason.MONTHLY: "월 단위 금액",
     SkipReason.ON_SITE: "상주",
+    SkipReason.TERM_CONTRACT: "기간제",
     SkipReason.CLOSED: "마감",
     SkipReason.APPLIED: "지원 완료",
 }
