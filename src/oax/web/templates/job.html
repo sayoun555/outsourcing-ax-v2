@@ -40,7 +40,9 @@
     {% if job.deadline %}<dt>마감</dt><dd>{{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} (D-{{ (job.deadline - today).days }}){% endif %}</dd>{% endif %}
     {% if meta.category %}<dt>분야</dt><dd>{{ meta.category }}</dd>{% endif %}
     {% if meta.skills %}<dt>기술</dt><dd>{{ meta.skills | join(", ") }}</dd>{% endif %}
-    {% for row in meta.conditions or [] %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}
+    {# 목록에서 읽은 예산 · 기간과 같은 상세의 "예상 금액 · 예상 기간"은 한 번만 보인다. #}
+    {% set shown = (["예상 금액"] if meta.price_text else []) + (["예상 기간"] if meta.period_text else []) %}
+    {% for row in meta.conditions or [] %}{% if row.label not in shown %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endif %}{% endfor %}
     {% set client = meta.client_info or {} %}
     {% if client %}
     {% set parts = [] %}

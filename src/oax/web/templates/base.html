@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d0d0d">
+  <meta name="theme-color" content="#1f1d1a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -13,8 +13,15 @@
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <title>{% block title %}oax{% endblock %} · 외주 수주 자동화</title>
   <link rel="stylesheet" href="/static/app.css">
+  {# 테마(라이트 · 다크 · 시스템)를 그리기 전에 적용한다(ADR-090). #}
+  <script src="/static/theme.js"></script>
 </head>
 {% from "_mascot.html" import mascot %}
+{% macro theme_select() %}<select class="theme-select" data-theme-select aria-label="화면 테마">
+  <option value="light">라이트</option>
+  <option value="dark">다크</option>
+  <option value="system">시스템</option>
+</select>{% endmacro %}
 {# 앱뷰의 뒤로 가기가 갈 곳(앞 화면 기록이 없을 때, ADR-082 · ADR-083). 메인(대시보드)에는 없다. #}
 <body data-back="{% block back %}{% endblock %}">
   {% set back_href = self.back() | trim %}
@@ -27,6 +34,7 @@
       <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
     </nav>
+    {{ theme_select() }}
     {% if request.state.via == 'access' %}
     <span class="who" title="Cloudflare Access로 들어옴">{{ request.state.user }}</span>
     <a class="button" href="/cdn-cgi/access/logout">로그아웃</a>
@@ -52,6 +60,8 @@
   <main>
     {% block content %}{% endblock %}
   </main>
+  {# 앱뷰: 머리띠가 없으므로 테마 고르기를 화면 아래에 둔다. #}
+  <footer class="app-foot">{{ theme_select() }}</footer>
   {# 앱뷰: 아래 탭 바 #}
   <nav class="tab-bar" aria-label="앱 화면">
     <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>

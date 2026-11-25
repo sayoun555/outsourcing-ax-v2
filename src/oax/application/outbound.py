@@ -9,8 +9,8 @@ from oax.application.closed_check import ClosedCheckReport
 from oax.application.collect import CollectReport
 from oax.application.events import EventKind, emit, sink_from
 from oax.application.notify import (
-    APPROVAL_HEADING,
     NEW_JOBS_HEADING,
+    analyzed,
     needing_approval,
     notifier_from,
     notify_jobs,
@@ -26,12 +26,9 @@ DEADLINE_PASSED = "마감일 지남"
 def after_collection(
     settings: Settings, engine: Engine, site: str, report: CollectReport
 ) -> bool | None:
-    """디스코드 "새 공고"와 n8n `jobs.collected`. 디스코드 결과(보냄 · 실패 · 안 보냄)를
-    돌려준다."""
-    notifier, _ = notifier_from(settings)
-    sent = notify_jobs(
-        notifier, engine, NEW_JOBS_HEADING, report.new_job_ids, web_base_url(settings)
-    )
+    """n8n `jobs.collected`. 디스코드는 여기서 보내지 않는다: v1처럼 AI 분석(요약 · 적합도 · 판정)이
+    끝난 뒤 공고마다 한 번 보낸다(`after_pipeline`, ADR-089). 디스코드를 보내지 않으므로
+    None이다."""
     if report.new_job_ids:
         emit(
             sink_from(settings),
@@ -41,14 +38,17 @@ def after_collection(
             job_ids=report.new_job_ids,
             detail={"site": site},
         )
-    return sent
+    return None
 
 
 def after_pipeline(settings: Settings, engine: Engine, report: RunReport) -> bool | None:
-    """디스코드 "결재 필요"와 n8n 사건(결재 필요 · 초안 완성 · 실패 · 마감일 지남)."""
+    """디스코드 "새 공고"(이번 실행에서 분석이 끝난 공고마다 요약 · 적합도 · 판정, ADR-089)와 n8n
+    사건(결재 필요 · 초안 완성 · 실패 · 마감일 지남)."""
     approval = needing_approval(report.moved)
     notifier, _ = notifier_from(settings)
-    sent = notify_jobs(notifier, engine, APPROVAL_HEADING, approval, web_base_url(settings))
+    sent = notify_jobs(
+        notifier, engine, NEW_JOBS_HEADING, analyzed(report.moved), web_base_url(settings)
+    )
     sink = sink_from(settings)
     if sink is None:
         return sent

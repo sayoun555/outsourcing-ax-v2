@@ -24,9 +24,11 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from oax.application.inbox import REASON_LABELS, STATUS_LABELS
+from oax.application.policy import POLICY_DECISION_ACTION
 from oax.domain.fit import FitMethod
 from oax.domain.text import contains_contact
-from oax.infrastructure.db.models import FitResult, Job
+from oax.infrastructure.db.models import AuditLogEntry, FitResult, Job
 from oax.infrastructure.notify.discord import (
     DiscordNotifier,
     InvalidWebhookError,
@@ -44,6 +46,8 @@ MAX_TITLE_CHARS = 100
 MAX_FIELD_CHARS = 200
 MAX_SUMMARY_CHARS = 600
 """AI 요약(2~3문장, ADR-045)은 v1처럼 끝까지 보인다. 이 길이는 이상한 출력만 막는다."""
+MESSAGE_GAP = chr(0x200B)
+"""메시지 끝에 두는 보이지 않는 줄(공고 사이 간격)."""
 SEND_GAP_SECONDS = 0.5
 """메시지를 여러 개 보낼 때 사이 간격(디스코드 웹훅 속도 제한)."""
 _MARKDOWN = str.maketrans(
@@ -67,6 +71,8 @@ class JobLine:
     deadline: date | None = None
     category: str | None = None
     summary: str | None = None
+    verdict: str | None = None
+    """정책 판정(결재 필요 · 정책 거절과 이유). 분석 전이면 None이다."""
 
 
 def _plain(text: str, limit: int = MAX_FIELD_CHARS) -> str:
@@ -92,7 +98,27 @@ def _site_url(url: str | None) -> str | None:
     return url if url and url.startswith(("https://", "http://")) else None
 
 
-def _job_line(job: Job, score: float | None) -> JobLine:
+_QUIET_REASONS = frozenset({"auto_draft_off", "fit_below_threshold", "fit_reaches_threshold"})
+"""판정 줄에 적지 않는 이유(자동 초안 설정 이야기라 공고를 고르는 데 쓸모가 없다)."""
+
+
+def _verdict(status: str, decision: Mapping[str, Any] | None) -> str | None:
+    if decision is None:
+        return None
+    verdict = STATUS_LABELS.get(status, status)
+    reasons = [
+        REASON_LABELS.get(reason, reason)
+        for reason in decision.get("reasons") or []
+        if reason not in _QUIET_REASONS
+    ]
+    if status == "POLICY_REJECTED" and reasons:
+        verdict += " — " + " · ".join(reasons)
+    if decision.get("urgent"):
+        verdict += " (급함)"
+    return verdict
+
+
+def _job_line(job: Job, score: float | None, decision: Mapping[str, Any] | None = None) -> JobLine:
     meta: Mapping[str, Any] = job.source_meta or {}
     return JobLine(
         job_id=job.id,
@@ -105,6 +131,7 @@ def _job_line(job: Job, score: float | None) -> JobLine:
         deadline=job.deadline,
         category=_safe(meta.get("category")),
         summary=_safe(job.summary, MAX_SUMMARY_CHARS),
+        verdict=_verdict(job.status, decision),
     )
 
 
@@ -121,7 +148,14 @@ def load_job_lines(engine: Engine, job_ids: Iterable[int]) -> list[JobLine]:
                 )
             ).all()
         )
-        return [_job_line(job, scores.get(job.id)) for job in jobs]
+        decisions: dict[int, Mapping[str, Any]] = {}
+        for entry in session.scalars(
+            select(AuditLogEntry)
+            .where(AuditLogEntry.job_id.in_(ids), AuditLogEntry.action == POLICY_DECISION_ACTION)
+            .order_by(AuditLogEntry.id)
+        ):
+            decisions[entry.job_id] = entry.detail or {}
+        return [_job_line(job, scores.get(job.id), decisions.get(job.id)) for job in jobs]
 
 
 def _block(heading: str, line: JobLine, base_url: str, today: date) -> str:
@@ -145,11 +179,16 @@ def _block(heading: str, line: JobLine, base_url: str, today: date) -> str:
     if line.category:
         items.append(f"📂 카테고리: {line.category}")
     if line.score is not None:
-        items.append(f"🎯 적합도 점수: {round(line.score)}점")
+        items.append(f"🎯 적합도 점수: {round(line.score)} / 100점")
+    if line.verdict:
+        items.append(f"📌 판정: {line.verdict}")
     if line.summary:
         items += ["", "📝 AI 요약:", line.summary]
     if items:
         rows += ["```", *items, "```"]
+    # 같은 웹훅의 메시지는 붙어 보인다. 디스코드는 끝의 빈 줄을 지우므로, 보이지 않는 글자(폭 없는
+    # 공백) 한 줄로 공고 사이를 띄운다(사람 결정: "공고 사이 너무 붙어 있다", ADR-089).
+    rows.append(MESSAGE_GAP)
     return "\n".join(rows)
 
 
@@ -195,6 +234,12 @@ def notify_jobs(
             pause(SEND_GAP_SECONDS)
         results.append(notifier.send(content))
     return all(results)
+
+
+def analyzed(moved: Iterable[tuple[int, str, str]]) -> list[int]:
+    """파이프라인 실행에서 분석(요약 · 적합도 · 정책 판정)이 끝난 공고들: 적합도를 매긴 상태(SCORED)
+    에서 판정으로 옮긴 것. 디스코드 "새 공고"는 이 공고들에 한 번씩 보낸다(v1과 같음, ADR-089)."""
+    return [job_id for job_id, source, _ in moved if source == "SCORED"]
 
 
 def needing_approval(moved: Iterable[tuple[int, str, str]]) -> list[int]:

@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 from oax.application.notify import (
     APPROVAL_HEADING,
     MAX_LINES,
+    MESSAGE_GAP,
     NEW_JOBS_HEADING,
+    analyzed,
     compose,
     load_job_lines,
     needing_approval,
@@ -24,7 +26,7 @@ from oax.application.notify import (
 )
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
-from oax.infrastructure.db.models import FIRST_VERSION, FitResult, Job
+from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, FitResult, Job
 from oax.infrastructure.notify.discord import (
     DiscordNotifier,
     InvalidWebhookError,
@@ -122,13 +124,15 @@ def test_message_has_title_site_score_and_link_but_no_body_or_contact(
             "> # 병원 예약 웹 개발",
             f"> 결재 : 🔗 <{BASE}/jobs/{first}>",
             "```",
-            "🎯 적합도 점수: 80점",
+            "🎯 적합도 점수: 80 / 100점",
             "```",
+            MESSAGE_GAP,  # 공고 사이를 띄우는 보이지 않는 줄
         ],
         [
             "> -# 결재 필요 · 프리모아",
             f"> # 공고 #{second}",
             f"> 결재 : 🔗 <{BASE}/jobs/{second}>",
+            MESSAGE_GAP,
         ],
     ]
     text = "\n".join(contents)
@@ -166,6 +170,16 @@ def test_collected_job_shows_site_info_first_then_ours_like_v1(
         session.add(job)
         session.flush()
         session.add(FitResult(job_id=job.id, method="ontology", score=72.4))
+        session.add(
+            AuditLogEntry(
+                job_id=job.id,
+                actor="pipeline",
+                action="POLICY_DECISION",
+                from_status="SCORED",
+                to_status="NEEDS_APPROVAL",
+                detail={"reasons": ["deadline_near", "auto_draft_off"], "urgent": True},
+            )
+        )
         job_id = job.id
 
     messages = compose(
@@ -184,15 +198,49 @@ def test_collected_job_shows_site_info_first_then_ours_like_v1(
                 "⏱️ 기간: 60일",
                 "📅 마감: 2026-12-09 (D-13)",
                 "📂 카테고리: 개발",
-                "🎯 적합도 점수: 72점",
+                "🎯 적합도 점수: 72 / 100점",
+                "📌 판정: 결재 필요 (급함)",
                 "",
                 "📝 AI 요약:",
                 "GTFS 데이터셋을 만든다.",
                 "```",
+                MESSAGE_GAP,
             ]
         )
     ]
     assert "의뢰 내용" not in messages[0]  # 공고 본문은 넣지 않는다
+
+
+def test_policy_rejection_shows_its_reasons_but_not_auto_draft_settings(engine: Engine) -> None:
+    job_id = add_job(engine, 1, "예산 없는 공고", 0)
+    with Session(engine) as session, session.begin():
+        session.get_one(Job, job_id).status = "POLICY_REJECTED"
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="pipeline",
+                action="POLICY_DECISION",
+                from_status="SCORED",
+                to_status="POLICY_REJECTED",
+                detail={"reasons": ["budget_not_found", "no_ontology_path", "auto_draft_off"]},
+            )
+        )
+
+    (message,) = compose(NEW_JOBS_HEADING, load_job_lines(engine, [job_id]), BASE)
+
+    assert "📌 판정: 정책 거절 — 예산을 읽지 못함 · 기술이 전혀 맞지 않음(근거 경로 0개)" in message
+    assert "자동 초안" not in message
+
+
+def test_discord_goes_out_once_per_job_after_analysis_not_at_collection() -> None:
+    """v1처럼 분석(요약 · 적합도 · 판정)이 끝난 공고마다 한 번(ADR-089)."""
+    moved = [
+        (1, "NEW", "PARSED"),
+        (1, "SCORED", "NEEDS_APPROVAL"),
+        (2, "SCORED", "POLICY_REJECTED"),
+        (3, "DRAFT_REQUESTED", "DRAFTED"),
+    ]
+    assert analyzed(moved) == [1, 2]
 
 
 def test_long_lists_are_cut_with_a_count(engine: Engine, webhook: str) -> None:

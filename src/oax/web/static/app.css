@@ -66,12 +66,13 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text-primary);
-  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+  word-break: keep-all;
 }
 h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
-h2 { font-size: 15px; font-weight: 700; margin: 0; }
-h3 { font-size: 14px; font-weight: 700; margin: 16px 0 8px; }
-p { margin: 0 0 8px; }
+h2 { font-size: 16px; font-weight: 700; margin: 0; }
+h3 { font-size: 15px; font-weight: 700; margin: 20px 0 10px; }
+p { margin: 0 0 12px; }
 p:last-child { margin-bottom: 0; }
 a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--accent); }
@@ -104,12 +105,12 @@ main { max-width: 1180px; margin: 0 auto; padding: 24px; }
 .page-head .crumb { font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
 .page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--text-secondary); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack { display: flex; flex-direction: column; gap: 20px; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
 .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; }
 
 /* 카드 */
-.card { background: var(--surface-1); border: 1px solid var(--rule); padding: 16px 20px 20px; margin: 0; }
+.card { background: var(--surface-1); border: 1px solid var(--rule); padding: 20px 24px 24px; margin: 0; }
 .card.flush { padding: 0; }
 .card-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
@@ -165,7 +166,7 @@ legend { font-size: 13px; color: var(--text-secondary); padding: 0 4px; }
 
 /* 표 */
 .table { width: 100%; border-collapse: collapse; }
-.table th, .table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--grid); }
+.table th, .table td { padding: 14px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--grid); }
 .table th { font-size: 13px; font-weight: 600; color: var(--text-secondary); border-bottom-color: var(--rule); }
 .table tr:last-child td { border-bottom: none; }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -210,12 +211,14 @@ details > summary:hover { color: var(--text-primary); }
 .sentence.claim { padding-left: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .question { font-weight: 700; margin: 16px 0 6px; display: flex; align-items: center; gap: 6px; }
-.meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; font-size: 14px; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 0; font-size: 15px; }
+.meta dt, .meta dd { padding-bottom: 10px; border-bottom: 1px solid var(--grid); }
+.meta dt:last-of-type, .meta dd:last-of-type { border-bottom: none; padding-bottom: 0; }
 .meta dt { color: var(--text-secondary); }
 .meta dd { margin: 0; }
 .subhead { margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
-.question-list { margin: 0; padding-left: 20px; font-size: 14px; display: grid; gap: 4px; }
-.body-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; margin: 0; }
+.question-list { margin: 0; padding-left: 20px; font-size: 15px; display: grid; gap: 10px; }
+.body-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; margin: 0; }
 .row-link { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 .timeline ol { margin: 12px 0 0; padding-left: 20px; font-size: 13px; }
 
@@ -324,3 +327,26 @@ details > summary:hover { color: var(--text-primary); }
   .card { overflow-x: auto; }
 }
 
+
+/* 테마 고르기: 라이트 · 다크 · 시스템(ADR-090). 데스크톱은 머리띠, 앱뷰는 화면 아래. */
+.theme-select {
+  font: inherit; font-size: 13px; padding: 4px 8px;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary);
+}
+.app-header .theme-select { margin-left: auto; background: transparent; color: #f0efec; border-color: #4a4945; }
+.app-header .theme-select option { color: #0b0b0b; background: #fcfcfb; }
+.app-header .theme-select + .who { margin-left: 12px; }
+.app-foot { display: none; }
+@media (max-width: 720px), (display-mode: standalone) {
+  main { padding-bottom: 16px; }
+  .app-foot {
+    display: flex; justify-content: center;
+    padding: 8px 16px calc(80px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 글자 굵기(ADR-090): 이름은 보통, 값은 중간, 제목은 굵게 해 한눈에 구분한다. */
+.card-head h2 { font-weight: 800; }
+.meta dt { font-weight: 400; }
+.meta dd { font-weight: 500; }
+.body-text { font-weight: 400; }

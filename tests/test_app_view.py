@@ -115,3 +115,19 @@ def test_phone_rules_exist() -> None:
     assert "@media (max-width: 720px)" in css
     assert "env(safe-area-inset-top)" in css
     assert "minmax(min(420px, 100%), 1fr)" in css  # 두 칸 배치가 휴대폰에서 넘치지 않는다
+
+
+def test_theme_can_be_light_dark_or_system() -> None:
+    """라이트 · 다크 · 시스템 세 가지를 고른다. 테마는 그리기 전에 적용한다(ADR-090)."""
+    from pathlib import Path
+
+    template = (Path(__file__).parents[1] / "src/oax/web/templates/base.html").read_text(
+        encoding="utf-8"
+    )
+    script = (Path(__file__).parents[1] / "src/oax/web/static/theme.js").read_text(encoding="utf-8")
+
+    assert '<script src="/static/theme.js"></script>' in template.split("</head>")[0]
+    for value, label in (("light", "라이트"), ("dark", "다크"), ("system", "시스템")):
+        assert f'<option value="{value}">{label}</option>' in template
+    assert 'removeAttribute("data-theme")' in script  # 시스템: 기기 설정을 따른다
+    assert 'return MODES.indexOf(mode) >= 0 ? mode : "light"' in script  # 처음 값은 라이트
