@@ -572,7 +572,8 @@ def _run_schedule(args: argparse.Namespace) -> int:
             return _refuse(
                 "스케줄을 돌리지 않았다",
                 "할 일이 없다: 수집이 꺼져 있고(OAX_COLLECT_ENABLED=false) 처리 간격도 0이다"
-                "(OAX_PIPELINE_EVERY_MINUTES). 비밀번호를 바꾼 뒤 수집을 켠다",
+                "(OAX_PIPELINE_EVERY_MINUTES), 정리도 꺼져 있다(OAX_PURGE_AFTER_DAYS=0). "
+                "비밀번호를 바꾼 뒤 수집을 켠다",
             )
         scheduler = Scheduler(tasks, settings.run_lock_path)
         print("스케줄 시작: " + ", ".join(task.name for task in tasks) + " (Ctrl+C로 끈다)")

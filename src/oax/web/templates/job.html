@@ -12,8 +12,16 @@
       {% if detail.policy and detail.policy.urgent %}<span class="tag strong">급함</span>{% endif %}
       {% if job.deadline %}<span>마감 {{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
       {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">원문</a>{% endif %}
+      {% if job.hidden_at %}<span class="tag">삭제됨</span>{% endif %}
+      {% if job.purged_at %}<span class="tag">본문 · 첨부 정리됨</span>{% endif %}
     </div>
   </div>
+  {% if not job.hidden_at %}
+  <form method="post" action="/jobs/{{ job.id }}/hide" onsubmit="return confirm('공고를 목록에서 지운다. 60일 뒤 본문 · 첨부도 정리된다.')">
+    <input type="hidden" name="version" value="{{ job.version }}">
+    <button class="button" type="submit">삭제</button>
+  </form>
+  {% endif %}
 </div>
 
 <div class="stack">

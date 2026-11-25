@@ -3016,3 +3016,54 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 남은 일
   - 팀원 이메일 두 개를 받으면 그룹 "oax 팀"에 더한다.
   - COMMON §2는 위 선택지를 사용자가 고른 뒤에 고친다.
+
+### ADR-086 공고 삭제는 숨김, 숨김 · 마감 · 거절 공고는 60일 뒤 본문 · 첨부만 정리 — 2026-11-25 확정 (설계 E14)
+
+**배경**
+- 사용자: "그 공고 마감일 지나면 데이터 베이스에서 사라지지? 그리고 공고 삭제 버튼 누르면 없어져야하고"
+- 그때 상태: 마감 공고는 OVER로 바뀌어 "끝남" 탭에 남고, 공고 삭제 단추는 없었다. 첨부 원본은 DB 안에 들어 있어(D3) DB와 백업 14개가 계속 커진다.
+- 행을 지우면 감사 로그(UPDATE · DELETE 트리거로 막음, ADR-020) · 지원 이력 · 시장 대시보드 · 다시 수집 거르기(같은 site + external_id)가 끊긴다.
+- 사용자에게 "숨김 + 오래된 것 본문 · 첨부만 정리"를 제안했고, 사용자: "그럼 아까 말한 3개 그렇게 만들어줘 삭제는 60일 후에 삭제로 하고"
+
+**결정**
+- **삭제 단추 = 숨김.** 공고 상세의 "삭제"는 `jobs.hidden_at`을 적고 감사 로그 `HIDE`를 남긴다. 상태는 그대로다.
+  - 숨긴 공고는 결재함 목록 · 탭 수 · 오늘 할 일 · `/api/health` · `/api/pending` · 처리(파이프라인) · 마감 확인에서 빠진다.
+  - 행은 남아서, 같은 공고가 다시 수집돼도 "이미 있는 공고"로 거른다.
+  - 공고 주소로 상세를 열면 "삭제됨" 표시가 보인다. 되돌리기 단추는 두지 않는다(확인 창을 띄운다).
+- **마감 공고는 지금처럼 "끝남" 탭으로만 간다**(결재 대기 · 처리 중 탭에서 빠짐). 바꾸지 않았다.
+- **60일 뒤 정리**(`application/retention.py`, 설정 `OAX_PURGE_AFTER_DAYS`, 기본 60, 0이면 끔)
+  - 대상: 숨긴 공고, OVER · REJECT · POLICY_REJECTED 공고.
+  - 기준 시각: 숨긴 공고는 숨긴 시각, 나머지는 그 공고의 마지막 감사 로그 시각(없으면 등록 시각).
+  - 지원한 공고(APPLY 또는 지원 이력이 있는 공고)는 정리하지 않는다. 성공 제안서 색인 · 지원 이력이 쓴다.
+  - 지우는 것: `jobs.body`(빈 글), 첨부 원본(`content` 빈 바이트) · 뽑은 글(`extracted_segments`). 첨부의 `extraction_error`에 "오래되어 정리함"을 적는다(추출 결과가 하나만 있다는 CHECK를 지킨다).
+  - 남기는 것: 행, 제목 · 마감일 · 사이트 정보(`source_meta`) · 요약, 요구 · 점수 · 제안서, 감사 로그. 시장 대시보드 · 통계가 그대로다.
+  - `jobs.purged_at`을 적고, 정리한 공고는 처리(파이프라인)에서 빠진다. 정책 거절을 나중에 뒤집어도 본문이 없어 다시 돌지 않는다.
+  - 정리한 공고가 있으면 VACUUM으로 파일 크기를 줄인다. 다른 연결이 쓰는 중이라 실패하면 다음 정리 때 다시 한다.
+  - 스케줄러 일 "정리"가 하루에 한 번 돈다(수집이 꺼져 있어도 돈다).
+- 이관 `f3a9c1e7b2d5`: `jobs.hidden_at` · `jobs.purged_at`(DateTime, NULL 허용)을 ADD COLUMN으로 더한다.
+
+**이유**
+- 숨김은 사람이 원한 "목록에서 없어짐"을 주면서 기록을 끊지 않는다. 크기를 키우는 것은 본문 · 첨부라서, 그것만 지우면 DB 크기가 거의 일정해진다.
+- 60일은 사람이 정했다. 정책 거절을 다시 보거나 마감 직후 결과를 확인할 여유를 둔다.
+
+**버린 선택지**
+- 행을 실제로 지우기(DELETE): 감사 로그 트리거와 부딪치고, 지원 이력 · 대시보드 · 다시 수집 거르기가 끊긴다.
+- 숨김 대신 REJECT로 옮기기: 처리 중(NEW 등) 상태에서는 사람이 REJECT로 옮길 수 없다(D14). 상태와 "보이는가"를 섞지 않는다.
+
+**고칠 곳**
+- 코드: 이관 `f3a9c1e7b2d5_job_hidden_and_purged.py`, `models.py`, `application/decisions.py`(`hide_job`), `application/retention.py`(새), `application/schedule_tasks.py`(정리 일), `application/inbox.py` · `pipeline.py` · `closed_check.py` · `web/api_routes.py`(숨김 제외), `web/action_routes.py`(`/jobs/{id}/hide`), `templates/job.html`, `settings.py` · `.env.example`, `cli.py`(할 일 없음 안내)
+- 시험: `tests/test_retention.py`(새), `tests/test_scheduler.py` · `tests/test_service.py`(일 목록에 "정리")
+- 문서: 설계 `a-v2-v1features.md` E14 · 구성 요소 "공고 정리"
+
+### ADR-087 위시켓 로그인 확인에서 `.user-profile-img`를 뺀다 — 2026-11-25 확정
+
+**배경**
+- 처음 실제 사이트로 `oax collect wishket --max 3`을 돌렸더니 상세 3건이 모두 "위시켓 상세가 로그인하지 않은 화면이다"로 실패했다.
+- 실제 사이트 확인(2026-11-25): 로그아웃한 첫 화면에도 `.user-profile-img`가 4개 있다. 그래서 `ensure_logged_in`이 로그인된 것으로 보고 로그인을 건너뛰었다. 쿠키에 세션(`wsessionid`)이 없었다.
+- 같은 계정으로 로그인하면 `.user-email`(1개) · `a[href*='/partners/p/']`(6개) · 로그아웃 링크(1개)가 생기고, 로그아웃 상태에는 셋 다 없다.
+
+**결정**
+- `LOGGED_IN_SELECTOR`에서 `.user-profile-img`를 빼고 `a[href*='logout']`을 더한다.
+- 시험 고정본의 로그인 표시를 `.user-email`로 바꾼다.
+
+**고칠 곳**: `src/oax/infrastructure/collectors/wishket_html.py`, `tests/fixtures/wishket/*.html`, `tests/test_collect_wishket.py` · `tests/test_apply_wishket.py`

@@ -10,14 +10,14 @@
 4. 필요할 때: `../docs/research/ax-experience-2026-11.md`(AX 요구 경험)
 
 ## 설계와 결정
-- 설계: `docs/design/a-v2-core.md`(0~2단계 + 평가, 기능 22개) · `docs/design/a-v2-v1features.md`(v1 기능 가져오기 + 시장 대시보드, 기능 13개)
+- 설계: `docs/design/a-v2-core.md`(0~2단계 + 평가, 기능 22개) · `docs/design/a-v2-v1features.md`(v1 기능 가져오기 + 시장 대시보드 + 공고 정리, 기능 14개)
 - 결정 기록: `docs/DECISIONS.md`(ADR-001~). 선택지를 놓고 정한 것은 여기에 남긴다(상위 CLAUDE.md "결정은 이유와 함께 문서로 남긴다").
 
 ## 상태 (2026-11-24)
 - **하네스는 쓰지 않는다**(사용자 지시, ADR-041). 기능은 메인 세션이 직접 짜고 시험한다. 기능 원장(`.harness/features.json`)은 2026-11-22 이후 갱신하지 않았다.
 - 1차 설계(`a-v2-core.md`) · 2차 설계(`a-v2-v1features.md`)의 기능을 모두 만들었다. 작업 브랜치는 `batch-build`이고, 일괄 검증(ADR-033 · ADR-041) 뒤 main에 합친다.
 - 명령: `oax add · collect · run · stats · schedule · apply · portfolio · facts · export-facts · eval · web · serve · service`. 상시 실행은 `uv run oax service install`(`oax serve`: 웹 · 수집 · 마감 확인 · 처리) → http://127.0.0.1:8790. 배포 순서(맥북 → 미니 PC)는 `docs/deploy.md`(ADR-077)
-- 결정 기록은 `docs/DECISIONS.md` ADR-001~085. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
+- 결정 기록은 `docs/DECISIONS.md` ADR-001~087. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
 - **사람 작업**(코드로 대신할 수 없다)
   1. 위시켓 · 프리모아 계정 비밀번호 → `.env`
   3. `oax collect wishket` · `oax collect freemoa` · `oax apply`를 실제 사이트에서 한 번씩 돌려 셀렉터 확인(시험은 v1 구조의 고정본)

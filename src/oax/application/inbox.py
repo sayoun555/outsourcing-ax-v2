@@ -237,7 +237,9 @@ def load_inbox(
     filters = filters or InboxFilters()
     sort = sort_for(tab, filters)
     statuses = [str(status) for status in TABS[tab][1]]
-    candidates = list(session.scalars(select(Job).where(Job.status.in_(statuses))).all())
+    candidates = list(
+        session.scalars(select(Job).where(Job.status.in_(statuses), Job.hidden_at.is_(None))).all()
+    )
     categories = tuple(sorted({c for job in candidates if (c := _category(job))}))
     quotes = _budget_quotes(session, [job.id for job in candidates])
     budgets = {job.id: _budget_won(job, quotes.get(job.id, ())) for job in candidates}
@@ -268,7 +270,11 @@ def load_inbox(
         for job in jobs
     )
     counts = dict(
-        session.execute(select(Job.status, func.count(Job.id)).group_by(Job.status)).all()
+        session.execute(
+            select(Job.status, func.count(Job.id))
+            .where(Job.hidden_at.is_(None))
+            .group_by(Job.status)
+        ).all()
     )
     tab_counts = {
         key: sum(counts.get(str(status), 0) for status in members)
@@ -501,14 +507,22 @@ class TodayCounts:
 
 def load_today(session: Session, *, today: date) -> TodayCounts:
     waiting_statuses = [str(status) for status in TABS[DEFAULT_TAB][1]]
-    deadlines = list(session.scalars(select(Job.deadline).where(Job.status.in_(waiting_statuses))))
+    deadlines = list(
+        session.scalars(
+            select(Job.deadline).where(Job.status.in_(waiting_statuses), Job.hidden_at.is_(None))
+        )
+    )
     monday = today - timedelta(days=today.weekday())
     applied = session.scalar(
         select(func.count(Application.id)).where(
             Application.submitted_at >= datetime.combine(monday, datetime.min.time())
         )
     )
-    failed = session.scalar(select(func.count(Job.id)).where(Job.status == str(JobStatus.FAILED)))
+    failed = session.scalar(
+        select(func.count(Job.id)).where(
+            Job.status == str(JobStatus.FAILED), Job.hidden_at.is_(None)
+        )
+    )
     return TodayCounts(
         waiting=len(deadlines),
         due_soon=sum(

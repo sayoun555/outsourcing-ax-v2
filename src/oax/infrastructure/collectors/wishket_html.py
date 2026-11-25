@@ -37,11 +37,12 @@ LOGIN_URL: Final = "https://auth.wishket.com/login"
 
 LIST_ITEM_SELECTOR: Final = ".project-info-box"
 LOGGED_IN_SELECTOR: Final = (
-    ".user-profile-img, .header-user, .gnb-user, .user-email, a[href*='/partners/p/'], "
+    ".header-user, .gnb-user, .user-email, a[href*='/partners/p/'], a[href*='logout'], "
     ".gnb-login-after"
 )
 """로그인한 화면에만 있는 요소(v1 scraper.py의 확인 셀렉터와 auth.py의 로그인 확인 셀렉터를
-합침)."""
+합침). `.user-profile-img`는 뺐다: 로그아웃한 첫 화면에도 4개 있어(파트너 사진 등, 2026-11-25 실제
+사이트 확인) 로그인을 건너뛰고 상세가 가려졌다. 로그아웃 링크는 로그인한 화면에만 있다."""
 APPLY_BUTTON_SELECTOR: Final = ".btn-apply-project, .btn-wishket-apply, a[href*='/proposal/apply']"
 """상세의 지원 단추. `.submit-btn`은 폼의 제출 단추에도 붙어 뺐다(ADR-072)."""
 

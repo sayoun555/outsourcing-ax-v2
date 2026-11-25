@@ -13,6 +13,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -27,6 +28,7 @@ DRAFT_REQUEST_ACTION = "DRAFT_REQUEST"
 DECISION_ACTION = "DECISION"
 RETRY_ACTION = "RETRY"
 PROPOSAL_EDIT_ACTION = "PROPOSAL_EDIT"
+HIDE_ACTION = "HIDE"
 
 DECISIONS = (JobStatus.APPLY, JobStatus.REJECT, JobStatus.PENDING)
 MAX_BID_PRICE_WON = 10_000_000_000
@@ -158,6 +160,23 @@ def retry_job(session: Session, job_id: int, *, version: int) -> None:
             action=RETRY_ACTION,
             from_status=current,
             to_status=retried.status,
+        )
+    )
+
+
+def hide_job(session: Session, job_id: int, *, version: int, now: datetime) -> None:
+    """공고를 결재 화면에서 숨긴다(ADR-086). 상태는 그대로 두고 숨긴 시각만 적는다. 숨긴 공고는
+    목록 · 처리 · 마감 확인에서 빠지고, 60일(설정) 뒤 본문 · 첨부가 정리된다."""
+    job = _job_at(session, job_id, version)
+    if job.hidden_at is not None:
+        raise ActionRefusedError("이미 숨긴 공고다")
+    job.hidden_at = now
+    session.add(
+        AuditLogEntry(
+            job_id=job_id,
+            actor=Actor.HUMAN,
+            action=HIDE_ACTION,
+            detail={"status": job.status},
         )
     )
 

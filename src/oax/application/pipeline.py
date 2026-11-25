@@ -90,7 +90,11 @@ def _workable_job_ids(engine: Engine, max_jobs: int) -> list[int]:
     with Session(engine) as session:
         statement = (
             select(Job.id)
-            .where(Job.status.in_([str(status) for status in STEPS]))
+            .where(
+                Job.status.in_([str(status) for status in STEPS]),
+                Job.hidden_at.is_(None),
+                Job.purged_at.is_(None),
+            )
             .order_by(Job.id)
             .limit(max_jobs)
         )

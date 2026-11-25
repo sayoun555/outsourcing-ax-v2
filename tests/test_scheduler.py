@@ -161,7 +161,10 @@ def test_only_processing_is_scheduled_while_collection_is_off(
 
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 
-    assert [(task.name, task.every) for task in tasks] == [("처리", timedelta(minutes=30))]
+    assert [(task.name, task.every) for task in tasks] == [
+        ("처리", timedelta(minutes=30)),
+        ("정리", timedelta(days=1)),
+    ]
 
 
 def test_nothing_to_do_refuses_to_start(
@@ -170,6 +173,7 @@ def test_nothing_to_do_refuses_to_start(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OAX_COLLECT_ENABLED", raising=False)
     monkeypatch.setenv("OAX_PIPELINE_EVERY_MINUTES", "0")
+    monkeypatch.setenv("OAX_PURGE_AFTER_DAYS", "0")
 
     assert scheduled_tasks(None, Settings()) == []  # type: ignore[arg-type]
     assert main(["schedule"]) == EXIT_INPUT_REFUSED
@@ -190,6 +194,7 @@ def test_enabled_collection_schedules_only_listed_sites(
         ("freemoa 수집", timedelta(hours=6)),
         ("freemoa 마감 확인", timedelta(hours=1)),
         ("처리", timedelta(minutes=30)),
+        ("정리", timedelta(days=1)),
     ]
 
 
@@ -208,6 +213,7 @@ def test_both_sites_are_scheduled_by_default(
         ("freemoa 수집", timedelta(hours=6)),
         ("freemoa 마감 확인", timedelta(hours=1)),
         ("처리", timedelta(minutes=30)),  # 같은 틱이면 수집 뒤에 돈다
+        ("정리", timedelta(days=1)),
     ]
 
 

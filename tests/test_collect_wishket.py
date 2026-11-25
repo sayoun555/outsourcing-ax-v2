@@ -424,7 +424,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
         logged_in = "session=ok" in (self.headers.get("Cookie") or "")
         routes = {
             "/": (
-                '<html><body><img class="user-profile-img"></body></html>'
+                '<html><body><img class="user-email"></body></html>'
                 if logged_in
                 else "<html><body><a class='btn-login'>로그인</a></body></html>"
             ),
@@ -433,9 +433,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
                 "<input name='emailOrId'><input name='password' type='password'>"
                 "<button type='submit'>로그인</button></form></body></html>"
             ),
-            "/no-button/": (
-                '<html><body><img class="user-profile-img"><p>지원 없음</p></body></html>'
-            ),
+            "/no-button/": ('<html><body><img class="user-email"><p>지원 없음</p></body></html>'),
         }
         path = self.path.split("?")[0]
         if path in routes:

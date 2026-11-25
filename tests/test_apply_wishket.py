@@ -87,7 +87,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         number = path.split("/")[2] if path.startswith("/project/") else ""
         if path == "/":
-            self._send(200, '<html><body><img class="user-profile-img"></body></html>')
+            self._send(200, '<html><body><img class="user-email"></body></html>')
         elif path.endswith("/proposal/apply/") and number in type(self).submitted:
             self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
         elif path == "/project/5/proposal/apply/":
@@ -102,9 +102,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
         elif path == "/project/2/proposal/apply/":
             self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
         elif path == "/project/3/proposal/apply/":
-            self._send(
-                200, "<html><body><img class='user-profile-img'><p>점검 중</p></body></html>"
-            )
+            self._send(200, "<html><body><img class='user-email'><p>점검 중</p></body></html>")
         elif path.startswith("/project/"):
             self._send(200, "<html><body><p>공고 상세</p></body></html>")
         else:

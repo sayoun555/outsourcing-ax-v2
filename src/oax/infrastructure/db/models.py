@@ -73,6 +73,12 @@ class Job(Base):
     있다. FAILED일 때와, 다시 시도해 그 단계로 돌아가 있을 때만 있다."""
     failure_attempts: Mapped[int | None]
     failure_reason: Mapped[str | None]
+    hidden_at: Mapped[datetime | None] = mapped_column(default=None)
+    """사람이 결재 화면에서 숨긴 시각(ADR-086). 숨긴 공고는 목록 · 처리 · 마감 확인에서 빠진다.
+    행은 남아, 다시 수집돼도 이미 있는 공고로 거른다."""
+    purged_at: Mapped[datetime | None] = mapped_column(default=None)
+    """오래된 공고의 본문 · 첨부 원본을 지운 시각(ADR-086). 제목 · 마감일 · 점수 · 결재 기록은
+    남는다."""
 
     __mapper_args__ = {"version_id_col": version}
 

@@ -79,10 +79,14 @@ def health(request: Request) -> Response:
         }
     with Session(state.engine) as session:
         waiting = session.scalar(
-            select(func.count()).select_from(Job).where(Job.status.in_(WAITING_STATUSES))
+            select(func.count())
+            .select_from(Job)
+            .where(Job.status.in_(WAITING_STATUSES), Job.hidden_at.is_(None))
         )
         failed = session.scalar(
-            select(func.count()).select_from(Job).where(Job.status == str(JobStatus.FAILED))
+            select(func.count())
+            .select_from(Job)
+            .where(Job.status == str(JobStatus.FAILED), Job.hidden_at.is_(None))
         )
     return JSONResponse(
         {
@@ -103,7 +107,9 @@ def pending(request: Request) -> Response:
     today: date = state.today()
     base = web_base_url(state.settings)
     with Session(state.engine) as session:
-        jobs = session.scalars(select(Job).where(Job.status.in_(WAITING_STATUSES))).all()
+        jobs = session.scalars(
+            select(Job).where(Job.status.in_(WAITING_STATUSES), Job.hidden_at.is_(None))
+        ).all()
         rows = [
             {
                 "id": job.id,
@@ -136,7 +142,9 @@ def summary(request: Request, days: int = 7) -> Response:
             ).all()
         )
         waiting = session.scalar(
-            select(func.count()).select_from(Job).where(Job.status.in_(WAITING_STATUSES))
+            select(func.count())
+            .select_from(Job)
+            .where(Job.status.in_(WAITING_STATUSES), Job.hidden_at.is_(None))
         )
         submitted = session.scalar(
             select(func.count()).select_from(Application).where(Application.submitted_at >= since)

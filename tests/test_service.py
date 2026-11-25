@@ -109,7 +109,7 @@ def test_serve_starts_the_scheduler_beside_the_web(
     assert main(["serve"]) == EXIT_OK
 
     assert web == [{"host": "127.0.0.1", "port": 8790, "log_level": "warning"}]
-    assert served == [["처리"]]
+    assert served == [["처리", "정리"]]
     assert "스케줄: 처리" in capsys.readouterr().out
 
 

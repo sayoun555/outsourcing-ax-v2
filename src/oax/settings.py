@@ -156,6 +156,9 @@ class Settings(BaseSettings):
     """DB 백업을 두는 곳(`/api/backup`). git에 넣지 않는다(`data/`)."""
     backup_keep: int = 14
     """백업을 몇 개 남길지. 넘으면 오래된 것부터 지운다."""
+    purge_after_days: int = 60
+    """숨긴 · 마감 · 거절 공고의 본문 · 첨부 원본을 지우기까지의 날(ADR-086). 상시 실행이 하루에 한
+    번 정리한다. 0이면 정리하지 않는다. 지원한 공고는 정리하지 않는다."""
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
     automation_sites: str = "wishket,freemoa"

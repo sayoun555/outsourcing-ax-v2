@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from sqlalchemy import Engine
 
 from oax.application.closed_check import check_closed
-from oax.application.collect import CollectReport, run_collection
+from oax.application.collect import CollectReport, run_collection, utc_now
 from oax.application.outbound import (
     after_closed_check,
     after_collection,
@@ -15,6 +15,7 @@ from oax.application.outbound import (
     site_login_failed,
 )
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, run_pipeline
+from oax.application.retention import purge_old_jobs
 from oax.application.run_command import RunRefusedError, pipeline_context
 from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task, TaskFailedError
 from oax.domain.facts import InvalidFactsError
@@ -24,6 +25,8 @@ from oax.infrastructure.collectors.sites import open_site_collector
 from oax.settings import Settings
 
 PIPELINE_TASK_NAME = "처리"
+PURGE_TASK_NAME = "정리"
+PURGE_EVERY = timedelta(days=1)
 
 
 def scheduled_tasks(
@@ -44,6 +47,8 @@ def scheduled_tasks(
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)
         tasks.append(Task(PIPELINE_TASK_NAME, every, process_action(engine, settings, today)))
+    if settings.purge_after_days > 0:
+        tasks.append(Task(PURGE_TASK_NAME, PURGE_EVERY, purge_action(engine, settings)))
     return tasks
 
 
@@ -111,5 +116,18 @@ def process_action(
             f"옮긴 전이 {len(report.moved)}, 실패 {len(report.failed)}, "
             f"LLM 호출 {report.llm_calls}번"
         )
+
+    return action
+
+
+def purge_action(engine: Engine, settings: Settings) -> Callable[[], str]:
+    """오래된 숨김 · 마감 · 거절 공고의 본문 · 첨부를 정리한다(ADR-086). 하루에 한 번."""
+
+    def action() -> str:
+        report = purge_old_jobs(engine, now=utc_now(), after_days=settings.purge_after_days)
+        line = f"정리한 공고 {len(report.purged_job_ids)}"
+        if report.purged_job_ids and not report.vacuumed:
+            line += " · 파일 줄이기는 다음에"
+        return line
 
     return action

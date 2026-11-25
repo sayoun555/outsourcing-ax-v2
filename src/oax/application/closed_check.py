@@ -88,6 +88,7 @@ def _open_jobs(
                 Job.url.is_not(None),
                 Job.status.not_in(finals),
                 Job.created_at >= since,
+                Job.hidden_at.is_(None),
             )
             .order_by(Job.id)
             .limit(limit)

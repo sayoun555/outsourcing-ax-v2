@@ -13,11 +13,13 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
+from oax.application.collect import utc_now
 from oax.application.decisions import (
     ActionRefusedError,
     EditedProposal,
     decide,
     edit_proposal,
+    hide_job,
     request_draft,
     retry_job,
 )
@@ -144,6 +146,17 @@ def _optional_number(text: str) -> int | None:
 @router.post("/jobs/{job_id}/retry")
 def retry(request: Request, job_id: int, version: Annotated[int, Form()]) -> Response:
     return _act(request, job_id, lambda session: retry_job(session, job_id, version=version))
+
+
+@router.post("/jobs/{job_id}/hide")
+def hide(request: Request, job_id: int, version: Annotated[int, Form()]) -> Response:
+    """공고 삭제(숨김, ADR-086). 숨긴 공고는 목록에서 빠지므로 결재함으로 돌아간다."""
+    response = _act(
+        request, job_id, lambda session: hide_job(session, job_id, version=version, now=utc_now())
+    )
+    if response.status_code == 303:
+        return RedirectResponse("/inbox", status_code=303)
+    return response
 
 
 @router.post("/jobs/{job_id}/proposal")
