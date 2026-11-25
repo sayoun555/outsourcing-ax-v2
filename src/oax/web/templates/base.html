@@ -8,13 +8,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="oax">
-  <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icons/icon-192.png" sizes="192x192">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="{{ asset('manifest.webmanifest') }}">
+  <link rel="icon" href="{{ asset('icons/icon-192.png') }}" sizes="192x192">
+  <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
   <title>{% block title %}oax{% endblock %} · 외주 수주 자동화</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
   {# 테마(라이트 · 다크 · 시스템)를 그리기 전에 적용한다(ADR-090). #}
-  <script src="/static/theme.js"></script>
+  <script src="{{ asset('theme.js') }}"></script>
 </head>
 {% from "_mascot.html" import mascot %}
 {% macro theme_select() %}<select class="theme-select" data-theme-select aria-label="화면 테마">
@@ -69,7 +69,7 @@
     <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
     <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
   </nav>
-  <script src="/static/charts.js" defer></script>
-  <script src="/static/forms.js" defer></script>
+  <script src="{{ asset('charts.js') }}" defer></script>
+  <script src="{{ asset('forms.js') }}" defer></script>
 </body>
 </html>

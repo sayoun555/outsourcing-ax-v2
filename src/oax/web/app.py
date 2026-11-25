@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import Scope
 
 from oax.application.apply_command import apply_job
 from oax.application.inbox import load_today
@@ -63,6 +64,20 @@ HALF_CHART_WIDTH = 520
 _HERE = Path(__file__).parent
 
 
+class VersionedStaticFiles(StaticFiles):
+    """정적 파일의 캐시 머리글(ADR-094). 주소에 내용 해시(`?v=`)가 있으면 그 주소의 내용은
+    바뀌지 않으므로 1년 캐시, 없으면 매번 서버에 물어보게(no-cache, ETag로 304) 한다.
+    머리글이 없으면 Cloudflare가 CSS · JS를 몇 시간 붙잡아, 배포한 화면이 안 바뀐 것처럼 보였다."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        versioned = b"v=" in scope.get("query_string", b"")
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if versioned else "no-cache"
+        )
+        return response
+
+
 def create_app(
     engine: Engine,
     *,
@@ -92,7 +107,7 @@ def create_app(
     app.middleware("http")(_origin_guard(current.web_port, current.web_public_url))
     hosts = [*ALLOWED_HOSTS, *([public_host] if public_host else [])]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
-    app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
+    app.mount("/static", VersionedStaticFiles(directory=_HERE / "static"), name="static")
 
     # 행동 경로를 먼저 둔다: /jobs/new가 /jobs/{job_id}보다 앞서야 한다.
     @app.exception_handler(RequestValidationError)

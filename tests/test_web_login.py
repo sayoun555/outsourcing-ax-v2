@@ -256,4 +256,4 @@ def test_pages_use_relative_static_paths(engine: Engine, tmp_path: Path) -> None
 
     page = client.get("/inbox").text
 
-    assert 'href="/static/app.css"' in page and "http://" not in page.split("<main>")[0]
+    assert 'href="/static/app.css?v=' in page and "http://" not in page.split("<main>")[0]

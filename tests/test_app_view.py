@@ -86,7 +86,7 @@ def test_app_meta_tags_and_manifest(tmp_path: Path) -> None:
 
     assert "viewport-fit=cover" in html
     assert '<meta name="apple-mobile-web-app-capable" content="yes">' in html
-    assert '<link rel="manifest" href="/static/manifest.webmanifest">' in html
+    assert '<link rel="manifest" href="/static/manifest.webmanifest?v=' in html
     manifest = json.loads(c.get("/static/manifest.webmanifest").text)
     assert manifest["display"] == "standalone" and manifest["start_url"] == "/dashboard"
     for icon in manifest["icons"]:
@@ -126,8 +126,35 @@ def test_theme_can_be_light_dark_or_system() -> None:
     )
     script = (Path(__file__).parents[1] / "src/oax/web/static/theme.js").read_text(encoding="utf-8")
 
-    assert '<script src="/static/theme.js"></script>' in template.split("</head>")[0]
+    assert "<script src=\"{{ asset('theme.js') }}\"></script>" in template.split("</head>")[0]
     for value, label in (("light", "라이트"), ("dark", "다크"), ("system", "시스템")):
         assert f'<option value="{value}">{label}</option>' in template
     assert 'removeAttribute("data-theme")' in script  # 시스템: 기기 설정을 따른다
     assert 'return MODES.indexOf(mode) >= 0 ? mode : "light"' in script  # 처음 값은 라이트
+
+
+def test_static_urls_carry_a_content_version_and_cache_headers_follow_it(tmp_path: Path) -> None:
+    """배포한 CSS가 Cloudflare · 브라우저 캐시에 막혀 안 바뀌던 것을 막는다(ADR-094)."""
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from oax.infrastructure.db.engine import create_db_engine
+    from oax.infrastructure.db.migrate import upgrade_to_head
+    from oax.settings import Settings
+    from oax.web.app import create_app
+    from oax.web.render import asset
+
+    url = asset("app.css")
+    assert re.fullmatch(r"/static/app\.css\?v=[0-9a-f]{10}", url)
+
+    engine = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(engine)
+    settings = Settings(templates_dir=tmp_path / "t", facts_path=tmp_path / "f.yaml")
+    client = TestClient(create_app(engine, settings=settings), base_url="http://127.0.0.1:8790")
+
+    page = client.get("/login").text
+    assert f'href="{url}"' in page
+    assert client.get(url).headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert client.get("/static/app.css").headers["cache-control"] == "no-cache"
+    engine.dispose()

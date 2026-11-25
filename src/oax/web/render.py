@@ -1,5 +1,7 @@
 """템플릿 환경(D2): 라우터들이 함께 쓰는 Jinja2 설정과 필터."""
 
+import hashlib
+from functools import cache
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
@@ -8,7 +10,21 @@ from oax.web import charts
 
 SITE_LABELS = {"wishket": "위시켓", "freemoa": "프리모아"}
 
+STATIC_DIR = Path(__file__).parent / "static"
+VERSION_PARAMETER = "v"
+
+
+@cache
+def asset(path: str) -> str:
+    """정적 파일 주소에 내용 해시를 붙인다(ADR-094): `/static/app.css?v=1a2b3c4d5e`.
+    파일이 바뀌면 주소가 바뀌어 Cloudflare · 브라우저에 남은 옛 사본을 쓰지 않는다.
+    파일은 실행 중에 바뀌지 않아 한 번만 잰다."""
+    digest = hashlib.sha256((STATIC_DIR / path).read_bytes()).hexdigest()[:10]
+    return f"/static/{path}?{VERSION_PARAMETER}={digest}"
+
+
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.globals["asset"] = asset
 templates.env.filters["won"] = charts.format_won
 templates.env.globals["column_path"] = charts.column_path
 templates.env.globals["bar_share"] = charts.bar_share

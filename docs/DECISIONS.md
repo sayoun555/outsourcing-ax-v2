@@ -3250,3 +3250,18 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 쿠버네티스 · Swarm: 한 대 · 사용자 몇 명에 비해 무겁다.
 
 **고칠 곳**: `compose.yaml`, `docker/Caddyfile`(새), `docker/entrypoint.sh`, `Dockerfile`(`/var/lib/oax`), `scripts/deploy.ps1`, `src/oax/application/scheduler.py`(`save_status` · `load_status`), `src/oax/cli.py`(`oax schedule`이 상태를 남김), `src/oax/web/api_routes.py`(`/api/health`), `src/oax/settings.py` · `.env.example`(`OAX_SCHEDULER_STATUS_PATH`), `tests/test_n8n.py`, `docs/deploy.md` 7절, `.gitignore`(`.deploy-probe-stop`)
+
+### ADR-094 정적 파일 주소에 내용 해시(`?v=`)를 붙이고 캐시 머리글을 준다 — 2026-11-26 확정
+
+**배경**
+- 사용자: "디자인 위시켓 한걸로 배포한거 맞아?", "캐시 때문인가 왜 안 바뀌지".
+- 웹 두 벌은 새 CSS를 내보내고 있었다(확인함). 그런데 정적 파일 응답에 `Cache-Control`이 없어, 바깥 주소(oax.example.com)로 볼 때 Cloudflare가 CSS · JS를 기본값(수 시간)만큼 붙잡고 브라우저도 옛 사본을 썼다.
+- 로그인 화면(`login.html`)은 base를 쓰지 않아 테마 스크립트(ADR-090)가 빠져 있었다.
+
+**결정**
+- 템플릿은 정적 파일을 `asset('app.css')`로 부른다. 주소에 파일 내용의 sha256 앞 10자를 붙인다(`/static/app.css?v=4870a3e9e3`). 파일이 바뀌면 주소가 바뀌어 어느 캐시에도 없는 새 주소가 된다.
+- `/static`은 `?v=`가 있으면 `public, max-age=31536000, immutable`, 없으면 `no-cache`(ETag로 304)를 준다. manifest 안의 아이콘처럼 해시 없는 주소도 매번 확인한다.
+- 로그인 화면에도 `theme.js`를 넣었다.
+- 이미 붙잡힌 옛 주소(`/static/app.css`)는 새 화면이 부르지 않으므로 상관없다. 화면 HTML은 로그인이 걸린 응답이라 Cloudflare가 붙잡지 않는다.
+
+**고칠 곳**: `src/oax/web/render.py`(`asset`), `web/app.py`(`VersionedStaticFiles`), `templates/base.html` · `login.html`, `tests/test_app_view.py` · `tests/test_web_login.py`
