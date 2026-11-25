@@ -350,3 +350,65 @@ details > summary:hover { color: var(--text-primary); }
 .meta dt { font-weight: 400; }
 .meta dd { font-weight: 500; }
 .body-text { font-weight: 400; }
+
+/* 부드러운 모양(ADR-091, ADR-052의 "모서리는 모두 각지다"를 대체): 색은 그대로 두고, 위시켓 앱
+   화면(2026-11-26 휴대폰 화면에서 잰 값)처럼 모서리 · 그림자 · 높이를 맞춘다.
+   - 카드 · 정보 칸 16px, 버튼 · 입력칸 12px, 태그 8px(알약 꼴 아님)
+   - 그림자는 아주 옅게(0 1px 4px), 주 버튼은 그림자 없이 평평하게
+   - 주 버튼 높이 48px · 보조 버튼 40px, 제목은 크게 하되 덜 굵게 */
+:root {
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --shadow-card: 0 1px 4px rgba(20, 18, 14, 0.07);
+  --ring: 0 0 0 3px rgba(235, 104, 52, 0.2);
+  --ease: 160ms ease;
+}
+:root[data-theme="dark"] { --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.45); }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) { --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.45); }
+}
+
+h1 { font-size: 26px; font-weight: 600; line-height: 1.45; letter-spacing: -0.01em; }
+
+.card {
+  border-radius: var(--radius-lg);
+  border-color: var(--grid);
+  box-shadow: var(--shadow-card);
+}
+.card.flush { overflow: hidden; }
+
+.button, select, input[type="url"], input[type="text"], input[type="file"], textarea, .theme-select {
+  border-radius: var(--radius-md);
+  transition: background-color var(--ease), border-color var(--ease), box-shadow var(--ease),
+    filter var(--ease);
+}
+select, input[type="url"], input[type="text"] { height: 40px; padding: 6px 12px; }
+textarea { padding: 10px 12px; }
+.button { height: 40px; padding: 0 16px; }
+.button.primary { height: 48px; padding: 0 22px; font-size: 15px; }
+select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus-visible {
+  outline: none; border-color: var(--accent); box-shadow: var(--ring);
+}
+
+.tag { border-radius: var(--radius-sm); padding: 1px 9px; font-size: 12px; line-height: 18px; }
+
+.seg { border-radius: var(--radius-md); overflow: hidden; }
+.seg a { transition: background-color var(--ease), color var(--ease); }
+
+.notice { border-radius: var(--radius-md); }
+
+.table tbody tr { transition: background-color var(--ease); }
+.table tbody tr:hover { background: var(--page); }
+
+.quote, .sentence.claim { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+
+.tab-bar a, .app-header nav a { transition: color var(--ease), border-color var(--ease); }
+
+/* 휴대폰(ADR-091): 위시켓 앱처럼 제목은 두 줄까지 감싸고, 정보 표의 이름 칸은 좁게. */
+@media (max-width: 720px) {
+  .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .page-head h1 { white-space: normal; font-size: 22px; line-height: 1.45; }
+  .meta { grid-template-columns: minmax(72px, 32%) 1fr; gap: 8px 14px; font-size: 14px; }
+  .card { padding: 16px 18px 18px; }
+}

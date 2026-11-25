@@ -132,3 +132,12 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
 
 ## 아직 안 되는 것
 - **윈도우 미니 PC**: 잠금 코드가 유닉스 기능(`fcntl`)을 써서 돌지 않는다. 윈도우면 알려 주면 고친다. WSL2 안에서는 리눅스처럼 돈다.
+
+## 7. Windows PC(Docker)에서 돌리기 (2026-11-26, ADR-092)
+윈도우에서는 잠금 코드(`fcntl`) 때문에 바로 돌지 않아 Docker Desktop의 리눅스 컨테이너로 돌린다.
+- 구성: `compose.yaml`의 `oax`(웹 · 수집 · 처리 · 정리) · `oax-n8n` · `oax-tunnel`(`--profile tunnel`). n8n과 터널은 oax의 네트워크를 함께 써서 127.0.0.1이 같다.
+- 비밀값: `.env`(OAX_ 키), `docker.env`(Claude 구독 토큰), `data/cloudflared-token`. 셋 다 git에 넣지 않는다.
+  - `OAX_WEB_PASSWORD_HASH`는 작은따옴표로 감싼다. compose가 `$`를 변수로 읽어 해시가 깨진다.
+- 터널은 HTTP/2로 잇는다. Docker Desktop 안에서는 QUIC(UDP 7844)이 나가지 못한다.
+- 고친 코드 올리기: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`. 이미지를 먼저 빌드하고 컨테이너만 바꿔 끼운다. 웹은 약 7~8초 끊긴다. 터널도 늘 함께 다시 만든다(프로필 없이 oax만 바꾸면 바깥 주소가 끊긴다).
+- 절전 · 최대 절전은 끈다. Docker Desktop은 Windows에 로그인해야 켜지므로, 재부팅에 대비해 자동 로그인을 켠다.
