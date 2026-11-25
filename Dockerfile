@@ -1,0 +1,38 @@
+# oax를 리눅스 컨테이너에서 돌린다(Windows 호스트용). 앱 코드는 바꾸지 않는다.
+# - 앱은 127.0.0.1:8790에서만 듣는다(D7). socat이 컨테이너의 0.0.0.0:8791을 그리로 잇는다.
+# - AI 단계는 claude CLI(구독 로그인)를 부른다. CLAUDE_CODE_OAUTH_TOKEN으로 로그인한다.
+FROM python:3.12-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    TZ=Asia/Seoul
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends socat curl ca-certificates git tzdata tini libatomic1 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+RUN useradd --create-home --uid 1000 oax
+WORKDIR /app
+
+# 의존성 먼저(캐시) → 소스
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY . .
+RUN uv sync --frozen --no-dev \
+ && /opt/venv/bin/playwright install --with-deps chromium \
+ && chown -R oax:oax /app /opt/ms-playwright
+
+USER oax
+ENV PATH="/opt/venv/bin:/home/oax/.local/bin:${PATH}"
+# claude CLI(공식 설치 스크립트, 사용자 폴더에 깔린다)
+RUN curl -fsSL https://claude.ai/install.sh | bash
+
+EXPOSE 8791
+ENTRYPOINT ["/usr/bin/tini", "--", "sh", "/app/docker/entrypoint.sh"]
+CMD ["oax", "serve"]

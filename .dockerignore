@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+docker.env
+data/
+eval/gold/
+eval/cache/
+eval/runs/
+.harness/bin/
+.harness/runs/
+**/__pycache__
+.pytest_cache
+.ruff_cache

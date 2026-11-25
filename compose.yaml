@@ -1,0 +1,72 @@
+# oax + n8n + cloudflared — 컨테이너 셋, 따로 관리(재시작 · 이미지 갱신 · 기록).
+#   docker compose up -d --build        모두 올리기
+#   docker compose logs -f oax          기록 보기 (n8n · tunnel 도 같은 식)
+#   docker compose pull n8n tunnel      n8n · cloudflared 이미지만 갱신
+#
+# 셋은 oax 컨테이너의 네트워크를 함께 쓴다(network_mode: service:oax). 그래서 원래 설계(docs/deploy.md,
+# n8n/README.md)대로 서로 127.0.0.1로만 주고받는다 — 앱 코드 · .env · Cloudflare 설정을 바꾸지 않는다.
+#   oax  → n8n : http://127.0.0.1:5688/webhook/oax-events  (OAX_N8N_WEBHOOK_URL)
+#   n8n  → oax : http://127.0.0.1:8790/api                  (OAX_API_TOKEN)
+#   tunnel → oax : oax.example.com → http://127.0.0.1:8790  (원격 관리 터널, 기존 설정 그대로)
+#
+# 이 PC에서 직접 열 때(socat이 이어 준다): 결재 화면 http://localhost:8790 · n8n http://localhost:5688
+# 주의: 맥북 등 다른 기계에서 oax · 터널이 돌고 있으면 먼저 내린다(두 대 동시 실행 금지, deploy.md 1절).
+
+services:
+  oax:
+    build: .
+    image: oax:local
+    container_name: oax
+    restart: unless-stopped
+    # .env 는 OAX_ 키만(앱이 모르는 키를 거부한다). claude 구독 토큰은 docker.env 에 따로 둔다.
+    env_file:
+      - .env
+      - docker.env
+    ports:
+      - "127.0.0.1:8790:8791"   # 결재 화면
+      - "127.0.0.1:5688:5689"   # n8n 화면(같은 네트워크를 쓰므로 포트는 여기서 연다)
+    volumes:
+      - ./data:/app/data
+      - ./eval:/app/eval
+      - ./config:/app/config
+    shm_size: "1gb"   # Chromium
+
+  n8n:
+    image: n8nio/n8n:2.49.5   # n8n/README.md 에서 흐름 8개를 확인한 판
+    container_name: oax-n8n
+    restart: unless-stopped
+    network_mode: "service:oax"
+    depends_on: [oax]
+    environment:
+      # service_install.py 의 N8N_ENVIRONMENT 와 같다
+      N8N_LISTEN_ADDRESS: 127.0.0.1
+      N8N_PORT: "5688"
+      N8N_HOST: 127.0.0.1
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://127.0.0.1:5688/
+      GENERIC_TIMEZONE: Asia/Seoul
+      TZ: Asia/Seoul
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro   # 가져오기: docker compose exec n8n n8n import:workflow --separate --input=/workflows
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: oax-tunnel
+    restart: unless-stopped
+    network_mode: "service:oax"
+    depends_on: [oax]
+    # 토큰은 파일로만 넘긴다(ADR-080). data/cloudflared-token 이 있어야 뜬다.
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/etc/cloudflared/token"]
+    volumes:
+      - ./data/cloudflared-token:/etc/cloudflared/token:ro
+    profiles: ["tunnel"]   # 바깥 주소로 열 때만: docker compose --profile tunnel up -d
+
+volumes:
+  n8n_data:
