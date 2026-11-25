@@ -412,3 +412,17 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
   .meta { grid-template-columns: minmax(72px, 32%) 1fr; gap: 8px 14px; font-size: 14px; }
   .card { padding: 16px 18px 18px; }
 }
+
+/* 버튼 크기 통일 · 탭 줄 넘침(사용자: "버튼들 크기 통일", "실패 다음 부분을 볼수가없어 고정 되어서").
+   - 모든 버튼은 높이 40px · 같은 글자 크기. 주 버튼은 색으로만 구분한다(ADR-091의 48px를 대체).
+   - 탭 줄(.seg)은 화면보다 길면 옆으로 밀어 본다. 모서리 곡선은 그대로 두고 스크롤 막대는 숨긴다. */
+.button, .button.primary { height: 40px; padding: 0 16px; font-size: 14px; }
+.seg {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.seg::-webkit-scrollbar { display: none; }
+.seg a { flex: none; white-space: nowrap; }

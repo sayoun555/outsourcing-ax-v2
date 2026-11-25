@@ -3265,3 +3265,5 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 이미 붙잡힌 옛 주소(`/static/app.css`)는 새 화면이 부르지 않으므로 상관없다. 화면 HTML은 로그인이 걸린 응답이라 Cloudflare가 붙잡지 않는다.
 
 **고칠 곳**: `src/oax/web/render.py`(`asset`), `web/app.py`(`VersionedStaticFiles`), `templates/base.html` · `login.html`, `tests/test_app_view.py` · `tests/test_web_login.py`
+
+**ADR-091 덧붙임(2026-11-26)**: 사용자 "버튼들 크기 통일 시키고 결재함 페이지에서 실패 다음 부분을 볼수가없어 고정 되어서". 모든 버튼을 높이 40px · 14px로 통일했다(주 버튼은 색으로만 구분, 48px를 버림). 결재함 탭 줄(`.seg`)은 모서리 곡선 때문에 `overflow: hidden`이라 휴대폰(390px)에서 "끝남"이 잘리고 밀 수도 없었다(줄 410px · 칸 364px). 화면보다 길면 옆으로 밀어 보게(`overflow-x: auto`, 스크롤 막대 숨김) 바꿨다.
