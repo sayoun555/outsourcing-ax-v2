@@ -20,7 +20,7 @@ from oax.application.templates import TemplateStore
 from oax.domain.facts import FactGraph, parse_facts_yaml
 from oax.domain.ontology import parse_ontology_yaml
 from oax.domain.policy import parse_policy_yaml
-from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
+from oax.infrastructure.llm.factory import create_llm_adapter
 from oax.infrastructure.llm.run_log import LlmRunLog
 from oax.infrastructure.retrieval.index import SearchHit, SearchIndex
 from oax.settings import Settings
@@ -83,7 +83,7 @@ def pipeline_context(engine: Engine, settings: Settings, today: date) -> Iterato
     search = LazySearch(settings, facts, engine)
     try:
         yield PipelineContext(
-            adapter=ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine)),
+            adapter=create_llm_adapter(settings, LlmRunLog(engine)),
             facts=facts,
             ontology=parse_ontology_yaml(settings.ontology_path.read_text(encoding="utf-8")),
             policy=parse_policy_yaml(settings.policy_path.read_text(encoding="utf-8")),

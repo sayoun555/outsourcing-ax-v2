@@ -32,6 +32,7 @@ x-oax: &oax
     - ./eval:/app/eval
     - ./config:/app/config
     - oax_db:/var/lib/oax
+    - agy_home:/home/oax/.gemini   # Gemini(agy) 구독 로그인 · 상태(ADR-095). 세 컨테이너가 함께 쓴다
   shm_size: "1gb"   # Chromium(자동 지원 · 수집)
   stop_grace_period: 20s
 
@@ -113,3 +114,4 @@ volumes:
   n8n_data:
   oax_db:
   caddy_data:
+  agy_home:

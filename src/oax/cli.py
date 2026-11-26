@@ -66,7 +66,7 @@ from oax.infrastructure.collectors.base import (
 from oax.infrastructure.collectors.sites import open_site_collector
 from oax.infrastructure.db.migrate import migrated_engine
 from oax.infrastructure.llm.adapter import LlmCallError
-from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
+from oax.infrastructure.llm.factory import create_llm_adapter, llm_model_key
 from oax.infrastructure.llm.run_log import LlmRunLog
 from oax.infrastructure.run_lock import RunLockedError, run_lock
 from oax.settings import Settings
@@ -732,8 +732,8 @@ def _run_eval_run(args: argparse.Namespace) -> int:
     except (InvalidGoldError, RunRefusedError, InvalidFactsError, OSError, ValueError) as error:
         return _refuse(_EVAL_REFUSED, str(error))
     with migrated_engine(settings.db_path) as engine:
-        model_key = f"{settings.llm_model}/{settings.llm_effort}"
-        inner = ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine))
+        model_key = llm_model_key(settings)
+        inner = create_llm_adapter(settings, LlmRunLog(engine))
         # 상한은 캐시에 없어 실제로 부른 것만 센다(ADR-073).
         budget = LlmBudget(inner, args.max_llm_calls)
         adapter = CachingAdapter(budget, settings.eval_cache_dir, model_key)
@@ -1047,7 +1047,7 @@ def _run_facts_draft(args: argparse.Namespace) -> int:
 def _draft_with_claude(settings: Settings, fact_bank_text: str) -> FactDraft:
     """claude로 초안을 만든다. 호출 기록(`llm_runs`)을 남기려고 DB 이관을 먼저 적용한다."""
     with migrated_engine(settings.db_path) as engine:
-        adapter = ClaudeCliAdapter(settings.llm_model, settings.llm_effort, LlmRunLog(engine))
+        adapter = create_llm_adapter(settings, LlmRunLog(engine))
         return draft_facts(adapter, fact_bank_text)
 
 

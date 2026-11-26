@@ -35,6 +35,11 @@ USER oax
 ENV PATH="/opt/venv/bin:/home/oax/.local/bin:${PATH}"
 # claude CLI(공식 설치 스크립트, 사용자 폴더에 깔린다)
 RUN curl -fsSL https://claude.ai/install.sh | bash
+# Antigravity CLI(agy, Gemini 구독 로그인, ADR-095). 공식 설치 스크립트가 실행 파일을 SHA-512로 확인해
+# ~/.local/bin에 둔다. 로그인 · 상태는 ~/.gemini(볼륨 agy_home)에 남는다. 빈 볼륨이 소유자를 물려받게
+# 폴더를 먼저 만든다.
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
+ && mkdir -p /home/oax/.gemini
 
 EXPOSE 8791
 ENTRYPOINT ["/usr/bin/tini", "--", "sh", "/app/docker/entrypoint.sh"]

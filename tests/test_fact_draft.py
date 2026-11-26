@@ -317,8 +317,8 @@ class FakeClaudeInCli:
     adapter: FakeLlmAdapter
     built_with: list[tuple[str, str]] = field(default_factory=list)
 
-    def build(self, model: str, effort: str, run_log: LlmRunLog) -> FakeLlmAdapter:
-        self.built_with.append((model, effort))
+    def build(self, settings: Settings, run_log: LlmRunLog) -> FakeLlmAdapter:
+        self.built_with.append((settings.llm_model, settings.llm_effort))
         return self.adapter
 
 
@@ -352,7 +352,7 @@ def use_fake_claude(
     monkeypatch: pytest.MonkeyPatch, *outcomes: dict[str, object] | LlmCallError
 ) -> FakeClaudeInCli:
     fake = FakeClaudeInCli(FakeLlmAdapter(outcomes))
-    monkeypatch.setattr(cli, "ClaudeCliAdapter", fake.build)
+    monkeypatch.setattr(cli, "create_llm_adapter", fake.build)
     return fake
 
 

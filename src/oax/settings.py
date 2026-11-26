@@ -12,6 +12,9 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+LlmProvider = Literal["claude", "gemini"]
+"""AI 단계가 부르는 구독(ADR-095). claude: `claude -p`(Claude 구독), gemini: `agy -p`(Google
+구독)."""
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
 """`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 SubmitMode = Literal["auto", "manual"]
@@ -60,6 +63,11 @@ class Settings(BaseSettings):
         if not host.endswith(".cloudflareaccess.com") or "/" in host:
             raise ValueError("OAX_ACCESS_TEAM_DOMAIN은 <팀>.cloudflareaccess.com 꼴이다")
         return host
+
+    @field_validator("agy_token_path")
+    @classmethod
+    def _expand_home(cls, value: Path) -> Path:
+        return value.expanduser()
 
     @field_validator("web_public_url")
     @classmethod
@@ -114,6 +122,15 @@ class Settings(BaseSettings):
     """검색 의미 벡터 모델(D22). 바꾸면 색인이 문서를 다시 벡터로 만든다."""
     models_dir: Path = Path("data/models")
     """내려받은 임베딩 모델 파일 폴더(git 무시)."""
+
+    llm_provider: LlmProvider = "claude"
+    """AI 단계가 부르는 구독(ADR-095). 사용자가 직접 쓰는 Claude 구독을 앱이 나눠 쓰지 않게,
+    어떤 AI를 쓸지 정할 때까지 gemini로 둔다. 바꾸면 다음 호출부터 그쪽을 부른다."""
+    gemini_model: str = "gemini-3.8-flash-medium"
+    """`agy --model`에 넘기는 모델(`agy models`의 이름, 추론 정도가 이름에 붙는다)."""
+    agy_token_path: Path = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    """`agy` 로그인 토큰 파일. 호출마다 새 HOME에 사본만 둔다(ADR-095). Docker에서는 볼륨
+    agy_home."""
 
     llm_model: str = "sonnet"
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
