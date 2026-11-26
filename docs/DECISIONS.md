@@ -3305,3 +3305,31 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 프롬프트 주입: 도구는 훅이 막지만 답의 내용(점수 · 요약)은 모델이 입력에 흔들릴 수 있다. 시스템 프롬프트가 따로 없는 만큼 claude보다 약하다. 근거 검사(요구 추출) · 요약 검사는 그대로 돈다.
 
 **고칠 곳**: `src/oax/infrastructure/llm/agy_cli.py`(새) · `factory.py`(새), `src/oax/settings.py`(`llm_provider` · `gemini_model` · `agy_token_path`), `src/oax/application/run_command.py` · `src/oax/cli.py`(공장 사용), `Dockerfile`(agy), `compose.yaml`(`agy_home`), `.env.example`, `tests/test_llm_agy.py`(새) · `tests/test_fact_draft.py`, `docs/deploy.md` 7절
+
+### ADR-096 밀린 공고를 끝까지 처리한다: 공고마다 콜백 알림, 여러 공고 함께 분석, AI를 못 쓰면 공고를 그대로 두고 멈춘다, 밀려 있으면 곧바로 이어서 — 2026-11-26 확정
+
+**배경**
+- 사용자: "비동기 콜백으로 처리하면 안돼?", "만약 공고 100개가 있으면 어떻게 감당하려고", "스케줄링 배치는 물론 밤에 해서 늦어도 되지만 결국 전부다 되어야해".
+- Gemini(agy)는 호출 한 번에 30~38초다(ADR-095). 실제로 공고 10건을 두 번에 나눠 25분 걸렸고, 디스코드는 실행이 다 끝난 뒤에야 6건 · 4건씩 왔다.
+- 그대로면 100건은 약 8시간(실행당 20호출 · 30분 간격)이다. 더 큰 문제: 구독 한도 · 로그인 풀림 · 시간 초과도 LLM 실패라 공고가 FAILED로 굳고, 사람이 "다시 시도"를 눌러야만 돈다(ADR-021). 요약 · v1식 점수는 실패하면 빼고 넘어가서, 한도에 걸린 동안 들어온 공고는 요약 없이 결재함에 간다. "결국 전부"가 보장되지 않는다.
+
+**결정**
+- **공고마다 콜백**: `run_pipeline(on_move=…)`이 전이를 저장할 때마다 부른다. `JobAlerts`가 SCORED → 판정 전이를 받으면 그 공고 하나로 디스코드 "새 공고"를 곧바로 보낸다. `after_pipeline`은 콜백으로 보냈으면 디스코드를 다시 보내지 않는다(n8n 사건은 그대로). 콜백이 깨져도 처리는 계속한다.
+- **함께 분석**: `OAX_PIPELINE_WORKERS`(기본 1, 1~8). 2 이상이면 분석 단계(첨부 · 요구 · 요약 · 적합도 · 정책)를 일꾼 여럿이 공고를 하나씩 집어 돌린다. 초안 단계는 검색 색인(한 스레드용 SQLite · 임베딩 모델)을 열어서 늘 한 줄로 돈다. 운영은 3.
+- **호출 수 잡아 두기**: 단계마다 필요한 호출 수를 `LlmBudget.reserve`로 먼저 잡는다. 두 일꾼이 같은 남은 수를 보고 함께 들어가 상한을 넘기다 공고가 FAILED가 되는 일이 없다. 잡은 수보다 더 부르면 남은 공용 수에서 쓴다(예전과 같은 상한).
+- **AI를 못 쓸 때**: 어댑터가 실패를 셋으로 나눈다.
+  - `LlmUnavailableError`(한도 · 속도 제한 · 로그인 · CLI 없음, 오류 문구의 표시어로 가른다): 공고는 그 자리에 두고(실패로 만들지 않음) 실행 전체를 멈춘다. 스케줄러 결과 줄은 실패로 남아 `/api/health`에 보인다. 다음 주기에 그 자리부터 이어서 한다.
+  - `LlmTimeoutError`: 그 공고만 이번에 건너뛰고(감사 로그 `RETRY_LATER`) 다음 실행에서 다시 한다. 연달아 3번이면 FAILED로 둔다. 한 공고가 처리를 계속 막지 않게 한다.
+  - 나머지(형식 · 모델이 거절 등)는 예전처럼 그 공고만 FAILED다.
+  - 요약 · v1식 점수 단계에서도 위 두 가지는 빼고 넘어가지 않고 단계를 멈춘다. 나중에 요약까지 한다.
+- **밀려 있으면 곧바로**: 실행이 호출 상한(20)에 닿아 멈췄으면 `Task.again_soon`이 참이라 스케줄러가 30분을 기다리지 않고 다음 틱(1분)에 이어서 한다. 수집 · 마감 확인은 틱마다 제 주기대로 먼저 돈다. AI를 못 써서 멈췄으면 이어 돌지 않고 주기를 기다린다(한도를 두드리지 않는다).
+- **순서**: 사람이 요청한 초안 → 자동 초안 → 마감이 가까운 공고 → 마감이 없는 공고(번호순). 밀린 사이 마감돼 버리지 않게 한다.
+
+**어림(Gemini, 일꾼 3)**: 공고 하나에 호출 3번 · 호출당 약 35초 → 일꾼 셋이면 분당 약 5호출. 100건(300호출)은 한도에 안 걸리면 1시간 안팎이다. 한도에 걸리면 멈췄다가 한도가 채워지는 대로 이어서 한다(AI Pro: 5시간마다).
+
+**버린 것**
+- 실행당 호출 상한을 없애기: 상한은 폭주를 막는 장치다(S8). 대신 상한에 닿으면 곧바로 이어서 돈다.
+- 비동기(asyncio)로 다시 짜기: 단계 · 저장 · DB가 모두 동기 코드다. 한 번에 3~8개라 스레드 일꾼으로 충분하다.
+- 한도 실패를 FAILED로 두고 n8n이 다시 시도하기: 사람이 보지 않는 밤에 공고가 실패로 쌓인다.
+
+**고칠 곳**: `src/oax/infrastructure/llm/adapter.py`(`LlmUnavailableError` · `LlmTimeoutError` · `looks_unavailable`), `claude_cli.py` · `claude_reply.py` · `agy_cli.py`, `src/oax/application/pipeline.py`(`_Run` · 일꾼 · 순서 · `RETRY_LATER` · `RunReport.paused` · `more_work`), `pipeline_steps.py`(`LlmBudget.reserve` · `ReservedCalls`, 요약 · v1식 점수에서 다시 올림), `outbound.py`(`JobAlerts`), `schedule_tasks.py`(`ProcessAction`), `scheduler.py`(`Task.again_soon`), `cli.py`(`oax run`), `settings.py` · `.env.example`(`OAX_PIPELINE_WORKERS`), `tests/test_pipeline_batch.py`(새) · `test_llm_agy.py` · `test_llm_adapter.py` · `test_scheduler.py`

@@ -47,6 +47,50 @@ class MalformedLlmOutputError(LlmCallError):
     """호출은 끝났지만 구조화 출력이 없거나 형식이 깨졌다. 어댑터가 1회만 다시 부른다(D11)."""
 
 
+class LlmUnavailableError(LlmCallError):
+    """AI를 지금 쓸 수 없다(사용 한도 · 속도 제한 · 로그인 풀림 · CLI 없음). 공고 탓이 아니다.
+    파이프라인은 공고를 실패로 두지 않고 실행을 멈춘다. 다음 실행이 그 자리부터 이어서
+    한다(ADR-096)."""
+
+
+class LlmTimeoutError(LlmCallError):
+    """호출이 시간 상한 안에 끝나지 않았다. 파이프라인은 그 공고를 이번 실행에서 건너뛰고
+    다음에 다시 한다. 연달아 여러 번이면 실패로 둔다(ADR-096)."""
+
+
+UNAVAILABLE_MARKERS = (
+    "quota",
+    "rate limit",
+    "rate-limit",
+    "ratelimit",
+    "resource_exhausted",
+    "resource exhausted",
+    "too many requests",
+    "429",
+    "usage limit",
+    "limit reached",
+    "overloaded",
+    "529",
+    "503",
+    "service unavailable",
+    "temporarily unavailable",
+    "authentication required",
+    "unauthenticated",
+    "not logged in",
+    "please sign in",
+    "sign in to",
+    "login required",
+    "credits",
+)
+"""CLI 오류 문구에 이것이 있으면 계정 · 서비스 쪽 문제(LlmUnavailableError)로 본다. 공고마다 다른
+문제(입력이 너무 김 등)는 넣지 않는다. 넣으면 그 공고에서 처리가 계속 멈춘다."""
+
+
+def looks_unavailable(message: str) -> bool:
+    lowered = message.lower()
+    return any(marker in lowered for marker in UNAVAILABLE_MARKERS)
+
+
 class LlmAdapter(Protocol):
     def run(self, request: LlmRequest) -> StructuredOutput:
         """요청을 LLM에 보내고 구조화 출력을 돌려준다. 실패하면 LlmCallError를 낸다."""

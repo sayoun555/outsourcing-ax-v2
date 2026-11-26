@@ -646,3 +646,21 @@ def test_cli_error_message_masks_contacts(
         adapter.run(REQUEST)
 
     assert CUSTOMER_PHONE not in str(raised.value)
+
+
+def test_usage_limit_is_unavailable_and_timeout_is_a_timeout(
+    adapter: ClaudeCliAdapter, fake_claude: FakeClaude, engine: Engine
+) -> None:
+    """한도 · 로그인 문제는 공고를 실패로 두지 않게 따로 알린다(ADR-096)."""
+    from oax.infrastructure.llm.adapter import LlmTimeoutError, LlmUnavailableError
+
+    fake_claude.will_reply(
+        {"exit_code": 1, "stderr": "Claude AI usage limit reached|1764000000"},
+        {**SCORE_REPLY, "sleep_seconds": 5},
+    )
+    with pytest.raises(LlmUnavailableError):
+        adapter.run(REQUEST)
+
+    slow = ClaudeCliAdapter(MODEL, EFFORT, LlmRunLog(engine), timeout_seconds=1)
+    with pytest.raises(LlmTimeoutError):
+        slow.run(REQUEST)

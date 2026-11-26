@@ -45,6 +45,9 @@ class Task:
     """일을 하고 결과 한 줄을 돌려준다. 실패는 예외로 알린다."""
     group: str | None = None
     """같은 계정을 쓰는 일의 묶음(사이트). 로그인 실패는 묶음 전체를 멈춘다."""
+    again_soon: Callable[[], bool] | None = None
+    """성공한 뒤 참이면 주기를 기다리지 않고 다음 틱에 다시 돈다(밀린 공고, ADR-096). 다른 일은
+    틱마다 제 주기대로 먼저 돈다."""
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,9 @@ class Scheduler:
                 with run_lock(self.lock_path):
                     line = task.action()
                 results.append(TaskResult(task.name, True, line))
+                if task.again_soon is not None and task.again_soon():
+                    self._next_run[task.name] = now
+                    continue
             except RunLockedError:
                 # 다른 실행이 돌고 있다. 다음 틱에 다시 본다(다음 주기로 미루지 않는다).
                 results.append(TaskResult(task.name, False, SKIPPED_LOCKED))

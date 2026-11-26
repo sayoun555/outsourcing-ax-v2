@@ -35,8 +35,11 @@ from oax.infrastructure.db.models import LlmRun
 from oax.infrastructure.llm.adapter import (
     LlmCallError,
     LlmRequest,
+    LlmTimeoutError,
+    LlmUnavailableError,
     MalformedLlmOutputError,
     StructuredOutput,
+    looks_unavailable,
 )
 from oax.infrastructure.llm.run_log import LlmRunLog
 
@@ -134,7 +137,7 @@ class AgyCliAdapter:
 
     def _run_cli(self, request: LlmRequest) -> subprocess.CompletedProcess[str]:
         if not self._token_path.is_file():
-            raise LlmCallError(f"Gemini(agy) 로그인이 없다. 한 번 로그인한다: {LOGIN_HINT}")
+            raise LlmUnavailableError(f"Gemini(agy) 로그인이 없다. 한 번 로그인한다: {LOGIN_HINT}")
         original_token = self._token_path.read_bytes()
         with (
             tempfile.TemporaryDirectory(prefix="oax-agy-home-") as home_dir,
@@ -156,11 +159,11 @@ class AgyCliAdapter:
                     check=False,
                 )
             except subprocess.TimeoutExpired as error:
-                raise LlmCallError(
+                raise LlmTimeoutError(
                     f"Gemini(agy) 호출이 {self._timeout_seconds:g}초 안에 끝나지 않았다"
                 ) from error
             except OSError as error:
-                raise LlmCallError(
+                raise LlmUnavailableError(
                     f"agy를 실행할 수 없다(PATH에 {self._executable}가 있는지 확인): {error}"
                 ) from error
             finally:
@@ -287,15 +290,16 @@ def structured_output_from(completed: subprocess.CompletedProcess[str]) -> Struc
                 result = candidate
     if result is None:
         if completed.returncode != 0:
-            raise LlmCallError(
-                f"agy가 종료 코드 {completed.returncode}로 끝났다: {_stderr_detail(completed)}"
-            )
+            detail = _stderr_detail(completed)
+            failure = LlmUnavailableError if looks_unavailable(detail) else LlmCallError
+            raise failure(f"agy가 종료 코드 {completed.returncode}로 끝났다: {detail}")
         raise MalformedLlmOutputError("agy 출력에 결과가 없다")
     status = result.get("status")
     if status != "SUCCESS":
         error = result.get("error")
         detail = _shortened(error) if isinstance(error, str) and error.strip() else "오류 문구 없음"
-        raise LlmCallError(f"agy가 실패했다({status}): {detail}")
+        failure = LlmUnavailableError if looks_unavailable(detail) else LlmCallError
+        raise failure(f"agy가 실패했다({status}): {detail}")
     output = result.get("structured_output")
     if not isinstance(output, dict):
         raise MalformedLlmOutputError("agy 출력에 structured_output 객체가 없다")

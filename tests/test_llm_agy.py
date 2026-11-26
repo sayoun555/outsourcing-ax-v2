@@ -22,7 +22,13 @@ from sqlalchemy.orm import Session
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import LlmRun
-from oax.infrastructure.llm.adapter import LlmCallError, LlmRequest, MalformedLlmOutputError
+from oax.infrastructure.llm.adapter import (
+    LlmCallError,
+    LlmRequest,
+    LlmTimeoutError,
+    LlmUnavailableError,
+    MalformedLlmOutputError,
+)
 from oax.infrastructure.llm.agy_cli import TOKEN_FILE_NAME, AgyCliAdapter, prepare_home
 from oax.infrastructure.llm.claude_cli import ClaudeCliAdapter
 from oax.infrastructure.llm.factory import create_llm_adapter, llm_model_key
@@ -327,3 +333,35 @@ def test_provider_setting_picks_the_adapter(tmp_path: Path, engine: Engine) -> N
 def test_unknown_provider_is_refused() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, llm_provider="gpt")  # type: ignore[call-arg, arg-type]
+
+
+# 일시적 실패 구분(ADR-096)
+
+
+def test_quota_errors_are_unavailable_but_other_errors_are_not(
+    adapter: AgyCliAdapter, fake_agy: FakeAgy
+) -> None:
+    fake_agy.will_reply(
+        result_reply(status="ERROR", error="RESOURCE_EXHAUSTED: quota for this window"),
+        result_reply(status="ERROR", error="unknown model gemini-x"),
+    )
+
+    with pytest.raises(LlmUnavailableError):
+        adapter.run(REQUEST)
+    with pytest.raises(LlmCallError) as caught:
+        adapter.run(REQUEST)
+
+    assert not isinstance(caught.value, LlmUnavailableError)
+
+
+def test_missing_login_and_timeout_are_told_apart(
+    engine: Engine, tmp_path: Path, token_path: Path, fake_agy: FakeAgy
+) -> None:
+    no_login = AgyCliAdapter(MODEL, tmp_path / "missing", LlmRunLog(engine))
+    slow = AgyCliAdapter(MODEL, token_path, LlmRunLog(engine), timeout_seconds=1)
+    fake_agy.will_reply({**SCORE_REPLY, "sleep_seconds": 5})
+
+    with pytest.raises(LlmUnavailableError):
+        no_login.run(REQUEST)
+    with pytest.raises(LlmTimeoutError):
+        slow.run(REQUEST)

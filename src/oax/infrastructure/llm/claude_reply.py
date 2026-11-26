@@ -16,7 +16,13 @@ from dataclasses import dataclass
 from typing import Any, Self
 
 from oax.domain.text import mask_contacts
-from oax.infrastructure.llm.adapter import LlmCallError, MalformedLlmOutputError, StructuredOutput
+from oax.infrastructure.llm.adapter import (
+    LlmCallError,
+    LlmUnavailableError,
+    MalformedLlmOutputError,
+    StructuredOutput,
+    looks_unavailable,
+)
 
 FAILURE_DETAIL_LIMIT = 200
 """실패 이유에 붙이는 CLI 오류 문구의 최대 글자 수. 이유는 공고의 FAILED 기록에 들어간다."""
@@ -47,9 +53,9 @@ class ClaudeReply:
     def structured_output(self) -> StructuredOutput:
         """구조화 출력을 돌려준다. 없으면 기본값을 채우지 않고 실패를 낸다(COMMON §1)."""
         if self.exit_code != 0:
-            raise LlmCallError(
-                f"claude가 종료 코드 {self.exit_code}로 끝났다: {self._failure_detail()}"
-            )
+            detail = self._failure_detail()
+            failure = LlmUnavailableError if looks_unavailable(detail) else LlmCallError
+            raise failure(f"claude가 종료 코드 {self.exit_code}로 끝났다: {detail}")
         if self.envelope is None:
             raise MalformedLlmOutputError("claude 출력이 JSON 객체가 아니다")
         output = self.envelope.get("structured_output")

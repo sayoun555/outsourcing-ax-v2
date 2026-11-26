@@ -34,7 +34,12 @@ from oax.application.intake import IntakeResult, register_job
 from oax.application.notify import (
     notifier_from,
 )
-from oax.application.outbound import after_collection, after_pipeline, site_login_failed
+from oax.application.outbound import (
+    JobAlerts,
+    after_collection,
+    after_pipeline,
+    site_login_failed,
+)
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, RunReport, run_pipeline
 from oax.application.pipeline_steps import LlmBudget
 from oax.application.portfolio_catalog import (
@@ -523,8 +528,15 @@ def _run_pipeline(args: argparse.Namespace) -> int:
             migrated_engine(settings.db_path) as engine,
             pipeline_context(engine, settings, date.today()) as context,
         ):
-            report = run_pipeline(engine, context, max_llm_calls=args.max_llm_calls)
-            _report_notification(settings, after_pipeline(settings, engine, report))
+            alerts = JobAlerts(settings, engine)
+            report = run_pipeline(
+                engine,
+                context,
+                max_llm_calls=args.max_llm_calls,
+                workers=settings.pipeline_workers,
+                on_move=alerts,
+            )
+            _report_notification(settings, after_pipeline(settings, engine, report, alerts=alerts))
     except RunLockedError as error:
         return _refuse(_RUN_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except (RunRefusedError, InvalidFactsError) as error:
@@ -543,6 +555,14 @@ def _describe_run(report: RunReport) -> str:
         + (" — 호출 상한에 닿아 멈췄다" if report.stopped_by_llm_limit else ""),
     ]
     lines += [f"- 실패 공고 #{job}({stage}): {reason}" for job, stage, reason in report.failed]
+    lines += [
+        f"- 다음에 다시 할 공고 #{job}({stage}): {reason}"
+        for job, stage, reason in report.retried_later
+    ]
+    if report.paused is not None:
+        lines.append(
+            f"- AI를 지금 쓸 수 없어 멈췄다(공고는 그대로, 다음에 이어서): {report.paused}"
+        )
     return "\n".join(lines)
 
 

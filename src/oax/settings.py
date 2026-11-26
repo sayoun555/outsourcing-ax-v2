@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmProvider = Literal["claude", "gemini"]
@@ -160,6 +160,9 @@ class Settings(BaseSettings):
     discord_webhook_url: SecretStr | None = None
     """디스코드 알림 웹훅(E10). 비어 있으면 알림을 보내지 않는다. 비밀값이다."""
 
+    pipeline_workers: int = Field(default=1, ge=1, le=8)
+    """처리에서 함께 분석하는 공고 수(ADR-096). AI 호출이 느릴수록(Gemini agy 30초+) 크게 둔다.
+    초안 단계는 늘 한 줄로 돈다."""
     pipeline_every_minutes: int = 30
     """상시 실행(`oax serve` · `oax schedule`)이 처리(`oax run`)를 도는 간격(분). 0이면 돌지 않고
     사람이 `oax run`을 친다. 처리할 공고가 없으면 LLM을 부르지 않고, 한 번에 최대 20번 부른다

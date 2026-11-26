@@ -9,6 +9,7 @@ from sqlalchemy import Engine
 from oax.application.closed_check import check_closed
 from oax.application.collect import CollectReport, run_collection, utc_now
 from oax.application.outbound import (
+    JobAlerts,
     after_closed_check,
     after_collection,
     after_pipeline,
@@ -46,7 +47,8 @@ def scheduled_tasks(
             tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)
-        tasks.append(Task(PIPELINE_TASK_NAME, every, process_action(engine, settings, today)))
+        process = process_action(engine, settings, today)
+        tasks.append(Task(PIPELINE_TASK_NAME, every, process, again_soon=lambda: process.more_work))
     if settings.purge_after_days > 0:
         tasks.append(Task(PURGE_TASK_NAME, PURGE_EVERY, purge_action(engine, settings)))
     return tasks
@@ -97,27 +99,57 @@ def check_action(
     return action
 
 
-def process_action(
-    engine: Engine, settings: Settings, today: Callable[[], date] = date.today
-) -> Callable[[], str]:
-    """`oax run`과 같은 일(스케줄러 · `/api/process`). 실행 잠금은 부르는 쪽이 쥔다."""
+class ProcessAction:
+    """`oax run`과 같은 일(스케줄러 · `/api/process` · 웹 "지금 처리"). 실행 잠금은 부르는 쪽이
+    쥔다.
 
-    def action() -> str:
+    공고마다 분석이 끝나면 곧바로 디스코드로 알린다(콜백). 호출 상한에 닿아 멈췄으면 `more_work`가
+    참이라 스케줄러가 30분을 기다리지 않고 다음 틱에 이어서 한다. AI를 지금 쓸 수 없으면(한도 ·
+    로그인) 공고는 그 자리에 두고 실패 줄로 알린다. 다음 주기에 이어서 한다(ADR-096)."""
+
+    def __init__(self, engine: Engine, settings: Settings, today: Callable[[], date]) -> None:
+        self._engine = engine
+        self._settings = settings
+        self._today = today
+        self.more_work = False
+
+    def __call__(self) -> str:
+        engine, settings = self._engine, self._settings
+        self.more_work = False
+        alerts = JobAlerts(settings, engine)
         try:
-            with pipeline_context(engine, settings, today()) as context:
-                report = run_pipeline(engine, context, max_llm_calls=DEFAULT_MAX_LLM_CALLS)
+            with pipeline_context(engine, settings, self._today()) as context:
+                report = run_pipeline(
+                    engine,
+                    context,
+                    max_llm_calls=DEFAULT_MAX_LLM_CALLS,
+                    workers=settings.pipeline_workers,
+                    on_move=alerts,
+                )
         except (RunRefusedError, InvalidFactsError) as error:
             # 사실 그래프 검수 전 같은, 사람이 할 일이다. 이유를 그대로 보인다.
             raise TaskFailedError(str(error)) from error
         except OSError as error:
             raise TaskFailedError(f"설정 파일을 읽지 못했다({type(error).__name__})") from error
-        after_pipeline(settings, engine, report)
-        return (
+        after_pipeline(settings, engine, report, alerts=alerts)
+        line = (
             f"옮긴 전이 {len(report.moved)}, 실패 {len(report.failed)}, "
             f"LLM 호출 {report.llm_calls}번"
         )
+        if report.retried_later:
+            line += f", 시간 초과로 미룬 공고 {len(report.retried_later)}"
+        if report.paused is not None:
+            raise TaskFailedError(
+                f"AI를 지금 쓸 수 없어 멈췄다({report.paused}) · {line} · 다음에 이어서 한다"
+            )
+        self.more_work = report.more_work
+        return line + (" · 밀린 공고가 있어 곧 이어서 한다" if self.more_work else "")
 
-    return action
+
+def process_action(
+    engine: Engine, settings: Settings, today: Callable[[], date] = date.today
+) -> ProcessAction:
+    return ProcessAction(engine, settings, today)
 
 
 def purge_action(engine: Engine, settings: Settings) -> Callable[[], str]:

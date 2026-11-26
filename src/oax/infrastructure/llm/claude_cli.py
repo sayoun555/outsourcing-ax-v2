@@ -20,6 +20,8 @@ from oax.infrastructure.db.models import LlmRun
 from oax.infrastructure.llm.adapter import (
     LlmCallError,
     LlmRequest,
+    LlmTimeoutError,
+    LlmUnavailableError,
     MalformedLlmOutputError,
     StructuredOutput,
 )
@@ -90,11 +92,11 @@ class ClaudeCliAdapter:
                     check=False,
                 )
             except subprocess.TimeoutExpired as error:
-                raise LlmCallError(
+                raise LlmTimeoutError(
                     f"claude 호출이 {self._timeout_seconds:g}초 안에 끝나지 않았다"
                 ) from error
             except OSError as error:
-                raise LlmCallError(
+                raise LlmUnavailableError(
                     f"claude를 실행할 수 없다(PATH에 {CLAUDE_EXECUTABLE}가 있는지 확인): {error}"
                 ) from error
         return ClaudeReply.from_process(completed)

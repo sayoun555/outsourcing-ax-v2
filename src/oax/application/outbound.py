@@ -3,6 +3,8 @@
 그대로다.
 """
 
+from dataclasses import dataclass, field
+
 from sqlalchemy import Engine
 
 from oax.application.closed_check import ClosedCheckReport
@@ -41,14 +43,45 @@ def after_collection(
     return None
 
 
-def after_pipeline(settings: Settings, engine: Engine, report: RunReport) -> bool | None:
+@dataclass
+class JobAlerts:
+    """파이프라인 콜백(ADR-096): 공고 하나의 분석(요약 · 적합도 · 판정)이 끝나는 순간 디스코드
+    "새 공고"를 그 공고 하나로 보낸다. 실행이 다 끝나기를 기다리지 않는다."""
+
+    settings: Settings
+    engine: Engine
+    results: list[bool] = field(default_factory=list)
+
+    def __call__(self, job_id: int, source: str, target: str) -> None:
+        if source != str(JobStatus.SCORED):
+            return
+        notifier, _ = notifier_from(self.settings)
+        sent = notify_jobs(
+            notifier, self.engine, NEW_JOBS_HEADING, [job_id], web_base_url(self.settings)
+        )
+        if sent is not None:
+            self.results.append(sent)
+
+    @property
+    def sent(self) -> bool | None:
+        """보냈으면 True, 하나라도 실패면 False, 보낸 것이 없으면 None(`notify_jobs`와 같은 뜻)."""
+        return all(self.results) if self.results else None
+
+
+def after_pipeline(
+    settings: Settings, engine: Engine, report: RunReport, *, alerts: JobAlerts | None = None
+) -> bool | None:
     """디스코드 "새 공고"(이번 실행에서 분석이 끝난 공고마다 요약 · 적합도 · 판정, ADR-089)와 n8n
-    사건(결재 필요 · 초안 완성 · 실패 · 마감일 지남)."""
+    사건(결재 필요 · 초안 완성 · 실패 · 마감일 지남). alerts(콜백)로 이미 보냈으면 디스코드는 다시
+    보내지 않는다(ADR-096)."""
     approval = needing_approval(report.moved)
-    notifier, _ = notifier_from(settings)
-    sent = notify_jobs(
-        notifier, engine, NEW_JOBS_HEADING, analyzed(report.moved), web_base_url(settings)
-    )
+    if alerts is not None:
+        sent = alerts.sent
+    else:
+        notifier, _ = notifier_from(settings)
+        sent = notify_jobs(
+            notifier, engine, NEW_JOBS_HEADING, analyzed(report.moved), web_base_url(settings)
+        )
     sink = sink_from(settings)
     if sink is None:
         return sent

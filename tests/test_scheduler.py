@@ -245,7 +245,9 @@ def test_processing_task_runs_the_pipeline_and_notifies(
     def fake_context(engine: Engine, settings: Settings, today: date):  # type: ignore[no-untyped-def]
         yield "context"
 
-    def fake_run(engine: Engine, context: object, *, max_llm_calls: int) -> RunReport:
+    def fake_run(
+        engine: Engine, context: object, *, max_llm_calls: int, workers: int, on_move: object
+    ) -> RunReport:
         calls.append(max_llm_calls)
         return RunReport(moved=[(1, "SCORED", "NEEDS_APPROVAL")], llm_calls=3)
 

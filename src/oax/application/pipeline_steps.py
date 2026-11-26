@@ -4,6 +4,7 @@
 러너(`oax.application.pipeline`)가 연 짧은 트랜잭션 안에서 결과를 넣고 다음 상태를 돌려준다.
 """
 
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -50,7 +51,14 @@ from oax.domain.registration import AttachmentFormat, InvalidRegistrationError
 from oax.domain.requirement import RequirementKind
 from oax.domain.summary import SummaryRejectedError
 from oax.infrastructure.db.models import Attachment, AuditLogEntry, FitResult, Job, Requirement
-from oax.infrastructure.llm.adapter import LlmAdapter, LlmCallError, LlmRequest, StructuredOutput
+from oax.infrastructure.llm.adapter import (
+    LlmAdapter,
+    LlmCallError,
+    LlmRequest,
+    LlmTimeoutError,
+    LlmUnavailableError,
+    StructuredOutput,
+)
 from oax.infrastructure.parsing.extraction import (
     AttachmentExtractionError,
     PageLocation,
@@ -96,22 +104,76 @@ class PipelineContext:
 
 
 class LlmBudget:
-    """LLM 호출을 세는 어댑터. 상한을 넘겨 부르면 막는다(단계는 미리 남은 수를 본다)."""
+    """LLM 호출을 세는 어댑터. 상한을 넘겨 부르면 막는다.
+
+    여러 공고를 함께 돌릴 때(ADR-096)는 단계마다 필요한 수를 먼저 잡아 두고(`reserve`) 그 안에서
+    부른다. 그래서 두 공고가 같은 남은 수를 보고 함께 들어가 상한을 넘기는 일이 없다."""
 
     def __init__(self, adapter: LlmAdapter, limit: int) -> None:
         self._adapter = adapter
         self.limit = limit
         self.used = 0
+        self._held = 0
+        self._lock = threading.Lock()
 
     @property
     def remaining(self) -> int:
-        return self.limit - self.used
+        return self.limit - self.used - self._held
 
     def run(self, request: LlmRequest) -> StructuredOutput:
-        if self.used >= self.limit:
-            raise LlmCallError(f"실행 한 번의 LLM 호출 상한({self.limit})에 닿았다")
-        self.used += 1
+        self._spend_free()
         return self._adapter.run(request)
+
+    def reserve(self, calls: int) -> "ReservedCalls | None":
+        """호출 calls번을 잡아 둔다. 남은 수가 모자라면 None이다."""
+        with self._lock:
+            if calls > self.limit - self.used - self._held:
+                return None
+            self._held += calls
+        return ReservedCalls(self, calls)
+
+    def _spend_free(self) -> None:
+        with self._lock:
+            if self.used + self._held >= self.limit:
+                raise LlmCallError(f"실행 한 번의 LLM 호출 상한({self.limit})에 닿았다")
+            self.used += 1
+
+    def _spend_held(self) -> None:
+        with self._lock:
+            self._held -= 1
+            self.used += 1
+
+    def _release(self, calls: int) -> None:
+        with self._lock:
+            self._held -= calls
+
+
+class ReservedCalls(LlmBudget):
+    """단계 하나가 잡아 둔 호출. 잡은 수를 넘기면 남은 공용 수에서 더 쓴다(예전과 같은 상한).
+    끝나면(`close`) 쓰지 않은 수를 돌려준다."""
+
+    def __init__(self, budget: LlmBudget, calls: int) -> None:
+        super().__init__(budget._adapter, calls)
+        self._budget = budget
+        self._closed = False
+
+    def run(self, request: LlmRequest) -> StructuredOutput:
+        with self._lock:
+            held = not self._closed and self.used < self.limit
+            self.used += 1
+        if held:
+            self._budget._spend_held()
+        else:
+            self._budget._spend_free()
+        return self._budget._adapter.run(request)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            unused = max(0, self.limit - self.used)
+        self._budget._release(unused)
 
 
 @dataclass(frozen=True)
@@ -212,6 +274,10 @@ def _extract_work(
     try:
         summary = summarize(budget, summary_input)
         summary_failure = None
+    except (LlmUnavailableError, LlmTimeoutError):
+        # AI를 못 쓴 것은 요약을 빼고 넘어갈 일이 아니다. 단계를 멈추고 나중에 요약까지
+        # 한다(ADR-096).
+        raise
     except (LlmCallError, SummaryRejectedError) as error:
         summary, summary_failure = None, str(error)
 
@@ -247,6 +313,8 @@ def _score_work(
         baseline = score_like_v1(budget, context.facts, body)
     except EmptyProfileError as error:
         baseline_note = {"reason": str(error)}
+    except (LlmUnavailableError, LlmTimeoutError):
+        raise
     except LlmCallError as error:
         baseline_note = {"reason": str(error)}
 
