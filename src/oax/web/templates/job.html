@@ -198,33 +198,7 @@
   </section>
 </div>
 
-<section class="card">
-  {% set shown = ai_choice if ai_choice is not none else picks %}
-  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
-  {% if ai_choice %}
-  <ol class="list">
-    {% for chosen in ai_choice %}
-    <li><div class="path"><strong>{{ chosen.portfolio.title }}</strong>
-      {% set number = chosen.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
-      {% if chosen.portfolio.link %}<a href="{{ chosen.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
-      <p class="sub">{{ chosen.reason }}</p>
-    </li>
-    {% endfor %}
-  </ol>
-  {% elif ai_choice is not none %}<p class="muted">AI가 이 공고에 맞는 포트폴리오를 고르지 않았다.</p>
-  {% elif picks %}
-  <p class="muted">기술 사실이 이어지는 정도로만 고른 후보다(공고 분야는 보지 않는다). 초안을 만들면 AI가 공고와 포트폴리오 설명을 보고 다시 고른다.</p>
-  <ol class="list">
-    {% for pick in picks %}
-    <li><div class="path"><strong>{{ pick.portfolio.title }}</strong> <span class="tag">{{ pick.score }}</span>
-      {% set number = pick.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
-      {% if pick.portfolio.link %}<a href="{{ pick.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
-    </li>
-    {% endfor %}
-  </ol>
-  {% else %}<p class="muted">없음</p>{% endif %}
-</section>
-
+{# 제안서는 요약 · 적합도 바로 밑(사용자 지시): 결재 때 가장 먼저 읽는다. #}
 <section class="card">
   {% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
   <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
@@ -262,6 +236,33 @@
   </div>
   {% endif %}
   {% else %}<p class="muted">아직 없음</p>{% endif %}
+</section>
+
+<section class="card">
+  {% set shown = ai_choice if ai_choice is not none else picks %}
+  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
+  {% if ai_choice %}
+  <ol class="list">
+    {% for chosen in ai_choice %}
+    <li><div class="path"><strong>{{ chosen.portfolio.title }}</strong>
+      {% set number = chosen.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
+      {% if chosen.portfolio.link %}<a href="{{ chosen.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
+      <p class="sub">{{ chosen.reason }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% elif ai_choice is not none %}<p class="muted">AI가 이 공고에 맞는 포트폴리오를 고르지 않았다.</p>
+  {% elif picks %}
+  <p class="muted">기술 사실이 이어지는 정도로만 고른 후보다(공고 분야는 보지 않는다). 초안을 만들면 AI가 공고와 포트폴리오 설명을 보고 다시 고른다.</p>
+  <ol class="list">
+    {% for pick in picks %}
+    <li><div class="path"><strong>{{ pick.portfolio.title }}</strong> <span class="tag">{{ pick.score }}</span>
+      {% set number = pick.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
+      {% if pick.portfolio.link %}<a href="{{ pick.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="muted">없음</p>{% endif %}
 </section>
 
 {% if detail.attachments %}
