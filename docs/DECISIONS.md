@@ -3355,3 +3355,18 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - "지난 수집 시각 이후 올라온 것"으로 멈추기: 목록의 등록 시점이 "3일 전"처럼 날짜 단위라 시각으로 자를 수 없다.
 
 **고칠 곳**: `src/oax/application/collect.py`(`CollectMode` · `choose_mode` · `sweep_and_store` · `_known_streak`), `src/oax/infrastructure/collectors/base.py`(`CollectRun.reached_limit`), `models.py` + 이관 `a1c5e9d3b7f2`(`collect_runs.mode`), `schedule_tasks.py`(결과 줄에 방식), `cli.py`(`--max` 선택 · `--backfill`), `tests/test_collect_modes.py`(새)
+
+### ADR-098 위시켓 목록은 지금 쪽에서 다음 쪽으로 넘긴다 · 결재함은 파티셔닝 대신 상태 인덱스와 본문 빼고 읽기 — 2026-11-26 확정
+
+**배경**
+- 사용자: "페이징은 어떻게 해놨어", "결재함쪽은 데이터 많지는 않겠지? 많으면 조회를 위해서 파티셔닝도 생각중인데".
+- 위시켓 목록 N쪽을 열 때마다 정렬한 1쪽을 다시 연 뒤 쪽 넘김 스크립트를 불렀다(ADR-088). 쪽마다 페이지를 두 번 열어 Crawl-delay 5초 × 2였다. 전부 쓸기(ADR-097)로 40쪽이면 목록만 약 7분이고 사이트 요청도 두 배였다.
+- 결재함은 탭의 공고를 모두 읽어(본문까지) 파이썬에서 거르고 · 정렬한 뒤 20건씩 자른다. `jobs.status`에 인덱스가 없다.
+- 실측(가짜 공고, 본문 2KB): 1만 건에서 탭 첫 쪽 31~158ms, 5만 건에서 170ms~1.1초("끝남" 탭 2.4만 건). 운영 어림은 걸러진 뒤 하루 10~20건 → 해에 약 5천 건이다.
+
+**결정**
+- 목록: 바로 앞 쪽이 아직 열려 있으면(브라우저 주소가 그 쪽을 연 뒤 그대로면) 거기서 쪽 넘김 스크립트를 부른다. 그사이 상세를 열었거나 다른 정렬로 갔으면 예전처럼 정렬한 1쪽부터 연다. 쪽마다 페이지를 한 번만 연다.
+- 결재함: `jobs.status` 인덱스(이관 `b2d6f0a4c8e1`). 키워드 검색이 없으면 본문을 읽지 않는다(`defer`). 다시 잰 값: 1만 건 21~197ms, 5만 건 96ms~1.0초. 결재 대기 탭은 1만 건에서 107 → 37ms.
+- **파티셔닝은 하지 않는다.** SQLite에는 파티셔닝이 없고, 해에 5천 건 규모에서는 이득이 없다. 몇만 건을 넘겨 "끝남" 탭이 느려지면 다음 차례는 거르기 · 정렬 · 자르기를 SQL로 옮기는 것(LIMIT/OFFSET, 예산은 숫자 열로)이다. 그래도 모자라면 그때 PostgreSQL과 파티셔닝을 본다. 60일 정리(ADR-086)가 오래된 본문을 비워 표도 가볍게 둔다.
+
+**고칠 곳**: `src/oax/infrastructure/collectors/wishket.py`(`_shows_list_page`), `src/oax/application/inbox.py`(`defer(Job.body)`), `models.py`(`Job.status` index) + 이관 `b2d6f0a4c8e1`, `tests/test_collect_wishket.py`

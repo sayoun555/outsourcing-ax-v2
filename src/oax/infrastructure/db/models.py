@@ -56,7 +56,7 @@ class Job(Base):
     external_id: Mapped[str]
     url: Mapped[str | None]
     body: Mapped[str]
-    status: Mapped[str]
+    status: Mapped[str] = mapped_column(index=True)
     version: Mapped[int] = mapped_column()
     created_at: Mapped[CreatedAt]
     title: Mapped[str | None]

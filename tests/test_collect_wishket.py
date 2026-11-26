@@ -569,6 +569,30 @@ def test_fetches_sorted_list_detail_and_apply_form(fake_site: str, tmp_path: Pat
     assert no_form is None
 
 
+def test_next_list_page_is_opened_from_the_page_already_shown(
+    fake_site: str, tmp_path: Path
+) -> None:
+    """쪽마다 정렬한 1쪽을 다시 열지 않는다(ADR-098). 그사이 상세를 열었으면 예전처럼 1쪽부터."""
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls_for(fake_site))
+        pages.list_page(1)
+        _FakeWishket.requested_paths.clear()
+        pages.list_page(2)
+        pages.list_page(3)
+        straight = list(_FakeWishket.requested_paths)
+        pages.detail_page(f"{fake_site}/project/150001/")
+        _FakeWishket.requested_paths.clear()
+        pages.list_page(4)
+        after_detail = list(_FakeWishket.requested_paths)
+
+    lists = [path for path in straight if path.startswith("/project/?")]
+    assert lists == ["/project/?d=new&page=2", "/project/?d=new&page=3"]
+    assert [p for p in after_detail if p.startswith("/project/?")] == [
+        "/project/?d=new",
+        "/project/?d=new&page=4",
+    ]
+
+
 def test_browser_action_is_retried_once_then_reported_without_detail(tmp_path: Path) -> None:
     attempts: list[int] = []
 

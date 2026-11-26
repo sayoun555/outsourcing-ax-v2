@@ -62,6 +62,8 @@ class WishketPages:
         self._urls = urls or WishketUrls()
         self._sorting_type = sorting_type
         self._sorted_list_url: str | None = None
+        self._shown_list: tuple[int, str] | None = None
+        """마지막으로 연 목록 (쪽, 주소). 브라우저가 아직 그 주소면 거기서 다음 쪽으로 넘긴다."""
         self._logged_in = False
 
     def deadline_order(self) -> "WishketPages":
@@ -111,6 +113,11 @@ class WishketPages:
         if page_number == 1 or self._sorted_list_url is None:
             page = self._session.goto(self._urls.project_list)
             self._sorted_list_url = _sort_by(page, self._sorting_type) or self._urls.project_list
+        elif self._shows_list_page(page_number - 1):
+            # 바로 앞 쪽이 아직 열려 있다: 거기서 다음 쪽 단추와 같은 스크립트를 부른다. 1쪽을 다시
+            # 열지 않아 쪽마다 페이지를 한 번만 연다(ADR-098).
+            page = self._session.page
+            self._open_list_page(page, page_number)
         else:
             # 쪽 번호는 주소의 `d=` 값(압축한 거르기 조건) 안에 있다. `&page=N`은 사이트가 무시하고
             # 1쪽을 다시 보인다(2026-11-26 실제 사이트 확인, ADR-088). 정렬한 1쪽을 연 뒤 사이트의
@@ -118,7 +125,17 @@ class WishketPages:
             page = self._session.goto(self._sorted_list_url)
             self._open_list_page(page, page_number)
         _wait_quietly(page, LIST_ITEM_SELECTOR, _WAIT_FOR_LIST_MS)
+        self._shown_list = (page_number, page.url)
         return page.content()
+
+    def _shows_list_page(self, page_number: int) -> bool:
+        """그 쪽을 연 뒤로 브라우저가 다른 곳(상세 · 다른 정렬)으로 가지 않았나. 주소로 본다."""
+        if self._shown_list is None or self._shown_list[0] != page_number:
+            return False
+        try:
+            return self._session.page.url == self._shown_list[1]
+        except RuntimeError:
+            return False
 
     def _open_list_page(self, page: Page, page_number: int) -> None:
         """사이트가 1쪽을 다 그린 뒤 쪽 넘김을 부르고, 주소가 실제로 바뀔 때까지 기다린다. 이동

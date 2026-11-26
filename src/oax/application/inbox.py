@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from oax.application.policy import POLICY_DECISION_ACTION
 from oax.domain.budget import budget_ceiling_won
@@ -239,9 +239,12 @@ def load_inbox(
     filters = filters or InboxFilters()
     sort = sort_for(tab, filters)
     statuses = [str(status) for status in TABS[tab][1]]
-    candidates = list(
-        session.scalars(select(Job).where(Job.status.in_(statuses), Job.hidden_at.is_(None))).all()
-    )
+    query = select(Job).where(Job.status.in_(statuses), Job.hidden_at.is_(None))
+    if not filters.q.strip():
+        # 본문은 키워드 검색에만 쓴다. 검색이 없으면 읽지 않는다(손으로 넣은 공고의 첫 줄 제목은
+        # 그 쪽에 보이는 공고만 따로 읽는다, ADR-098).
+        query = query.options(defer(Job.body))
+    candidates = list(session.scalars(query).all())
     categories = tuple(sorted({c for job in candidates if (c := _category(job))}))
     quotes = _budget_quotes(session, [job.id for job in candidates])
     budgets = {job.id: _budget_won(job, quotes.get(job.id, ())) for job in candidates}
