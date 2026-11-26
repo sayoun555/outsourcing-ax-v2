@@ -74,7 +74,9 @@ concepts:
   # 데이터베이스
   - id: database
     label: DB
-    synonyms: [데이터베이스, database]
+    # DBMS: 사실 database-orm이 "DBMS"로 적었다. 없으면 그 사실은 PostgreSQL(하위 개념)로만 이어져
+    # "DB" 요구에 정확 경로를 잃는다(ADR-104).
+    synonyms: [데이터베이스, database, DBMS]
     broader: []
   - id: postgresql
     label: PostgreSQL
@@ -221,6 +223,13 @@ concepts:
   - id: gemini
     label: Gemini
     synonyms: [제미나이]
+    broader: [ai]
+  - id: vector-database
+    label: Vector DB
+    # 따로 둔 까닭: 없으면 사실 llm-rag의 "Vector DB"에서 "DB"를 찾아, DB 요구가 있는 모든 공고가
+    # LLM 사실로 이어졌다(왼쪽 우선 · 최장 일치로 이 말이 "DB"보다 먼저 잡힌다, ADR-104).
+    # DB의 하위 개념으로 두지 않는다: 일반 DB 요구가 벡터 DB 경험으로 넓혀지지 않게.
+    synonyms: [벡터 DB, 벡터 데이터베이스, vector database]
     broader: [ai]
   - id: claude-code
     label: Claude Code

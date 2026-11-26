@@ -96,7 +96,8 @@ def test_draft_follows_template_and_cites_reviewed_facts() -> None:
     # 템플릿 · 근거 사실 · 포트폴리오 링크 · 참고 제안서가 입력에 들어간다.
     assert "[템플릿]\n안녕하세요, ○○입니다." in request.user_input
     assert "- booking-api: Spring Boot로 병원 예약 API를 만들어 납품했다" in request.user_input
-    assert "https://github.com/me/booking" in request.user_input
+    assert "- 병원 예약 웹" in request.user_input
+    assert "https://github.com/me/booking" not in request.user_input  # AI가 본문에 옮겨 적는다
     assert "지난번 수주한 제안서 글" in request.user_input
     # 공고 글은 stdin으로만 간다(COMMON §3).
     assert "010-1234-5678" not in request.system_prompt
@@ -137,6 +138,10 @@ def test_body_carries_no_ai_disclosure_text() -> None:
         (
             [*SENTENCES, sentence("연락은 010-9999-8888로 주세요.")],
             "전화번호나 이메일",
+        ),
+        (
+            [*SENTENCES, sentence("포트폴리오는 https://www.wishket.com/p/1/ 입니다.")],
+            "웹 주소가 있다",
         ),
         ([*SENTENCES, sentence("가" * 4_000)], "4,000자를 넘는다"),
     ],

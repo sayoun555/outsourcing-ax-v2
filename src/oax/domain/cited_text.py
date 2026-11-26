@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import Any
 
 from oax.domain.facts import FactGraph
-from oax.domain.text import contains_contact
+from oax.domain.text import contains_contact, contains_url
 
 _DONE_STEMS = (
     "개발|구축|구현|납품|운영|진행|참여|담당|수행|출시|완료|제작|설계|배포|유지보수|개선|도입|"
@@ -96,6 +96,10 @@ def check_citations(
             )
         if contains_contact(sentence.text):
             raise CitationRejectedError(f"{where}에 전화번호나 이메일이 있다")
+        if contains_url(sentence.text):
+            raise CitationRejectedError(
+                f"{where}에 웹 주소가 있다(포트폴리오는 지원 폼에 따로 붙는다)"
+            )
         # 사실 id는 LLM이 낸 글이라 이유에 넣지 않는다(S9). 개수만 적는다(ADR-071).
         unknown = [fact_id for fact_id in sentence.fact_ids if fact_id not in known]
         if unknown:

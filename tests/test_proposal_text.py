@@ -2,6 +2,7 @@
 
 from oax.domain.cited_text import mentions_experience
 from oax.domain.proposal_text import body_text, paragraphs_of, plain_text, split_sentences
+from oax.domain.text import contains_url
 
 
 def s(text: str, paragraph: int | None = None, heading: str | None = None) -> dict[str, object]:
@@ -57,3 +58,11 @@ def test_saying_there_is_no_experience_is_not_a_claim() -> None:
     assert not mentions_experience("공고만으로는 판단하기 어려워 확인이 필요합니다.")
     assert mentions_experience("PTW는 없지만 예약 API를 구축했습니다.")
     assert mentions_experience("예약 API를 구축했습니다.")
+
+
+def test_web_addresses_are_found() -> None:
+    assert contains_url("포트폴리오는 https://www.wishket.com/partners/p/x/ 입니다.")
+    assert contains_url("www.example.com 에서 보실 수 있습니다.")
+    assert contains_url("github.com/me/booking 을 참고해 주세요.")
+    assert not contains_url("Next.js와 Node.js로 만들겠습니다.")
+    assert not contains_url("예산은 1.5배입니다.")

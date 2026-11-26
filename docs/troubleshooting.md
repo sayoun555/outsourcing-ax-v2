@@ -32,7 +32,8 @@
 | 초안이 "경력을 말하는데 일반 문장으로 왔다"로 실패해 굳었다 | Gemini가 claim 규칙을 놓쳤고, 한 번 걸리면 바로 실패였다 | claim 지시를 예문과 함께 적고, 걸리면 이유를 붙여 한 번 다시 쓴다 (ADR-102) |
 | 커스텀 답변 "직접 개발한 경험은 없습니다"가 "경력을 말하는데 일반 문장"으로 거부됐다 | 경력 말 검사가 바로 뒤의 부정을 보지 않았다 | 경력 말 뒤 8자 안의 없/않/못은 경력 주장으로 보지 않는다. 답변만 실패하면 제안서는 남기고 답을 비운다 (ADR-102) |
 | gemini-4-carbon · argon으로 초안이 실패했다(형식 없는 출력 · 4,000자 초과) | 모델마다 구조화 출력 · 길이 지시를 지키는 정도가 다르다 | 같은 공고로 후보를 돌려 비교하고 초안 단계만 claude-sonnet-5-5-medium을 쓴다 (ADR-103) |
-| 보험 포트폴리오가 거의 모든 공고에 추천됐다 | 규칙 추천은 일반 기술 사실 경로만 보고, "인프라 구축 · 배포" 요구가 흔하다 | 포트폴리오마다 설명을 넣어 AI 선택이 분야를 보게 하고, 규칙 추천은 "기술 기준"으로 표시 (ADR-104) |
+| 보험 포트폴리오가 거의 모든 공고에 추천됐다(38개 중 15번, 6번 1위) | 온톨로지의 "DB"가 사실 llm-rag의 "Vector DB" 안에서 정확 일치로 잡혀 DB 요구가 LLM 사실로 이어졌다. 진짜 DB 사실은 "DBMS"가 온톨로지에 없어 하위 경로로만 이어졌다 | `vector-database` 개념을 따로 두고 database 동의어에 DBMS를 더했다(1위 6번 → 1번). 경로는 `scripts/portfolio_pick_report.py`로 펼쳐 본다 (ADR-104) |
+| 제안서 본문에 위시켓 포트폴리오 주소가 들어갔다(26번) | 초안 입력에 포트폴리오 주소를 줬더니 AI가 옮겨 적었다 | 입력에는 주소 대신 설명을 주고, 문장에 웹 주소가 있으면 거부해 다시 쓰게 한다 (ADR-102) |
 | agy 호출이 한 번에 30~38초 걸린다(Claude는 6~13초) | agy는 에이전트라 매번 도구 설명 등 약 1만 토큰을 함께 보낸다 | 아직 그대로다. 처리는 30분마다 뒤에서 돌아 결재에는 지장이 적다 |
 | agy 로그인이 풀렸다(실패 이유에 "로그인이 없다" · "authentication required") | 토큰이 만료되거나 지워졌다 | 새 PowerShell 창에서 `docker compose run --rm --no-deps -w /tmp oax agy`로 다시 로그인한다 (deploy.md 7절) |
 
@@ -49,6 +50,9 @@
 | 여러 컨테이너가 같은 DB를 쓰면 잠금이 못 미더웠다 | Windows 폴더 공유(`data/`)는 파일 잠금이 리눅스와 다르게 동작한다 | DB · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨 `oax_db`에 둔다 (ADR-093) |
 | 배포한 디자인이 바깥 주소에서 안 바뀌었다 | 정적 파일에 캐시 머리글이 없어 Cloudflare · 브라우저가 옛 CSS를 붙잡았다 | 주소에 내용 해시(`?v=`)를 붙이고 캐시 머리글을 준다 (ADR-094) |
 | `deploy.ps1` 끝에서 `ReceiveJobAutoRemovalError`가 나고 `.deploy-probe-stop`이 남았다(교체는 끝남) | `Receive-Job -AutoRemoveJob`이 이미 끝난 재기 작업을 지우지 못했다. 남은 멈춤 파일은 다음 배포의 재기를 바로 끝낸다 | 받은 뒤 `Remove-Job`으로 따로 지우고, 멈춤 파일은 `finally`에서 늘 지운다. 실패하면 집계는 `?`로 보인다 |
+| PowerShell 도구에서 `deploy.ps1 *>&1`이 "Image oax:local Building"에서 NativeCommandError로 멈췄다 | PowerShell 5.1 + `ErrorActionPreference=Stop`에서 docker의 stderr 진행 줄을 돌려받으면 오류가 된다 | 돌려받기(`*>&1` · `2>&1`) 없이 `& .\scripts\deploy.ps1`로 부른다 (docs/knowhow.md 5절) |
+| 배포하는 동안 PowerShell 창이 하나씩 계속 떴다 | Git Bash에서 `powershell.exe -File`로 불러, 콘솔이 없는 부모 아래 PowerShell과 그 `Start-Job` 자식들이 각자 창을 만들었다 | Git Bash에서 부르지 않고 PowerShell 도구로 부른다 (docs/knowhow.md 5절) |
+| 새 코드 배포 전에 `oax portfolio edit --summary`가 "unrecognized arguments"로 실패했다 | 돌고 있는 컨테이너는 옛 코드다. 옛 코드는 `summary` 키도 모른다(파일에 먼저 쓰면 옛 코드가 파일을 거부했을 것) | 배포한 뒤에 썼다. 데이터 파일의 새 키는 그 키를 아는 코드를 먼저 올린다 (docs/knowhow.md 4절) |
 
 ## git
 

@@ -35,7 +35,7 @@ from oax.domain.fit import OntologyFit
 from oax.domain.job import Actor
 from oax.domain.portfolio import Portfolio
 from oax.domain.proposal_text import body_text, plain_text
-from oax.domain.text import contains_contact
+from oax.domain.text import collapse_whitespace, contains_contact
 from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Proposal
 from oax.infrastructure.llm.adapter import (
     LlmAdapter,
@@ -74,6 +74,10 @@ SYSTEM_PROMPT = "\n".join(
         "[템플릿]의 구성 순서대로 문단을 나눈다(예: 인사와 이해한 내용 → 수행 방안 → 관련 경험 → "
         "일정 · 마무리). 템플릿의 소제목은 heading에 기호 없이 적는다.",
         "한 문단의 문장들은 앞 문장을 받아 이어지게 쓴다. 문장마다 따로 노는 목록처럼 쓰지 않는다.",
+        "공고가 기술 스택을 정했으면 그 스택으로 쓴다. 정하지 않았으면 [경력 사실]의 주력 스택 "
+        "가운데 쓸 수 있는 것을 선택지로 함께 밝히고(예: 백엔드는 Java · Spring Boot와 Nest.js "
+        "모두 가능), 공고 성격에 맞는 쪽을 이유와 함께 권한다(결제 · 정산 · 대량 거래 · 기업 "
+        "시스템이면 Spring Boot를 먼저 검토).",
         *SENTENCE_RULES,
         "[참고: 수주한 제안서]는 말투 참고일 뿐 인용하지 않는다.",
         *LOOSE_RULES,
@@ -167,8 +171,11 @@ def _render(proposal_input: ProposalInput) -> str:
         f"- {requirement.kind}: {requirement.value}" for requirement in proposal_input.requirements
     )
     facts = "\n".join(f"- {fact.id}: {fact.text}" for fact in proposal_input.evidence_facts)
+    # 주소는 넣지 않는다: AI가 입력의 주소를 본문에 옮겨 적었다. 포트폴리오는 지원 폼에서 번호로
+    # 따로 붙고, 본문의 바깥 주소는 사이트가 막는 연락 수단으로 보일 수 있다(ADR-102).
     portfolios = "\n".join(
-        f"- {portfolio.title}" + (f" ({portfolio.link})" if portfolio.link else "")
+        f"- {portfolio.title}"
+        + (f": {collapse_whitespace(portfolio.summary)}" if portfolio.summary else "")
         for portfolio in proposal_input.portfolios
     )
     references = "\n\n".join(proposal_input.reference_proposals)

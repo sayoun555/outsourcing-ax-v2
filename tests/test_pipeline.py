@@ -609,7 +609,7 @@ def test_failed_ai_choice_falls_back_to_rule_picks(
     assert status_of(engine, job_id) is JobStatus.DRAFTED
     assert report.failed == []
     proposal_input = adapter.requests[1].user_input
-    assert portfolio_section(proposal_input) == "- 병원 예약 웹 (https://example.com/booking)"
+    assert portfolio_section(proposal_input) == "- 병원 예약 웹"
     with Session(engine) as session:
         assert session.scalars(select(Proposal)).one().portfolio_choice is None
     (audit,) = choice_audits(engine, job_id)

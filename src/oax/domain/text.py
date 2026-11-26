@@ -18,6 +18,14 @@ def collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
+_URL = re.compile(r"https?://|www\.|\b[\w-]+\.(?:com|co\.kr|kr|net|org|io|app|dev)/", re.IGNORECASE)
+
+
+def contains_url(text: str) -> bool:
+    """웹 주소가 들어 있는가. 제안서 · 답변 본문에는 주소를 쓰지 않는다(ADR-102)."""
+    return _URL.search(text) is not None
+
+
 def contains_contact(text: str) -> bool:
     """전화번호(010-1234-5678 · 02 123 4567 꼴)나 이메일 주소가 들어 있는가. 공고 글에서 만든 글이
     알림 · 요약 · 로그로 나가기 전에 본다(S9)."""
