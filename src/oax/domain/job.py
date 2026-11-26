@@ -123,7 +123,10 @@ _MOVES: Mapping[Actor, Mapping[JobStatus, frozenset[JobStatus]]] = {
         JobStatus.PENDING: frozenset(
             {JobStatus.DRAFT_REQUESTED, JobStatus.APPLY, JobStatus.REJECT}
         ),
-        JobStatus.DRAFTED: frozenset({JobStatus.APPLY, JobStatus.REJECT, JobStatus.PENDING}),
+        # 초안 다시 만들기(ADR-106): 지금 초안은 기록에 남고 새 초안이 최신이 된다.
+        JobStatus.DRAFTED: frozenset(
+            {JobStatus.DRAFT_REQUESTED, JobStatus.APPLY, JobStatus.REJECT, JobStatus.PENDING}
+        ),
     },
 }
 

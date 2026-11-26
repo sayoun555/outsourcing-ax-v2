@@ -430,7 +430,7 @@ def test_forms_render(engine: Engine, client: TestClient) -> None:
 
     assert client.get("/jobs/new").status_code == 200
     assert 'action="/jobs/' in detail and 'name="ai_reviewed"' in detail
-    assert 'name="template"' not in detail  # 초안 완료 공고는 초안을 다시 요청하지 않는다(D14)
+    assert "초안 다시 만들기" in detail  # 초안이 있는 공고도 다시 만든다(ADR-106)
     approval = client.get(f"/jobs/{add_job(engine, 'NEEDS_APPROVAL')}").text
     assert '<option value="short"' in approval
     assert 'name="answer__q1"' in detail

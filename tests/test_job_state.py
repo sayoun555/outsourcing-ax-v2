@@ -58,6 +58,7 @@ D14_MOVES = {
     (JobStatus.NEEDS_APPROVAL, JobStatus.APPLY, HUMAN),
     (JobStatus.NEEDS_APPROVAL, JobStatus.REJECT, HUMAN),
     (JobStatus.NEEDS_APPROVAL, JobStatus.PENDING, HUMAN),
+    (JobStatus.DRAFTED, JobStatus.DRAFT_REQUESTED, HUMAN),
     (JobStatus.DRAFTED, JobStatus.APPLY, HUMAN),
     (JobStatus.DRAFTED, JobStatus.REJECT, HUMAN),
     (JobStatus.DRAFTED, JobStatus.PENDING, HUMAN),
