@@ -27,7 +27,14 @@ from sqlalchemy.orm import Session
 
 from oax.application.apply_command import apply_job
 from oax.application.auto_apply import ApplyOutcome, ApplyRefusedError, OutcomeKind
-from oax.application.collect import CollectReport, run_collection, utc_now
+from oax.application.collect import (
+    BACKFILL_MAX_PER_RUN,
+    MODE_LABELS,
+    CollectMode,
+    CollectReport,
+    run_collection,
+    utc_now,
+)
 from oax.application.fact_draft import draft_facts, write_fact_draft
 from oax.application.facts_export import write_facts_export
 from oax.application.intake import IntakeResult, register_job
@@ -64,7 +71,6 @@ from oax.eval.metrics import Metric, baseline_json, compute_metrics, load_baseli
 from oax.eval.observe import observations_from_db
 from oax.eval.run import CachingAdapter, export_template, run_eval, run_report
 from oax.infrastructure.collectors.base import (
-    DEFAULT_MAX_PER_RUN,
     CollectError,
     LoginFailedError,
 )
@@ -312,9 +318,17 @@ def _configure_collect(collect: argparse.ArgumentParser) -> None:
     collect.add_argument(
         "--max",
         type=int,
-        default=DEFAULT_MAX_PER_RUN,
+        default=None,
         metavar="N",
-        help=f"상세까지 읽는 공고 수 상한(기본 {DEFAULT_MAX_PER_RUN})",
+        help=(
+            "상세까지 읽는 공고 수를 N으로 정한다(최신순 2/3 · 마감 임박순 1/3). 주지 않으면 자동: "
+            "처음 · 하루에 한 번은 조건에 맞는 공고를 전부 쓸고, 그 사이에는 새것만(ADR-097)"
+        ),
+    )
+    collect.add_argument(
+        "--backfill",
+        action="store_true",
+        help="기록과 상관없이 지금 전부 쓸기를 한다(이미 있는 공고는 상세를 다시 열지 않는다)",
     )
     collect.add_argument(
         "--headed", action="store_true", help="브라우저 창을 띄운다(셀렉터를 눈으로 확인할 때)"
@@ -330,8 +344,10 @@ def _run_collect(args: argparse.Namespace) -> int:
             "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 약관 · robots를 확인하고 v1 저장소에 "
             "비밀번호를 바꾼 뒤 켠다",
         )
-    if not 1 <= args.max <= DEFAULT_MAX_PER_RUN:
-        return _refuse(_COLLECT_REFUSED, f"--max는 1~{DEFAULT_MAX_PER_RUN}이다: {args.max}")
+    if args.max is not None and not 1 <= args.max <= BACKFILL_MAX_PER_RUN:
+        return _refuse(_COLLECT_REFUSED, f"--max는 1~{BACKFILL_MAX_PER_RUN}이다: {args.max}")
+    if args.max is not None and args.backfill:
+        return _refuse(_COLLECT_REFUSED, "--max와 --backfill은 함께 쓰지 않는다")
     if not settings.automates(args.site):
         return _refuse(
             _COLLECT_REFUSED,
@@ -354,6 +370,7 @@ def _run_collect(args: argparse.Namespace) -> int:
                         collector.pages,
                         today=date.today(),
                         max_per_run=args.max,
+                        mode=CollectMode.BACKFILL if args.backfill else None,
                     )
             except LoginFailedError:
                 site_login_failed(settings, engine, args.site)
@@ -383,6 +400,8 @@ def _describe_collect(report: CollectReport) -> str:
         f"{report.site} 수집: 새 공고 {len(report.new_job_ids)}개, 이미 있던 공고 "
         f"{report.already_registered}개, 거른 공고({skipped}), 실패 {len(report.failures)}개",
     ]
+    if report.mode is not None and report.mode is not CollectMode.MANUAL:
+        lines.append(f"방식: {MODE_LABELS[report.mode]}")
     if report.unreadable_list_items:
         lines.append(f"목록에서 주소를 못 읽은 칸 {report.unreadable_list_items}개(셀렉터 확인)")
     lines.extend(f"- 실패 {failure.url}: {failure.reason}" for failure in report.failures)

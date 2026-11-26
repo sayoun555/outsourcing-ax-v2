@@ -3333,3 +3333,25 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 한도 실패를 FAILED로 두고 n8n이 다시 시도하기: 사람이 보지 않는 밤에 공고가 실패로 쌓인다.
 
 **고칠 곳**: `src/oax/infrastructure/llm/adapter.py`(`LlmUnavailableError` · `LlmTimeoutError` · `looks_unavailable`), `claude_cli.py` · `claude_reply.py` · `agy_cli.py`, `src/oax/application/pipeline.py`(`_Run` · 일꾼 · 순서 · `RETRY_LATER` · `RunReport.paused` · `more_work`), `pipeline_steps.py`(`LlmBudget.reserve` · `ReservedCalls`, 요약 · v1식 점수에서 다시 올림), `outbound.py`(`JobAlerts`), `schedule_tasks.py`(`ProcessAction`), `scheduler.py`(`Task.again_soon`), `cli.py`(`oax run`), `settings.py` · `.env.example`(`OAX_PIPELINE_WORKERS`), `tests/test_pipeline_batch.py`(새) · `test_llm_agy.py` · `test_llm_adapter.py` · `test_scheduler.py`
+
+### ADR-097 수집은 처음 · 하루 한 번 "전부 쓸기", 그 사이에는 "새것만" — 2026-11-26 확정
+
+**배경**
+- 사용자: "크롤링 일단 마감 안된 것중 조건에 맞는거 한번 싹 불러오고 그다음은 조건에 맞는 그날 올라온거 싹 가져오는 형태지?"
+- 그렇지 않았다. 수집 한 번에 30건(최신순 2/3 · 마감 임박순 1/3, ADR-081)과 목록 5쪽이 상한이었다. 처음 한 번에 "싹"이 아니라 6시간마다 나눠 쌓이고, 5쪽 너머의 모집 중 공고는 놓칠 수 있었다. 6시간 사이에 20건 넘게 올라오면 다음 실행으로 밀렸다.
+
+**결정**
+- 자동 수집(스케줄러 · `oax collect` `--max` 없이)은 두 방식 가운데 고른다(`collect_runs.mode`).
+  - **전부 쓸기**(backfill): 최신순을 올라온 지 30일까지, 마감 임박순을 마감 30일 안까지, 목록 끝까지 본다(60쪽 · 상세 300건이 안전 상한). 이미 있는 공고는 상세를 열지 않는다. 상한에 닿으면 `backfill_partial`로 남기고 다음 실행이 다시 전부 쓸기를 한다.
+  - **새것만**(new_only): 최신순만 보고, 걸러지지 않은 공고 가운데 이미 가져온 것이 10건 이어 나오면 멈춘다. 걸러진 공고(월 단위 · 전용 등)는 DB에 없어서 세지도 끊지도 않는다. 상한 100건.
+- 고르는 법: 마지막으로 **끝낸** 전부 쓸기가 하루 안이면 새것만, 아니면 전부 쓸기. 처음 켜면 전부 쓸기이고, 그 뒤로는 하루에 한 번 전부 쓸기가 새것만이 놓친 것(상세를 못 읽은 공고 · 순서가 바뀐 공고)을 줍는다.
+- `oax collect --max N`은 예전 방식(manual)으로 남긴다. 전부 쓸기로 치지 않는다. `--backfill`은 기록과 상관없이 지금 전부 쓸기를 한다.
+- 거르는 조건(전용 · 월 단위 · 상주 · 기간제 · 마감 · 지원 완료 · 이미 있음)은 그대로다.
+
+**어림**: 위시켓은 robots Crawl-delay 5초라 공고 하나에 약 10초(상세 + 지원 폼)다. 처음 전부 쓸기가 200건이면 30~40분, 하루 한 번 전부 쓸기는 대부분 목록만 다시 넘겨 몇 분이다. 처리는 ADR-096(밀려 있으면 곧바로 이어서)이 받아 낸다.
+
+**버린 것**
+- 상한 30건을 그냥 키우기: 처음 한 번은 모자라고 그 뒤로는 매번 목록을 깊게 넘긴다.
+- "지난 수집 시각 이후 올라온 것"으로 멈추기: 목록의 등록 시점이 "3일 전"처럼 날짜 단위라 시각으로 자를 수 없다.
+
+**고칠 곳**: `src/oax/application/collect.py`(`CollectMode` · `choose_mode` · `sweep_and_store` · `_known_streak`), `src/oax/infrastructure/collectors/base.py`(`CollectRun.reached_limit`), `models.py` + 이관 `a1c5e9d3b7f2`(`collect_runs.mode`), `schedule_tasks.py`(결과 줄에 방식), `cli.py`(`--max` 선택 · `--backfill`), `tests/test_collect_modes.py`(새)

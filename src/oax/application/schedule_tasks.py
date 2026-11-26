@@ -7,7 +7,13 @@ from datetime import date, timedelta
 from sqlalchemy import Engine
 
 from oax.application.closed_check import check_closed
-from oax.application.collect import CollectReport, run_collection, utc_now
+from oax.application.collect import (
+    MODE_LABELS,
+    CollectMode,
+    CollectReport,
+    run_collection,
+    utc_now,
+)
 from oax.application.outbound import (
     JobAlerts,
     after_closed_check,
@@ -74,10 +80,13 @@ def collect_action(
 
 def describe_collect(report: CollectReport) -> str:
     skipped = sum(report.skipped.values())
-    return (
+    line = (
         f"새 공고 {len(report.new_job_ids)}, 이미 있음 {report.already_registered}, "
         f"거름 {skipped}, 실패 {len(report.failures)}"
     )
+    if report.mode is not None and report.mode is not CollectMode.MANUAL:
+        line += f" · {MODE_LABELS[report.mode]}"
+    return line
 
 
 def check_action(

@@ -5,10 +5,11 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.intake import is_registered, register_collected
@@ -42,6 +43,133 @@ class CollectReport:
     skipped: dict[str, int] = field(default_factory=dict)
     failures: tuple[ListingFailure, ...] = ()
     unreadable_list_items: int = 0
+    mode: "CollectMode | None" = None
+    """이번 수집의 방식(ADR-097). 끝까지 다 봤는지도 담는다(backfill · backfill_partial)."""
+
+
+class CollectMode(StrEnum):
+    """수집 방식(ADR-097). 사용자: "마감 안 된 것 중 조건에 맞는 거 한번 싹 불러오고, 그다음은 그날
+    올라온 거 싹 가져오는 형태"."""
+
+    BACKFILL = "backfill"
+    """전부 쓸기를 끝냈다: 최신순(올라온 지 30일까지)과 마감 임박순(마감 30일 안)을 목록 끝까지."""
+    BACKFILL_PARTIAL = "backfill_partial"
+    """전부 쓸기를 하다 상한에 닿았다. 다음 실행이 다시 전부 쓸기를 한다(가져온 것은 건너뛴다)."""
+    NEW_ONLY = "new_only"
+    """새것만: 최신순에서 이미 가져온 공고가 이어 나오면 멈춘다."""
+    MANUAL = "manual"
+    """사람이 `--max`로 정한 수만(예전 방식: 최신순 2/3 · 마감 임박순 1/3)."""
+
+
+MODE_LABELS = {
+    CollectMode.BACKFILL: "전부 쓸기(끝까지 봄)",
+    CollectMode.BACKFILL_PARTIAL: "전부 쓸기(상한에 닿음, 다음에 이어서)",
+    CollectMode.NEW_ONLY: "새것만",
+    CollectMode.MANUAL: "정한 수만",
+}
+
+BACKFILL_EVERY = timedelta(days=1)
+"""전부 쓸기를 다시 하는 간격. 하루에 한 번 목록 전체를 다시 훑어, 새것만 수집이 놓친 공고(상세를
+못 읽은 공고 · 목록 순서가 바뀐 공고)를 줍는다. 이미 가져온 공고는 상세를 다시 열지 않는다."""
+BACKFILL_MAX_PER_RUN = 300
+"""전부 쓸기 한 번에 여는 상세 수의 안전 상한(위시켓은 상세 · 지원 폼 두 장에 약 10초)."""
+NEW_ONLY_MAX_PER_RUN = 100
+SWEEP_MAX_LIST_PAGES = 60
+"""자동 수집이 넘기는 목록 페이지 수의 상한. 30일 · 마감 기준에서 먼저 멈춘다."""
+KNOWN_STREAK_TO_STOP = 10
+"""새것만: 걸러지지 않은 공고 가운데 이미 가져온 것이 이만큼 이어 나오면 그 뒤는 지난번에 본 것이다.
+걸러진 공고(월 단위 · 전용 등)는 DB에 없어서 세지도 끊지도 않는다."""
+
+
+def choose_mode(engine: Engine, site: Site, now: datetime) -> CollectMode:
+    """마지막으로 끝낸 전부 쓸기가 하루 안이면 새것만, 아니면 전부 쓸기다(처음 · 상한에 닿았을
+    때 포함)."""
+    with Session(engine) as session:
+        last = session.scalar(
+            select(CollectRunRecord.finished_at)
+            .where(
+                CollectRunRecord.site == site,
+                CollectRunRecord.is_successful.is_(True),
+                CollectRunRecord.mode == CollectMode.BACKFILL,
+            )
+            .order_by(CollectRunRecord.finished_at.desc())
+            .limit(1)
+        )
+    if last is None or now - last >= BACKFILL_EVERY:
+        return CollectMode.BACKFILL
+    return CollectMode.NEW_ONLY
+
+
+def sweep_and_store(
+    engine: Engine,
+    parser: SiteParser,
+    pages: SitePages,
+    *,
+    today: date,
+    mode: CollectMode,
+) -> CollectReport:
+    """자동 수집(ADR-097). 전부 쓸기는 두 판을 목록 끝(30일 기준)까지, 새것만은 최신순에서 이미
+    가져온 공고가 이어 나올 때까지다. 이미 있는 공고는 상세를 열지 않는다."""
+    registered = lambda number: is_registered(engine, JobKey(parser.site, number))  # noqa: E731
+    too_old = lambda item: (item.posted_days_ago or 0) > DAYS_BACK  # noqa: E731
+    if mode is CollectMode.NEW_ONLY:
+        run = collect(
+            parser,
+            pages,
+            today=today,
+            is_registered=registered,
+            max_per_run=NEW_ONLY_MAX_PER_RUN,
+            max_list_pages=SWEEP_MAX_LIST_PAGES,
+            stop_at=_known_streak(registered, too_old),
+        )
+        return replace(store_collected(engine, run), mode=CollectMode.NEW_ONLY)
+    first = collect(
+        parser,
+        pages,
+        today=today,
+        is_registered=registered,
+        max_per_run=BACKFILL_MAX_PER_RUN,
+        max_list_pages=SWEEP_MAX_LIST_PAGES,
+        stop_at=too_old,
+    )
+    report = store_collected(engine, first)
+    incomplete = first.reached_limit
+    deadline_pages = getattr(pages, "deadline_order", None)
+    remaining = BACKFILL_MAX_PER_RUN - len(report.new_job_ids)
+    if deadline_pages is not None and remaining > 0:
+        latest = today + timedelta(days=DAYS_BACK)
+        second = collect(
+            parser,
+            deadline_pages(),
+            today=today,
+            is_registered=registered,
+            max_per_run=remaining,
+            max_list_pages=SWEEP_MAX_LIST_PAGES,
+            stop_at=lambda item: _deadline_after(item, today, latest),
+        )
+        report = merge_reports(report, store_collected(engine, second))
+        incomplete = incomplete or second.reached_limit
+    elif deadline_pages is not None:
+        incomplete = True
+    done = CollectMode.BACKFILL_PARTIAL if incomplete else CollectMode.BACKFILL
+    return replace(report, mode=done)
+
+
+def _known_streak(
+    registered: Callable[[str], bool], too_old: Callable[[ListItem], bool]
+) -> Callable[[ListItem], bool]:
+    streak = 0
+
+    def stop(item: ListItem) -> bool:
+        nonlocal streak
+        if too_old(item):
+            return True
+        if item.skip_reason is not None:
+            return False
+        streak = streak + 1 if registered(item.listing_number) else 0
+        return streak >= KNOWN_STREAK_TO_STOP
+
+    return stop
 
 
 def collect_and_store(
@@ -135,18 +263,29 @@ def run_collection(
     pages: SitePages,
     *,
     today: date,
-    max_per_run: int = DEFAULT_MAX_PER_RUN,
+    max_per_run: int | None = None,
+    mode: CollectMode | None = None,
     clock: Callable[[], datetime] = utc_now,
 ) -> CollectReport:
     """수집 한 번을 돌리고, 성공하든 실패하든 실행 기록(collect_runs) 한 줄을 남긴다(S9).
-    실패(CollectError)는 기록한 뒤 다시 올린다."""
+    실패(CollectError)는 기록한 뒤 다시 올린다.
+
+    max_per_run을 주면 사람이 정한 수만큼(예전 방식, manual)이다. 주지 않으면 자동 방식이다: mode를
+    주면 그것, 아니면 기록을 보고 전부 쓸기 · 새것만을 고른다(ADR-097)."""
     started_at = clock()
+    if max_per_run is None and mode is None:
+        mode = choose_mode(engine, parser.site, started_at)
     try:
-        report = collect_and_store(engine, parser, pages, today=today, max_per_run=max_per_run)
+        if max_per_run is not None:
+            report = collect_and_store(engine, parser, pages, today=today, max_per_run=max_per_run)
+            report = replace(report, mode=CollectMode.MANUAL)
+        else:
+            assert mode is not None
+            report = sweep_and_store(engine, parser, pages, today=today, mode=mode)
     except CollectError as error:
-        _record_run(engine, parser.site, started_at, clock(), None, str(error))
+        _record_run(engine, parser.site, started_at, clock(), None, str(error), mode)
         raise
-    _record_run(engine, parser.site, started_at, clock(), report, None)
+    _record_run(engine, parser.site, started_at, clock(), report, None, report.mode)
     return report
 
 
@@ -157,6 +296,7 @@ def _record_run(
     finished_at: datetime,
     report: CollectReport | None,
     error: str | None,
+    mode: CollectMode | None = None,
 ) -> None:
     with Session(engine) as session, session.begin():
         session.add(
@@ -174,5 +314,6 @@ def _record_run(
                 ],
                 unreadable_list_items=report.unreadable_list_items if report else 0,
                 error=error,
+                mode=str(mode) if mode is not None else None,
             )
         )

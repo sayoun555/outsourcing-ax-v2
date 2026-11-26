@@ -216,6 +216,8 @@ class CollectRun(Base):
     unreadable_list_items: Mapped[int]
     error: Mapped[str | None]
     """수집 전체가 실패한 이유(로그인 실패 등). 성공한 실행은 비어 있다."""
+    mode: Mapped[str | None] = mapped_column(default=None)
+    """수집 방식(ADR-097, `oax.application.collect.CollectMode`). 예전 기록은 비어 있다."""
 
 
 class Application(Base):

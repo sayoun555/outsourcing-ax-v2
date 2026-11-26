@@ -134,6 +134,8 @@ class CollectRun:
     skipped: Counter[SkipReason] = field(default_factory=Counter)
     failures: tuple[ListingFailure, ...] = ()
     unreadable_list_items: int = 0
+    reached_limit: bool = False
+    """상한(상세 수 · 목록 페이지 수)에 닿아 멈췄다. 목록 뒤쪽을 다 보지 못했을 수 있다(ADR-097)."""
 
 
 def collect(
@@ -153,7 +155,7 @@ def collect(
     stop_at이 참인 칸을 만나면 그 뒤 목록을 넘기지 않는다(v1 days_back: 30일보다 오래된 공고 ·
     30일보다 먼 마감, ADR-081).
     """
-    candidates, skipped, unreadable = _candidates(
+    candidates, skipped, unreadable, reached_limit = _candidates(
         parser, pages, is_registered, max_per_run, max_list_pages, stop_at
     )
     listings: list[CollectedListing] = []
@@ -168,7 +170,9 @@ def collect(
             skipped[outcome] += 1
         else:
             listings.append(outcome)
-    return CollectRun(parser.site, tuple(listings), skipped, tuple(failures), unreadable)
+    return CollectRun(
+        parser.site, tuple(listings), skipped, tuple(failures), unreadable, reached_limit
+    )
 
 
 def _candidates(
@@ -178,7 +182,8 @@ def _candidates(
     max_per_run: int,
     max_list_pages: int,
     stop_at: Callable[[ListItem], bool] | None = None,
-) -> tuple[list[ListItem], Counter[SkipReason], int]:
+) -> tuple[list[ListItem], Counter[SkipReason], int, bool]:
+    """(열 공고, 거른 수, 못 읽은 칸 수, 상한에 닿았나)."""
     candidates: list[ListItem] = []
     seen: set[str] = set()
     skipped: Counter[SkipReason] = Counter()
@@ -186,14 +191,14 @@ def _candidates(
     for page_number in range(1, max_list_pages + 1):
         list_page = _list_page(parser, pages, page_number)
         if list_page is None:
-            break
+            return candidates, skipped, unreadable, False
         unreadable += list_page.unreadable_count
         fresh = [item for item in list_page.items if item.listing_number not in seen]
         if not fresh:
-            break
+            return candidates, skipped, unreadable, False
         for item in fresh:
             if stop_at is not None and stop_at(item):
-                return candidates, skipped, unreadable
+                return candidates, skipped, unreadable, False
             seen.add(item.listing_number)
             reason = item.skip_reason
             if reason is None and is_registered(item.listing_number):
@@ -203,8 +208,9 @@ def _candidates(
                 continue
             candidates.append(item)
             if len(candidates) >= max_per_run:
-                return candidates, skipped, unreadable
-    return candidates, skipped, unreadable
+                return candidates, skipped, unreadable, True
+    # 목록 페이지 상한까지 다 넘겼다. 그 뒤에 더 있을 수 있다.
+    return candidates, skipped, unreadable, True
 
 
 def _list_page(parser: SiteParser, pages: SitePages, page_number: int) -> ListPage | None:
