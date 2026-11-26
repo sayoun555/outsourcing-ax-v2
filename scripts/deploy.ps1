@@ -65,8 +65,18 @@ try {
 }
 finally {
     New-Item -ItemType File -Force ".deploy-probe-stop" | Out-Null
-    $counts = (Receive-Job -Job $probe -Wait -AutoRemoveJob) -split " "
-    Remove-Item -Force ".deploy-probe-stop"
+    # -AutoRemoveJob은 작업이 먼저 끝나 있으면 ReceiveJobAutoRemovalError를 낸다(2026-11-26).
+    # 받은 뒤 따로 지우고, 멈춤 파일은 무슨 일이 있어도 지운다(남으면 다음 배포의 재기가 바로 끝난다).
+    try {
+        $counts = (Receive-Job -Job $probe -Wait -ErrorAction Stop) -split " "
+    }
+    catch {
+        $counts = @("?", "?")
+    }
+    finally {
+        Remove-Job -Job $probe -Force -ErrorAction SilentlyContinue
+        Remove-Item -Force ".deploy-probe-stop" -ErrorAction SilentlyContinue
+    }
 }
 Write-Host ("끝: 바꿔 끼우는 동안 결재 화면 요청 {0}번 성공 · {1}번 실패" -f $counts[0], $counts[1])
 docker compose --profile tunnel ps --format "table {{.Name}}\t{{.Status}}"
