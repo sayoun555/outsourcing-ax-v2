@@ -153,3 +153,4 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
   - Caddyfile을 고쳤을 때만 앞단을 다시 만든다(몇 초 끊긴다): `docker compose --profile tunnel up -d --force-recreate edge n8n tunnel`
   - 자동 지원이 도는 중에는 배포하지 않는다(브라우저가 끊긴다).
 - 절전 · 최대 절전은 끈다. Docker Desktop은 Windows에 로그인해야 켜지므로, 재부팅에 대비해 자동 로그인을 켠다.
+- 문제가 생기면 먼저 `docs/troubleshooting.md`를 본다(겪은 증상 · 원인 · 해결, 시험 돌리는 법).

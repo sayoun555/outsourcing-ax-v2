@@ -1,0 +1,63 @@
+# 트러블슈팅 기록
+
+겪은 문제를 **증상 → 원인 → 해결** 순서로 모은다. 선택지를 놓고 정한 것은 결정 기록(`docs/DECISIONS.md`)에 있고, 여기서는 그 ADR을 가리킨다. 새로 겪은 문제는 맨 아래 같은 꼴로 더한다.
+
+## 위시켓 수집 · 지원 폼
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 로그인하지 않았는데 로그인됐다고 판단했다 | 로그아웃 화면에도 `.user-profile-img`가 있다 | 그 셀렉터를 빼고 로그아웃 링크(`a[href*='logout']`)로 판별한다 (ADR-087) |
+| 2026-11 개편 뒤 상세 화면의 예산 · 기간 · 기술이 비었다 | 사이트가 Next.js로 바뀌어 클래스 이름이 사라졌다 | 제목 글(h3) · `role=row/rowheader/cell` · `data-testid` · `#main-project-detail` · `.grid-in-hero` 같은 안 바뀌는 표시로 읽는다 (ADR-088) |
+| 목록 2쪽 이상이 늘 1쪽과 같았다 | 주소의 `&page=N`을 사이트가 무시한다 | 쪽 단추가 부르는 사이트 스크립트 `replaceFilter('page', N); search_project();`를 부른다 (ADR-088) |
+| 위를 고친 뒤에도 가끔 1쪽을 다시 읽었다 | `expect_navigation`이 1쪽이 그려지며 주소를 고치는 것을 "넘어갔다"로 잡았다 | 1쪽 목록이 다 그려진 뒤, 부르기 전 주소를 적어 두고 `wait_for_url(주소 != 전)`로 기다린다 (ADR-088) |
+| 지원 폼 추가 질문이 모두 `pre_question_answer#0`이 됐다 | BeautifulSoup의 `Tag ==`는 **내용**을 비교한다. 빈 `textarea`는 서로 모두 같다 | 몇 번째인지 셀 때 `is`(같은 객체)로 찾는다 (`wishket_html.parse_apply_form`) |
+| 모집이 끝난 공고를 거르지 못했다 | 마감 표시가 "모집 마감"으로 바뀌었고, 머리 칸에 "모집 마감일"이라는 날짜 칸도 있다 | 머리 칸(hero)에서 "모집 마감일"을 뺀 글에 모집 마감 · 모집 완료 · 계약 완료가 있으면 마감이다. 머리 칸이 없으면 읽지 않고 건너뛴다 (ADR-088) |
+| 기간제(상주 인력) 공고가 들어왔다 | 금액이 "협의"라 월 단위 거르기에 안 걸렸다 | 목록의 "기간제" 표시로 거른다(사용자 결정) (ADR-088) |
+
+## 알림 · AI
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 디스코드 알림 · 공고 화면에 AI 요약이 비었다 | 요약 검사는 한 문장 200자까지인데 지시에 그 규칙이 없어 218자 · 205자 문장이 버려졌다 | 지시에 "한 문장은 200자를 넘지 않는다(넘으면 버려진다)"를 넣었다 (ADR-089) |
+| 알림 시험이 가끔 실패했다 | 느린 웹훅 시험이 끝난 뒤 늦게 온 요청이 다음 시험의 가짜 서버 기록에 섞였다 | 가짜 서버가 요청 스레드를 기다린 뒤 닫는다(`daemon_threads=False`) (`tests/test_notify.py`) |
+| Gemini CLI로 구독 로그인이 안 된다 | 2026-06-18부터 Gemini CLI는 무료 · AI Pro · Ultra 로그인을 받지 않는다 | 구독 계정은 Antigravity CLI(`agy`)로 쓴다 (ADR-095) |
+| `agy -p --output-format json`이 "-p took ... as its prompt"로 끝난다 | `-p`가 바로 다음 인자를 프롬프트로 먹는다 | `-p=`처럼 붙여 쓴다 (ADR-095) |
+| `agy -p`에 표준 입력으로 준 공고 글을 모델이 못 봤다 | 글 모드 `-p`는 stdin을 읽지 않는다 | `--input-format stream-json --output-format stream-json`으로 NDJSON 한 줄을 stdin에 준다 (ADR-095) |
+| 공고 글 속 지시만으로 agy가 파일을 쓰고 밖의 파일을 읽고 웹을 검색했다 | agy는 도구를 끄는 옵션이 없고, 기본 권한에서 도구가 돈다 | 호출마다 새 HOME에 PreToolUse 훅을 두어 `finish` 말고 모두 거부한다. 훅이 실패해도 거부된다(실측) (ADR-095) |
+| agy 호출이 한 번에 30~38초 걸린다(Claude는 6~13초) | agy는 에이전트라 매번 도구 설명 등 약 1만 토큰을 함께 보낸다 | 아직 그대로다. 처리는 30분마다 뒤에서 돌아 결재에는 지장이 적다 |
+| agy 로그인이 풀렸다(실패 이유에 "로그인이 없다" · "authentication required") | 토큰이 만료되거나 지워졌다 | 새 PowerShell 창에서 `docker compose run --rm --no-deps -w /tmp oax agy`로 다시 로그인한다 (deploy.md 7절) |
+
+## Docker · 배포 (Windows PC)
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| Windows에서 `oax`가 바로 돌지 않는다 | 실행 잠금이 `fcntl`(유닉스 전용)을 쓴다 | Docker Desktop의 리눅스 컨테이너로 돌린다 (deploy.md 7절) |
+| Playwright 크롬이 컨테이너에서 뜨지 않았다 | 내장 node가 `libatomic1`을 찾는다 | 이미지에 `libatomic1`을 깐다 (`Dockerfile`) |
+| `deploy.ps1`이 한국어 줄에서 구문 오류를 냈다 | Windows PowerShell 5.1은 BOM 없는 파일을 지역 코드 페이지로 읽는다 | 스크립트를 UTF-8 **BOM**으로 저장한다 (ADR-092) |
+| compose가 "variable is not set"을 내고 로그인 비밀번호가 안 맞았다 | compose의 env_file이 비밀번호 해시 속 `$`를 변수로 읽었다 | `.env`의 `OAX_WEB_PASSWORD_HASH` 값을 작은따옴표로 감싼다 (deploy.md 7절) |
+| 터널이 "network is unreachable"로 붙지 않았다 | Docker Desktop 안에서는 QUIC(UDP 7844)이 나가지 못한다 | cloudflared에 `--protocol http2` (deploy.md 7절) |
+| 배포하면 사이트가 끊기고, oax만 다시 만들면 터널 · n8n도 끊겼다 | 컨테이너가 하나였고, 터널 · n8n이 그 컨테이너의 네트워크를 빌려 썼다 | Caddy(edge) 뒤에 웹 두 벌(블루 · 그린)을 두고 한 벌씩 바꿔 끼운다. 터널 · n8n은 edge 네트워크를 쓴다. 실측 실패 0 (ADR-093) |
+| 여러 컨테이너가 같은 DB를 쓰면 잠금이 못 미더웠다 | Windows 폴더 공유(`data/`)는 파일 잠금이 리눅스와 다르게 동작한다 | DB · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨 `oax_db`에 둔다 (ADR-093) |
+| 배포한 디자인이 바깥 주소에서 안 바뀌었다 | 정적 파일에 캐시 머리글이 없어 Cloudflare · 브라우저가 옛 CSS를 붙잡았다 | 주소에 내용 해시(`?v=`)를 붙이고 캐시 머리글을 준다 (ADR-094) |
+
+## git
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 옛 DB 사본(`data/oax.db.pre-volume-20261126`)이 커밋됐다(c614703) | `.gitignore`가 그 이름을 몰랐다 | e015f8d에서 추적을 풀고 `data/*.pre-volume-*`를 무시한다. **히스토리에는 남아 있다**(비공개 저장소). 지우려면 히스토리를 다시 써서 강제 푸시해야 해서 사용자 결정으로 남겨 두었다 |
+
+## 개발 · 시험 환경 (Windows PC)
+
+- **호스트에 Python이 없다.** 시험 · 린트는 컨테이너에서 돌린다(저장소를 `/src`에 붙인다).
+
+  ```powershell
+  docker run --rm -v "C:/Users/<user>/projects/outsourcing-ax-v2:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv --entrypoint sh oax:local -c "uv sync --frozen -q && uv run --frozen ruff check src tests && uv run --frozen pytest -q"
+  ```
+
+- **원래 실패하는 시험 2개**: Windows 체크아웃이 줄 끝을 CRLF로 바꿔서 생긴다. 코드 문제가 아니다.
+  - `tests/test_attach_parse.py::test_broken_pdf_fails_with_only_the_kind_of_pypdf_failure[number-in-place-of-trailer]`(고정 PDF의 `trailer\n`이 `\r\n`이 됨)
+  - `tests/test_llm_adapter.py::test_isolation_script_runs_the_probe`(셸 스크립트가 CRLF)
+- **Git Bash가 `/var/...` 같은 경로를 Windows 경로로 바꾼다.** `docker exec` · `docker compose exec`에 리눅스 경로를 줄 때는 앞에 `MSYS_NO_PATHCONV=1`을 붙인다.
+- `docker compose cp`는 컨테이너 이름(`oax-web-blue`)이 아니라 **서비스 이름**(`web-blue`)을 받는다.
+- 컨테이너 안에서 root가 만든 파일은 앱 사용자(oax)로 못 지운다 → `docker exec -u root …`.
+- CRLF 파일은 `sed` · `perl`의 줄 끝(`$`) 맞추기가 어긋난다. 여러 줄을 고칠 때는 편집기나 파이썬으로 고친다.
