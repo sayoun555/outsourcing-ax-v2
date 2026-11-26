@@ -3385,3 +3385,20 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 확인: 운영 DB 사본으로 띄운 화면에서 정렬을 고르자 곧바로 바뀌었고, 금액 1,500만 원 → … → 협의 후 결정 순으로 보였다(데스크톱 · 390px).
 
 **고칠 곳**: `src/oax/application/inbox.py`(`InboxRow.budget_won` · `price_text` · `registered_on`), `templates/inbox.html`, `static/forms.js`, `static/app.css`, `tests/test_inbox_filters.py`
+
+### ADR-100 위시켓 목록: 등록일은 "등록일자"로 읽고, "마감 N 전"은 등록 시점이 아니다, 마감 공고가 20건 이어지면 목록 끝 — 2026-11-26 확정
+
+**배경**
+- 자동 수집을 켠 첫 전부 쓸기(ADR-097)가 새 공고 19 · 거름 1,180(그 가운데 모집 마감 663)으로 두 목록 모두 60쪽 상한에 닿아 13분 걸렸다.
+- 실제 목록을 열어 보니(2026-11-26) 공고 칸이 바뀌어 있었다.
+  - 등록 시점은 "N일 전"이 아니라 "등록일자 2026.11.16."이다. 그래서 30일 멈춤이 걸리지 않았다.
+  - 마감까지 남은 시간이 "마감 1주 전" · "마감 6일 7시간 전"으로 보인다. 이것을 등록 시점("1주 전")으로 읽었다. 마감이 5주 남은 공고를 만나면 "올라온 지 35일"로 보고 **목록을 거기서 멈춘다**. 새것만 수집이 첫 쪽에서 끝날 수 있는 버그였다.
+  - 목록은 모집 중 공고 뒤에 모집 마감 공고가 끝없이 이어진다(최신순 15쪽은 11.16 마감 공고, 마감순 15쪽은 2013년 공고).
+
+**결정**
+- 목록 칸의 "등록일자 YYYY.MM.DD."를 `ListItem.posted_on`으로 읽고, 30일 멈춤은 이것을 먼저 쓴다(없으면 예전처럼 "N일 전").
+- "N일 전"을 읽을 때 "마감 … 전"(마감까지 남은 시간)은 빼고 본다.
+- 모집 마감 공고가 20건(약 2쪽) 이어 나오면 그 뒤는 마감된 옛 공고로 보고 목록을 멈춘다. 모든 수집 방식(전부 쓸기 · 새것만 · `--max`)과 두 목록에 같다. 모집 중 공고 사이에 마감 몇 건이 끼어 있는 것은 지나친다.
+- 실제 목록으로 확인: 최신순 1쪽 등록 11.26, 6쪽 11.23을 읽고 30일 안으로 본다.
+
+**고칠 곳**: `src/oax/infrastructure/collectors/wishket_html.py`(`registered_on` · `_DEADLINE_COUNTDOWN`), `base.py`(`ListItem.posted_on`), `src/oax/application/collect.py`(`is_too_old` · `_closed_streak` · `CLOSED_STREAK_TO_STOP`), `tests/test_collect_wishket.py`

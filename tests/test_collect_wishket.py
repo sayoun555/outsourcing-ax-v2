@@ -7,7 +7,7 @@ HTML 읽기는 v1 셀렉터 구조로 만든 고정본 HTML(tests/fixtures/wishk
 import json
 import threading
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -958,3 +958,57 @@ def test_term_contract_listing_is_skipped_even_when_price_is_negotiable() -> Non
     page = parse_list_page(html)
 
     assert [item.skip_reason for item in page.items] == [SkipReason.TERM_CONTRACT, None]
+
+
+# 2026-11 목록 개편: 등록일자 · 마감까지 남은 시간 · 끝없이 이어지는 마감 공고(ADR-100)
+
+
+@pytest.mark.parametrize(
+    ("text", "days"),
+    [
+        ("서울특별시 강남구 · 등록일자 2026.11.26. 마감 1주 전 지원자 7명", None),
+        ("마감 5주 전", None),
+        ("마감 6일 7시간 전 · 3일 전 등록", 3),
+        ("마감 7시간 12분 전", None),
+    ],
+)
+def test_deadline_countdown_is_not_read_as_posting_age(text: str, days: int | None) -> None:
+    """ "마감 5주 전"을 "5주 전에 올라옴"으로 읽으면 새것만 수집이 첫 쪽에서 멈춘다."""
+    from oax.infrastructure.collectors.wishket_html import posted_days_ago
+
+    assert posted_days_ago(text) == days
+
+
+def test_list_registration_date_is_read_and_used_for_the_30_day_stop(engine: Engine) -> None:
+    from oax.application.collect import collect_and_store
+    from oax.infrastructure.collectors.wishket_html import registered_on
+
+    assert registered_on("외주 서울 · 등록일자 2026.11.16. 모집 마감") == date(2026, 11, 16)
+    assert registered_on("등록일자 2026.13.40.") is None
+    items = [
+        pass_item(1, posted_on=TODAY - timedelta(days=3)),
+        pass_item(2, posted_on=TODAY - timedelta(days=31)),
+        pass_item(3, posted_on=TODAY),
+    ]
+    pages = _PassPages(items)
+    collect_and_store(engine, _RegistryParser(), pages, today=TODAY, max_per_run=30)
+
+    assert pages.opened == ["https://www.wishket.com/project/1/"]
+
+
+def test_a_long_run_of_closed_listings_ends_the_list(engine: Engine) -> None:
+    from oax.application.collect import CLOSED_STREAK_TO_STOP, collect_and_store
+
+    closed = [
+        ListItem(str(n), f"https://www.wishket.com/project/{n}/", f"공고 {n}", SkipReason.CLOSED)
+        for n in range(100, 100 + CLOSED_STREAK_TO_STOP)
+    ]
+    items = [pass_item(1), *closed[:3], pass_item(2), *closed, pass_item(3)]
+    pages = _PassPages(items)
+    report = collect_and_store(engine, _RegistryParser(), pages, today=TODAY, max_per_run=30)
+
+    assert pages.opened == [
+        "https://www.wishket.com/project/1/",
+        "https://www.wishket.com/project/2/",
+    ]  # 마감 3건은 지나치고, 20건이 이어지면 거기서 멈춘다
+    assert report.skipped["closed"] == 3 + CLOSED_STREAK_TO_STOP - 1

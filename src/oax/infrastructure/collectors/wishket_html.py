@@ -142,6 +142,7 @@ def _list_item(box: Tag) -> ListItem | None:
     price = inline_text(box.select_one(".budget .body-1-medium"))
     box_text = inline_text(box) or ""
     deadline = _LIST_DEADLINE.search(box_text)
+    posted_on = registered_on(box_text)
     return ListItem(
         listing_number=number,
         url=f"{BASE_URL}/project/{number}/",
@@ -150,8 +151,9 @@ def _list_item(box: Tag) -> ListItem | None:
         price_text=price,
         period_text=_period_text(box),
         category=inline_text(box.select_one(".project-category-or-role")),
-        posted_days_ago=posted_days_ago(box_text),
+        posted_days_ago=None if posted_on else posted_days_ago(box_text),
         deadline_text=deadline.group() if deadline else None,
+        posted_on=posted_on,
     )
 
 
@@ -161,9 +163,26 @@ _LIST_DEADLINE = re.compile(r"(?<![\d.])\d{1,2}\.\d{1,2}\s*\([월화수목금토
 """목록의 마감일 "01.26(월)" 꼴(v1 parser.clean_deadline_text)."""
 
 
+_REGISTERED_ON = re.compile(r"등록일자\s*(?P<y>\d{4})\.\s*(?P<m>\d{1,2})\.\s*(?P<d>\d{1,2})")
+_DEADLINE_COUNTDOWN = re.compile(r"마감\s*(?:\d+\s*(?:분|시간|일|주|개월|달|년)\s*)+전")
+"""목록의 마감까지 남은 시간("마감 6일 7시간 전"). 등록 시점으로 읽으면 안 된다(ADR-100)."""
+
+
+def registered_on(text: str) -> date | None:
+    """목록 칸의 "등록일자 2026.11.16."(2026-11 개편 뒤의 꼴)."""
+    match = _REGISTERED_ON.search(text)
+    if match is None:
+        return None
+    try:
+        return date(int(match["y"]), int(match["m"]), int(match["d"]))
+    except ValueError:
+        return None
+
+
 def posted_days_ago(text: str) -> int | None:
     """목록 칸의 "3일 전" · "2주 전" · "1개월 전"을 날 수로(v1 scraper.py의 days_ago). "방금
-    전"은 0."""
+    전"은 0. "마감 1주 전" 같은 마감까지 남은 시간은 빼고 본다(ADR-100)."""
+    text = _DEADLINE_COUNTDOWN.sub(" ", text)
     if "방금" in text:
         return 0
     match = _POSTED.search(text)

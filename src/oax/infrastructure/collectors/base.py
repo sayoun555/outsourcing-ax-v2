@@ -73,6 +73,9 @@ class ListItem:
     category: str | None = None
     posted_days_ago: int | None = None
     """목록에 보인 등록 시점("3일 전" → 3). 모르면 None(ADR-081)."""
+    posted_on: date | None = None
+    """목록에 보인 등록일("등록일자 2026.11.16.", 위시켓 2026-11 개편). 있으면 posted_days_ago보다
+    먼저 쓴다(ADR-100)."""
     deadline_text: str | None = None
     """목록에 보인 마감일 글("01.26(월)"). 마감순 수집의 멈춤에 쓴다(ADR-081)."""
 

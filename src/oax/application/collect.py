@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from oax.application.intake import is_registered, register_collected
 from oax.domain.job import JobKey, Site
-from oax.domain.listing import ListingFailure, read_site_date
+from oax.domain.listing import ListingFailure, SkipReason, read_site_date
 from oax.infrastructure.collectors.base import (
     DEFAULT_MAX_PER_RUN,
     CollectError,
@@ -111,7 +111,7 @@ def sweep_and_store(
     """자동 수집(ADR-097). 전부 쓸기는 두 판을 목록 끝(30일 기준)까지, 새것만은 최신순에서 이미
     가져온 공고가 이어 나올 때까지다. 이미 있는 공고는 상세를 열지 않는다."""
     registered = lambda number: is_registered(engine, JobKey(parser.site, number))  # noqa: E731
-    too_old = lambda item: (item.posted_days_ago or 0) > DAYS_BACK  # noqa: E731
+    too_old = lambda item: is_too_old(item, today)  # noqa: E731
     if mode is CollectMode.NEW_ONLY:
         run = collect(
             parser,
@@ -120,7 +120,7 @@ def sweep_and_store(
             is_registered=registered,
             max_per_run=NEW_ONLY_MAX_PER_RUN,
             max_list_pages=SWEEP_MAX_LIST_PAGES,
-            stop_at=_known_streak(registered, too_old),
+            stop_at=_either(_known_streak(registered, too_old), _closed_streak()),
         )
         return replace(store_collected(engine, run), mode=CollectMode.NEW_ONLY)
     first = collect(
@@ -130,7 +130,7 @@ def sweep_and_store(
         is_registered=registered,
         max_per_run=BACKFILL_MAX_PER_RUN,
         max_list_pages=SWEEP_MAX_LIST_PAGES,
-        stop_at=too_old,
+        stop_at=_either(too_old, _closed_streak()),
     )
     report = store_collected(engine, first)
     incomplete = first.reached_limit
@@ -145,7 +145,7 @@ def sweep_and_store(
             is_registered=registered,
             max_per_run=remaining,
             max_list_pages=SWEEP_MAX_LIST_PAGES,
-            stop_at=lambda item: _deadline_after(item, today, latest),
+            stop_at=_either(lambda item: _deadline_after(item, today, latest), _closed_streak()),
         )
         report = merge_reports(report, store_collected(engine, second))
         incomplete = incomplete or second.reached_limit
@@ -153,6 +153,39 @@ def sweep_and_store(
         incomplete = True
     done = CollectMode.BACKFILL_PARTIAL if incomplete else CollectMode.BACKFILL
     return replace(report, mode=done)
+
+
+CLOSED_STREAK_TO_STOP = 20
+"""목록에서 모집 마감 공고가 이만큼(약 2쪽) 이어 나오면 그 뒤는 마감된 옛 공고다. 위시켓 목록은 모집
+중 공고 뒤에 마감 공고가 끝없이 이어진다(마감순은 2013년 공고까지, ADR-100)."""
+
+
+def is_too_old(item: ListItem, today: date) -> bool:
+    """올라온 지 DAYS_BACK일이 넘었나. 등록일이 있으면 그것, 없으면 "N일 전"으로 본다."""
+    if item.posted_on is not None:
+        return (today - item.posted_on).days > DAYS_BACK
+    return (item.posted_days_ago or 0) > DAYS_BACK
+
+
+def _closed_streak() -> Callable[[ListItem], bool]:
+    streak = 0
+
+    def stop(item: ListItem) -> bool:
+        nonlocal streak
+        streak = streak + 1 if item.skip_reason is SkipReason.CLOSED else 0
+        return streak >= CLOSED_STREAK_TO_STOP
+
+    return stop
+
+
+def _either(*stops: Callable[[ListItem], bool]) -> Callable[[ListItem], bool]:
+    """멈춤 조건 여럿. 상태를 세는 조건이 있어 칸마다 모두 부른다(앞에서 참이어도)."""
+
+    def stop(item: ListItem) -> bool:
+        results = [condition(item) for condition in stops]
+        return any(results)
+
+    return stop
 
 
 def _known_streak(
@@ -196,7 +229,7 @@ def collect_and_store(
         today=today,
         is_registered=registered,
         max_per_run=newest_share,
-        stop_at=lambda item: (item.posted_days_ago or 0) > DAYS_BACK,
+        stop_at=_either(lambda item: is_too_old(item, today), _closed_streak()),
     )
     report = store_collected(engine, first)
     if deadline_pages is None or newest_share >= max_per_run:
@@ -208,7 +241,7 @@ def collect_and_store(
         today=today,
         is_registered=registered,
         max_per_run=max_per_run - newest_share,
-        stop_at=lambda item: _deadline_after(item, today, latest),
+        stop_at=_either(lambda item: _deadline_after(item, today, latest), _closed_streak()),
     )
     return merge_reports(report, store_collected(engine, second))
 
