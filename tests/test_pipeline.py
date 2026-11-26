@@ -16,12 +16,13 @@ from oax.application.pipeline import (
     PipelineContext,
     run_pipeline,
 )
+from oax.application.portfolio_choice import PORTFOLIO_CHOICE_ACTION, PORTFOLIO_CHOICE_PURPOSE
 from oax.application.templates import ProposalTemplate, TemplateStore
 from oax.domain.facts import Fact, FactGraph
 from oax.domain.job import Actor, JobState, JobStatus, Site
 from oax.domain.ontology import parse_ontology_yaml
 from oax.domain.policy import parse_policy_yaml
-from oax.domain.portfolio import PortfolioCatalog
+from oax.domain.portfolio import Portfolio, PortfolioCatalog
 from oax.domain.registration import AttachmentFile, JobRegistration
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
@@ -33,7 +34,7 @@ from oax.infrastructure.db.models import (
     Proposal,
     Requirement,
 )
-from oax.infrastructure.llm.adapter import LlmCallError
+from oax.infrastructure.llm.adapter import LlmCallError, LlmTimeoutError, LlmUnavailableError
 from oax.infrastructure.llm.fake import FakeLlmAdapter
 from oax.infrastructure.retrieval.index import SearchHit
 from oax.infrastructure.run_lock import RunLockedError, run_lock
@@ -62,14 +63,24 @@ EXTRACTION = {
 SUMMARY = {"sentences": ["병원 예약 웹을 만드는 일이다.", "예산은 1,500만원이다."]}
 BASELINE = {"score": 70, "reason": "Spring Boot 경험이 맞는다"}
 PROPOSAL = {
-    "sentences": [
-        {"text": "안녕하세요, 공고를 보고 지원합니다.", "kind": "general", "fact_ids": []},
+    "paragraphs": [
         {
-            "text": "Spring Boot로 병원 예약 API를 만들어 납품했습니다.",
-            "kind": "claim",
-            "fact_ids": ["booking-api"],
+            "heading": "",
+            "sentences": [
+                {"text": "안녕하세요, 공고를 보고 지원합니다.", "kind": "general", "fact_ids": []}
+            ],
         },
-        {"text": "60일 안에 마치겠습니다.", "kind": "general", "fact_ids": []},
+        {
+            "heading": "수행 경험",
+            "sentences": [
+                {
+                    "text": "Spring Boot로 병원 예약 API를 만들어 납품했습니다.",
+                    "kind": "claim",
+                    "fact_ids": ["booking-api"],
+                },
+                {"text": "60일 안에 마치겠습니다.", "kind": "general", "fact_ids": []},
+            ],
+        },
     ]
 }
 
@@ -95,6 +106,7 @@ def context_for(
     templates: TemplateStore,
     search: Any = None,
     facts: FactGraph = FACTS,
+    catalog: PortfolioCatalog | None = None,
 ) -> PipelineContext:
     def no_hits(query: str) -> Sequence[SearchHit]:
         return ()
@@ -104,7 +116,7 @@ def context_for(
         facts=facts,
         ontology=ONTOLOGY,
         policy=POLICY,
-        catalog=PortfolioCatalog(),
+        catalog=catalog or PortfolioCatalog(),
         templates=templates,
         default_template="기본",
         search=search or no_hits,
@@ -329,6 +341,44 @@ def test_requested_draft_uses_the_chosen_template_and_reaches_drafted(
     assert transitions(engine, job_id)[-1] == ("DRAFT", "DRAFT_REQUESTED", "DRAFTED")
 
 
+def test_broken_custom_answers_keep_the_proposal_with_blank_answers(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """답변만 규칙을 어기면(다시 써도) 제안서는 남기고 답을 비워 사람이 쓰게 한다(ADR-102)."""
+    job_id = to_approval(engine, templates, 1031)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {})
+    with Session(engine) as session, session.begin():
+        session.get_one(Job, job_id).source_meta = {
+            "version": 1,
+            "custom_questions": [
+                {"field_name": "q1", "label": "경험이 있나요?", "required": True, "kind": "text"}
+            ],
+        }
+    broken = {
+        "answers": [
+            {
+                "field_name": "q1",
+                "sentences": [
+                    {"text": "비슷한 앱을 개발했습니다.", "kind": "general", "fact_ids": []}
+                ],
+            }
+        ]
+    }
+
+    run_pipeline(engine, context_for(FakeLlmAdapter([PROPOSAL, broken, broken]), templates))
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    with Session(engine) as session:
+        proposal = session.scalars(select(Proposal)).one()
+        assert proposal.custom_answers == [
+            {"field_name": "q1", "label": "경험이 있나요?", "required": True, "sentences": []}
+        ]
+        failure = session.scalars(
+            select(AuditLogEntry).where(AuditLogEntry.action == "CUSTOM_ANSWERS_FAILED")
+        ).one()
+        assert "일반 문장으로 왔다" in failure.detail["reason"]
+
+
 def test_retry_after_a_failed_draft_keeps_the_chosen_template(
     engine: Engine, templates: TemplateStore
 ) -> None:
@@ -468,6 +518,137 @@ def test_edit_by_web_during_a_step_is_a_conflict_even_if_the_status_is_the_same(
     )
 
     assert report.conflicts == [job_id]
+    assert status_of(engine, job_id) is JobStatus.DRAFT_REQUESTED
+
+
+# 포트폴리오 AI 선택(ADR-101)
+
+CHOICE_FACTS = FactGraph(
+    (*FACTS.facts, Fact("brand-ui", "브랜드 웹사이트 UI를 디자인했다", 2, "브랜드 UI", True))
+)
+BOOKING_WEB = Portfolio(
+    "booking-web",
+    "병원 예약 웹",
+    "https://example.com/booking",
+    {Site.WISHKET: "111"},
+    ("booking-api",),
+)
+DESIGN_SITE = Portfolio("design-site", "디자인 포트폴리오", None, {}, ("brand-ui",))
+CATALOG = PortfolioCatalog((DESIGN_SITE, BOOKING_WEB))
+DESIGN_REASON = "브랜드 웹사이트 UI를 디자인한 경험이 이 공고의 화면 작업과 맞는다."
+
+
+def portfolio_section(user_input: str) -> str:
+    """제안서 입력의 [추천 포트폴리오] 칸."""
+    return user_input.split("[추천 포트폴리오]\n", 1)[1].split("\n\n", 1)[0]
+
+
+def draft_with_catalog(
+    engine: Engine, templates: TemplateStore, number: int, outcomes: list[Any], **run: Any
+) -> tuple[int, FakeLlmAdapter, Any]:
+    job_id = to_approval(engine, templates, number)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {})
+    adapter = FakeLlmAdapter(outcomes)
+    context = context_for(adapter, templates, facts=CHOICE_FACTS, catalog=CATALOG)
+    return job_id, adapter, run_pipeline(engine, context, **run)
+
+
+def choice_audits(engine: Engine, job_id: int) -> list[dict[str, Any] | None]:
+    with Session(engine) as session:
+        return [
+            entry.detail
+            for entry in session.scalars(
+                select(AuditLogEntry).where(
+                    AuditLogEntry.job_id == job_id,
+                    AuditLogEntry.action == PORTFOLIO_CHOICE_ACTION,
+                )
+            )
+        ]
+
+
+def test_draft_attaches_the_portfolios_the_ai_chose(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """규칙 추천(booking-web)이 있어도 AI가 고른 것(design-site)을 그 차례대로 붙인다."""
+    choice = {"picks": [{"portfolio_id": "design-site", "reason": DESIGN_REASON}]}
+
+    job_id, adapter, report = draft_with_catalog(engine, templates, 1401, [choice, PROPOSAL])
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    assert report.llm_calls == 2
+    choice_request, proposal_request = adapter.requests
+    assert [r.purpose for r in adapter.requests] == [PORTFOLIO_CHOICE_PURPOSE, "proposal_draft"]
+    # 규칙 추천이 후보 맨 앞이다.
+    assert choice_request.user_input.index("booking-web") < choice_request.user_input.index(
+        "design-site"
+    )
+    assert portfolio_section(proposal_request.user_input) == "- 디자인 포트폴리오"
+    with Session(engine) as session:
+        proposal = session.scalars(select(Proposal)).one()
+        assert proposal.portfolio_choice == [
+            {"portfolio_id": "design-site", "reason": DESIGN_REASON}
+        ]
+        proposal_id = proposal.id
+    assert choice_audits(engine, job_id) == [
+        {"proposal_id": proposal_id, "ok": True, "portfolio_ids": ["design-site"]}
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"picks": [{"portfolio_id": "ghost", "reason": "없는 포트폴리오"}]},
+        LlmCallError("형식이 깨졌다"),
+    ],
+)
+def test_failed_ai_choice_falls_back_to_rule_picks(
+    engine: Engine, templates: TemplateStore, failure: Any
+) -> None:
+    job_id, adapter, report = draft_with_catalog(engine, templates, 1402, [failure, PROPOSAL])
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    assert report.failed == []
+    proposal_input = adapter.requests[1].user_input
+    assert portfolio_section(proposal_input) == "- 병원 예약 웹 (https://example.com/booking)"
+    with Session(engine) as session:
+        assert session.scalars(select(Proposal)).one().portfolio_choice is None
+    (audit,) = choice_audits(engine, job_id)
+    assert audit is not None
+    assert audit["ok"] is False and audit["fallback_portfolio_ids"] == ["booking-web"]
+    assert audit["reason"] and "ghost" not in audit["reason"]
+
+
+def test_ai_unavailable_during_choice_pauses_without_drafting(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """AI를 못 쓰는 것은 규칙 추천으로 넘어갈 일이 아니다. 공고를 그대로 두고 멈춘다(ADR-096)."""
+    job_id, adapter, report = draft_with_catalog(
+        engine, templates, 1403, [LlmUnavailableError("usage limit reached")]
+    )
+
+    assert report.paused == "usage limit reached"
+    assert status_of(engine, job_id) is JobStatus.DRAFT_REQUESTED
+    assert [r.purpose for r in adapter.requests] == [PORTFOLIO_CHOICE_PURPOSE]
+    with Session(engine) as session:
+        assert session.scalars(select(Proposal)).all() == []
+    assert choice_audits(engine, job_id) == []
+
+
+def test_timeout_during_choice_retries_later(engine: Engine, templates: TemplateStore) -> None:
+    job_id, _, report = draft_with_catalog(
+        engine, templates, 1404, [LlmTimeoutError("호출 시간 초과(180초)")]
+    )
+
+    assert report.retried_later == [(job_id, "DRAFT_REQUESTED", "호출 시간 초과(180초)")]
+    assert status_of(engine, job_id) is JobStatus.DRAFT_REQUESTED
+
+
+def test_draft_reserves_the_extra_choice_call(engine: Engine, templates: TemplateStore) -> None:
+    """목록이 있으면 초안 단계는 호출 2번(선택 · 제안서)을 잡는다. 1번만 남으면 들어가지 않는다."""
+    job_id, adapter, report = draft_with_catalog(engine, templates, 1405, [], max_llm_calls=1)
+
+    assert report.stopped_by_llm_limit
+    assert adapter.requests == []
     assert status_of(engine, job_id) is JobStatus.DRAFT_REQUESTED
 
 

@@ -432,3 +432,10 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 .list-table th.sorted::after { content: " ↓"; color: var(--text-muted); }
 .list-table th.sorted[aria-sort="ascending"]::after { content: " ↑"; }
 .list-table td.num, .list-table td[data-label="상태"] { white-space: nowrap; }
+
+/* 제안서는 문단 단위로 보고 고친다(ADR-102). */
+.para-edit { margin-top: 18px; }
+.para-edit .para-heading { width: 100%; font-weight: 600; margin-bottom: 8px; }
+.para-edit textarea { width: 100%; line-height: 1.7; resize: vertical; }
+.proposal-text h3 { font-size: 17px; font-weight: 700; margin: 18px 0 6px; }
+.proposal-text p { line-height: 1.8; margin: 0 0 12px; }

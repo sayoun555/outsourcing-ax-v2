@@ -44,7 +44,7 @@ uv run oax web-password           # 결재 화면 비밀번호(해시가 .env에
 uv run oax facts draft            # 사실 그래프 초안 → data/facts.yaml을 검수(reviewed: true)
 uv run oax serve                  # http://127.0.0.1:8790
 ```
-- 제안서 템플릿은 `data/templates/`(예: `기본.md`)에 넣고, 포트폴리오는 `uv run oax portfolio add`로 등록한다.
+- 제안서 템플릿은 `data/templates/`(예: `기본.md`)에 넣고, 포트폴리오는 `uv run oax portfolio add`로 등록한다. `--summary "무엇을 만들었는지"`를 적어 두면 초안 단계의 AI가 공고마다 붙일 포트폴리오를 고를 때 읽는다(ADR-101).
 - 수집 · 자동 지원은 기본 꺼짐이다(`OAX_COLLECT_ENABLED` · `OAX_APPLY_ENABLED`).
 
 ## 명령

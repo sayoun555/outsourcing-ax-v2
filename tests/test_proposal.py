@@ -25,7 +25,6 @@ from oax.domain.facts import Fact, FactGraph
 from oax.domain.fit import FitRequirement, fit_by_ontology
 from oax.domain.ontology import parse_ontology_yaml
 from oax.domain.portfolio import Portfolio
-from oax.domain.portfolio_pick import PortfolioPick
 from oax.domain.requirement import RequirementKind
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
@@ -53,12 +52,7 @@ INPUT = ProposalInput(
     evidence_facts=(FACTS.facts[0],),
     reference_proposals=("지난번 수주한 제안서 글",),
     portfolios=(
-        PortfolioPick(
-            Portfolio("booking-web", "병원 예약 웹", "https://github.com/me/booking", {}, ("x",)),
-            100,
-            (),
-            (),
-        ),
+        Portfolio("booking-web", "병원 예약 웹", "https://github.com/me/booking", {}, ("x",)),
     ),
 )
 
@@ -67,11 +61,22 @@ def sentence(text: str, kind: str = "general", fact_ids: list[str] | None = None
     return {"text": text, "kind": kind, "fact_ids": fact_ids or []}
 
 
+SENTENCES = [
+    sentence("안녕하세요, 병원 예약 웹 공고를 보고 지원합니다."),
+    sentence("Spring Boot로 병원 예약 API를 만들어 납품했습니다.", "claim", ["booking-api"]),
+    sentence("주 1회 진행 상황을 공유하며 60일 안에 마치겠습니다."),
+]
+
+
+def as_output(sentences: list[dict[str, Any]], heading: str = "") -> dict[str, Any]:
+    """LLM 출력 꼴(ADR-102): 문단 하나에 문장들."""
+    return {"paragraphs": [{"heading": heading, "sentences": sentences}]}
+
+
 GOOD = {
-    "sentences": [
-        sentence("안녕하세요, 병원 예약 웹 공고를 보고 지원합니다."),
-        sentence("Spring Boot로 병원 예약 API를 만들어 납품했습니다.", "claim", ["booking-api"]),
-        sentence("주 1회 진행 상황을 공유하며 60일 안에 마치겠습니다."),
+    "paragraphs": [
+        {"heading": "", "sentences": SENTENCES[:1]},
+        {"heading": "수행 경험", "sentences": SENTENCES[1:]},
     ]
 }
 
@@ -109,46 +114,91 @@ def test_body_carries_no_ai_disclosure_text() -> None:
     [
         (
             [
-                GOOD["sentences"][0],
+                SENTENCES[0],
                 sentence("예약 API를 납품했습니다.", "claim"),
-                GOOD["sentences"][2],
+                SENTENCES[2],
             ],
             "인용한 사실이 없다",
         ),
         (
-            [GOOD["sentences"][0], sentence("결제를 붙였습니다.", "claim", ["unreviewed"])]
-            + [GOOD["sentences"][2]],
+            [SENTENCES[0], sentence("결제를 붙였습니다.", "claim", ["unreviewed"])]
+            + [SENTENCES[2]],
             "검수 안 된 사실",
         ),
         (
-            [GOOD["sentences"][0], sentence("결제를 붙였습니다.", "claim", ["ghost"])]
-            + [GOOD["sentences"][2]],
+            [SENTENCES[0], sentence("결제를 붙였습니다.", "claim", ["ghost"])] + [SENTENCES[2]],
             "없는 사실",
         ),
         (
-            [GOOD["sentences"][0], sentence("비슷한 시스템을 구축했습니다."), GOOD["sentences"][2]],
+            [SENTENCES[0], sentence("비슷한 시스템을 구축했습니다."), SENTENCES[2]],
             "일반 문장으로 왔다",
         ),
-        (GOOD["sentences"][:2], "3문장보다 짧다"),
+        (SENTENCES[:2], "3문장보다 짧다"),
         (
-            [*GOOD["sentences"], sentence("연락은 010-9999-8888로 주세요.")],
+            [*SENTENCES, sentence("연락은 010-9999-8888로 주세요.")],
             "전화번호나 이메일",
         ),
-        ([*GOOD["sentences"], sentence("가" * 4_000)], "4,000자를 넘는다"),
+        ([*SENTENCES, sentence("가" * 4_000)], "4,000자를 넘는다"),
     ],
 )
 def test_rule_breaking_draft_is_rejected(sentences: list[dict[str, Any]], message: str) -> None:
     with pytest.raises(CitationRejectedError, match=message):
-        draft_proposal(FakeLlmAdapter([{"sentences": sentences}]), INPUT, FACTS)
+        # 거부되면 이유를 붙여 한 번 다시 부른다(ADR-102). 두 번째도 어기면 거부다.
+        draft_proposal(FakeLlmAdapter([as_output(sentences), as_output(sentences)]), INPUT, FACTS)
 
 
 @pytest.mark.parametrize(
     "output",
-    [{}, {"sentences": "글"}, {"sentences": [{"text": "x", "kind": "claim"}]}],
+    [
+        {},
+        {"paragraphs": "글"},
+        {"paragraphs": [{"sentences": []}]},
+        {"paragraphs": [{"heading": "", "sentences": [{"text": "x", "kind": "claim"}]}]},
+    ],
 )
 def test_broken_output_is_a_format_failure(output: dict[str, Any]) -> None:
     with pytest.raises(MalformedLlmOutputError):
         draft_proposal(FakeLlmAdapter([output]), INPUT, FACTS)
+
+
+def test_rejected_draft_is_rewritten_once_with_the_reason() -> None:
+    """경력 문장을 general로 낸 초안은 거부 이유를 붙여 한 번 다시 받는다(ADR-102)."""
+    bad = as_output([SENTENCES[0], sentence("비슷한 시스템을 구축했습니다."), SENTENCES[2]])
+    adapter = FakeLlmAdapter([bad, GOOD])
+
+    draft = draft_proposal(adapter, INPUT, FACTS)
+
+    assert len(adapter.requests) == 2
+    retry = adapter.requests[1].user_input
+    assert "[이전 초안이 거부된 이유]" in retry and "일반 문장으로 왔다" in retry
+    assert "구축했습니다" not in retry  # 이유에는 문장 글이 없다(S9)
+    assert draft.cited_fact_ids == ("booking-api",)
+
+
+def test_paragraphs_headings_and_markdown_are_kept_as_plain_text() -> None:
+    """문단 번호 · 소제목을 문장에 남기고, 마크다운 기호는 지운다. 본문은 문단을 빈 줄로 나눈다."""
+    output = {
+        "paragraphs": [
+            {"heading": "", "sentences": [sentence("# 병원 예약 웹 **제안서**"), sentence("---")]},
+            {"heading": "### 1. 이해한 내용", "sentences": SENTENCES[:1]},
+            {"heading": "", "sentences": []},
+            {"heading": "**2. 수행 경험**", "sentences": SENTENCES[1:]},
+        ]
+    }
+
+    draft = draft_proposal(FakeLlmAdapter([output]), INPUT, FACTS)
+
+    assert [(s.paragraph, s.heading, s.text) for s in draft.sentences] == [
+        (0, None, "병원 예약 웹 제안서"),
+        (1, "1. 이해한 내용", SENTENCES[0]["text"]),
+        (2, "2. 수행 경험", SENTENCES[1]["text"]),
+        (2, None, SENTENCES[2]["text"]),
+    ]
+    assert draft.text == (
+        "병원 예약 웹 제안서\n\n"
+        f"1. 이해한 내용\n{SENTENCES[0]['text']}\n\n"
+        f"2. 수행 경험\n{SENTENCES[1]['text']} {SENTENCES[2]['text']}"
+    )
 
 
 # 근거 모으기
@@ -233,6 +283,7 @@ def test_record_adds_a_new_proposal_row_and_audits_without_text(engine: Engine) 
         assert stored.version == FIRST_VERSION
         assert stored.sentences[1]["fact_ids"] == ["booking-api"]
         assert stored.custom_answers == []
+        assert stored.portfolio_choice is None  # AI 선택이 없으면 비어 있다(ADR-101)
         entries = session.scalars(
             select(AuditLogEntry).where(AuditLogEntry.action == PROPOSAL_DRAFTED_ACTION)
         ).all()
@@ -248,3 +299,36 @@ def test_record_adds_a_new_proposal_row_and_audits_without_text(engine: Engine) 
             "ai_generated": True,
         }
         assert "Spring Boot" not in str(detail)
+
+
+def test_record_keeps_the_ai_portfolio_choice_in_order(engine: Engine) -> None:
+    """AI가 고른 포트폴리오는 제안서 행에 고른 차례대로 남는다. 감사 로그에는 이유를 두지
+    않는다(ADR-101)."""
+    from oax.application.portfolio_choice import ChosenPortfolio
+
+    with Session(engine) as session, session.begin():
+        job = Job(site="wishket", external_id="2", body="b", status="DRAFT_REQUESTED", version=1)
+        session.add(job)
+        session.flush()
+        job_id = job.id
+    draft = draft_proposal(FakeLlmAdapter([GOOD]), INPUT, FACTS)
+    first = Portfolio("ble-web", "BLE 앱", None, {}, ("ble-app",))
+    second = INPUT.portfolios[0]
+    chosen = (
+        ChosenPortfolio(first, "BLE 앱 경험이 맞는다."),
+        ChosenPortfolio(second, "예약 웹을 만들었다."),
+    )
+
+    with Session(engine) as session, session.begin():
+        proposal_id = record_proposal(
+            session, job_id, draft, template_name="default", portfolio_choice=chosen
+        )
+
+    with Session(engine) as session:
+        stored = session.get_one(Proposal, proposal_id)
+        assert stored.portfolio_choice == [
+            {"portfolio_id": "ble-web", "reason": "BLE 앱 경험이 맞는다."},
+            {"portfolio_id": "booking-web", "reason": "예약 웹을 만들었다."},
+        ]
+        detail = session.scalars(select(AuditLogEntry)).one().detail
+        assert "BLE 앱 경험" not in str(detail)

@@ -4,7 +4,7 @@
 
     NEW ─첨부 추출→ PARSED ─요구 추출 · 요약→ EXTRACTED ─적합도 두 방식→ SCORED ─정책→
         POLICY_REJECTED | NEEDS_APPROVAL | AUTO_DRAFT
-    AUTO_DRAFT · DRAFT_REQUESTED ─제안서 · 커스텀 답변→ DRAFTED
+    AUTO_DRAFT · DRAFT_REQUESTED ─포트폴리오 AI 선택 · 제안서 · 커스텀 답변→ DRAFTED
 
 - 단계마다 일(LLM 호출 · 첨부 추출)은 트랜잭션 밖에서 하고, 결과 · 전이 · 감사 로그 한 건을 짧은
   트랜잭션으로 저장한다(D15 · S4). 그사이 웹이 공고를 바꿨으면(version 충돌) 이번 실행에서 그 공고를
@@ -39,7 +39,7 @@ from oax.infrastructure.db.models import AuditLogEntry, Job
 from oax.infrastructure.llm.adapter import LlmTimeoutError, LlmUnavailableError
 
 DEFAULT_MAX_LLM_CALLS = 20
-"""실행 한 번의 LLM 호출 상한(S8). 공고 하나를 초안까지 보내는 데 4~5번이 든다."""
+"""실행 한 번의 LLM 호출 상한(S8). 공고 하나를 초안까지 보내는 데 4~6번이 든다."""
 DEFAULT_MAX_JOBS = 50
 DEFAULT_WORKERS = 1
 """함께 돌리는 공고 수(ADR-096). 1이면 예전처럼 한 줄로 돈다. 상시 실행은 `OAX_PIPELINE_WORKERS`."""

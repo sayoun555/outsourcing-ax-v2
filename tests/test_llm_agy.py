@@ -365,3 +365,20 @@ def test_missing_login_and_timeout_are_told_apart(
         no_login.run(REQUEST)
     with pytest.raises(LlmTimeoutError):
         slow.run(REQUEST)
+
+
+def test_draft_purposes_can_use_a_bigger_model(
+    engine: Engine, token_path: Path, fake_agy: FakeAgy
+) -> None:
+    """초안 단계만 다른 모델을 쓴다(ADR-103). 기록에도 실제로 쓴 모델이 남는다."""
+    adapter = AgyCliAdapter(
+        MODEL, token_path, LlmRunLog(engine), purpose_models={"proposal_draft": "gemini-4-big"}
+    )
+    fake_agy.will_reply(SCORE_REPLY, SCORE_REPLY)
+
+    adapter.run(REQUEST)
+    adapter.run(LlmRequest("proposal_draft", "초안을 쓴다.", "공고", SCHEMA))
+
+    models = [call["argv"][call["argv"].index("--model") + 1] for call in fake_agy.calls()]
+    assert models == [MODEL, "gemini-4-big"]
+    assert [run[1] for run in runs(engine)] == [MODEL, "gemini-4-big"]

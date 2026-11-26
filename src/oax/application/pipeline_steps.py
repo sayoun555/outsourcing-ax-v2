@@ -12,7 +12,12 @@ from datetime import date
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from oax.application.custom_questions import AnswerInput, draft_custom_answers, questions_of
+from oax.application.custom_questions import (
+    AnswerInput,
+    CustomAnswer,
+    draft_custom_answers,
+    questions_of,
+)
 from oax.application.decisions import DRAFT_REQUEST_ACTION
 from oax.application.extract import (
     AttachmentText,
@@ -22,6 +27,13 @@ from oax.application.extract import (
 )
 from oax.application.fit_baseline import EmptyProfileError, record_baseline_fit, score_like_v1
 from oax.application.policy import apply_policy_decision
+from oax.application.portfolio_choice import (
+    ChoiceInput,
+    ChoiceRequirement,
+    ChosenPortfolio,
+    choose_portfolios,
+    record_choice_audit,
+)
 from oax.application.portfolio_pick import load_fit_requirements
 from oax.application.proposal import (
     ProposalInput,
@@ -46,7 +58,7 @@ from oax.domain.job import Actor, JobStatus
 from oax.domain.ontology import Ontology
 from oax.domain.policy import PolicyConfig, classify
 from oax.domain.portfolio import PortfolioCatalog
-from oax.domain.portfolio_pick import pick_portfolios
+from oax.domain.portfolio_pick import PortfolioPick, pick_portfolios
 from oax.domain.registration import AttachmentFormat, InvalidRegistrationError
 from oax.domain.requirement import RequirementKind
 from oax.domain.summary import SummaryRejectedError
@@ -381,11 +393,14 @@ def _policy_work(
     return save
 
 
-# 단계: AUTO_DRAFT · DRAFT_REQUESTED → DRAFTED(제안서 · 커스텀 답변)
+# 단계: AUTO_DRAFT · DRAFT_REQUESTED → DRAFTED(포트폴리오 AI 선택 · 제안서 · 커스텀 답변)
 
 
 def _draft_calls(job: Job, context: PipelineContext) -> int:
-    return 1 + (1 if questions_of(job) else 0)
+    """제안서 2(규칙에 걸리면 한 번 다시, ADR-102) + 포트폴리오 AI 선택(목록이 있을 때, ADR-101) +
+    커스텀 답변 2(질문이 있을 때). 다시 부르지 않으면 남은 수는 돌려준다."""
+    choice = 1 if context.catalog.portfolios else 0
+    return 2 + choice + (2 if questions_of(job) else 0)
 
 
 def requested_template(session: Session, job_id: int, default: str) -> str:
@@ -418,6 +433,15 @@ def _draft_work(
     template = context.templates.read(template_name)
     requirements = tuple(ProposalRequirement(row.kind, row.value) for row in rows)
     fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, context.facts)
+    rule_picks = pick_portfolios(fit, context.catalog)
+    choice_input = ChoiceInput(
+        title, body, tuple(ChoiceRequirement(r.kind, r.value) for r in requirements)
+    )
+    chosen, choice_failure = _choose(budget, context, choice_input, rule_picks)
+    if chosen is not None:
+        portfolios = tuple(c.portfolio for c in chosen)
+    else:
+        portfolios = tuple(pick.portfolio for pick in rule_picks)
     hits = context.search(search_query(title, requirements))
     evidence, references = gather_evidence(fit, context.facts, hits)
     proposal_input = ProposalInput(
@@ -428,16 +452,86 @@ def _draft_work(
         template=template,
         evidence_facts=evidence,
         reference_proposals=references,
-        portfolios=pick_portfolios(fit, context.catalog),
+        portfolios=portfolios,
     )
     draft = draft_proposal(budget, proposal_input, context.facts)
-    answers = draft_custom_answers(budget, AnswerInput(title, body, questions), context.facts)
+    answers, answers_failure = _answers(budget, AnswerInput(title, body, questions), context.facts)
 
     def save(session: Session, job: Job) -> JobStatus:
-        record_proposal(session, job.id, draft, template_name=template_name, custom_answers=answers)
+        proposal_id = record_proposal(
+            session,
+            job.id,
+            draft,
+            template_name=template_name,
+            custom_answers=answers,
+            portfolio_choice=chosen,
+        )
+        if answers_failure is not None:
+            session.add(
+                AuditLogEntry(
+                    job_id=job.id,
+                    actor=Actor.PIPELINE,
+                    action=CUSTOM_ANSWERS_FAILED_ACTION,
+                    detail={"proposal_id": proposal_id, "reason": answers_failure},
+                )
+            )
+        if context.catalog.portfolios:
+            record_choice_audit(
+                session,
+                job.id,
+                proposal_id,
+                chosen=chosen,
+                failure=choice_failure,
+                fallback=portfolios,
+            )
         return JobStatus.DRAFTED
 
     return save
+
+
+CUSTOM_ANSWERS_FAILED_ACTION = "CUSTOM_ANSWERS_FAILED"
+"""감사 로그: 커스텀 질문 답변을 AI가 규칙대로 쓰지 못해 비워 두었다(사람이 쓴다, ADR-102)."""
+
+
+def _answers(
+    budget: LlmBudget, answer_input: AnswerInput, facts: FactGraph
+) -> tuple[tuple[CustomAnswer, ...], str | None]:
+    """(답변들, 실패 이유). 답변만 실패하면 제안서까지 버리지 않는다: 질문마다 빈 답을 두고 사람이
+    결재 화면에서 쓴다. 필수 답이 비어 있으면 자동 지원이 막는다(ADR-102). AI를 지금 못 쓰거나
+    시간이 넘었으면 단계를 멈추고 나중에 다시 한다(ADR-096)."""
+    try:
+        return draft_custom_answers(budget, answer_input, facts), None
+    except (LlmUnavailableError, LlmTimeoutError):
+        raise
+    except (CitationRejectedError, LlmCallError) as error:
+        blank = tuple(CustomAnswer(question, ()) for question in answer_input.questions)
+        return blank, str(error)
+
+
+def _choose(
+    budget: LlmBudget,
+    context: PipelineContext,
+    choice_input: ChoiceInput,
+    rule_picks: Sequence[PortfolioPick],
+) -> tuple[tuple[ChosenPortfolio, ...] | None, str | None]:
+    """(AI가 고른 것, 실패 이유). 목록이 비었으면 부르지 않는다(None, None). AI 선택이 실패하면
+    초안을 멈추지 않고 규칙 추천을 쓴다(None, 이유, ADR-101). AI를 지금 못 쓰거나 시간이 넘었으면
+    단계를 멈추고 나중에 다시 한다(ADR-096)."""
+    if not context.catalog.portfolios:
+        return None, None
+    try:
+        chosen = choose_portfolios(
+            budget,
+            choice_input,
+            rule_picks=rule_picks,
+            catalog=context.catalog,
+            facts=context.facts,
+        )
+    except (LlmUnavailableError, LlmTimeoutError):
+        raise
+    except LlmCallError as error:
+        return None, str(error)
+    return chosen, None
 
 
 def _no_calls(job: Job, context: PipelineContext) -> int:

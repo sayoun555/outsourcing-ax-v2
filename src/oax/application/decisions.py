@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from oax.application.job_records import job_state, store_state
 from oax.application.templates import TemplateError, TemplateStore
 from oax.domain.job import Actor, JobStatus, TransitionNotAllowedError
+from oax.domain.proposal_text import paragraphs_of, split_sentences
 from oax.infrastructure.db.models import AuditLogEntry, Job, Proposal
 
 DRAFT_REQUEST_ACTION = "DRAFT_REQUEST"
@@ -46,13 +47,17 @@ class VersionConflictError(ActionRefusedError):
 
 @dataclass(frozen=True)
 class EditedProposal:
-    """화면에서 고친 제안서. 문장 글만 바뀌고 종류 · 인용은 그대로다. 빈 글은 그 문장을 지운다."""
+    """화면에서 문단 단위로 고친 제안서(ADR-102). 고치지 않은 문단은 문장 · 인용이 그대로다. 고친
+    문단은 문장으로 다시 나누고, 원래 있던 문장과 같은 문장만 종류 · 인용을 이어받는다. 빈 문단은
+    지운다."""
 
     proposal_id: int
     proposal_version: int
-    sentence_texts: Sequence[str]
-    answer_texts: Mapping[str, Sequence[str]]
-    """커스텀 질문 field_name → 그 답의 문장 글들."""
+    paragraph_texts: Sequence[str]
+    heading_texts: Sequence[str]
+    """문단마다 소제목(빈 글이면 소제목 없음). paragraph_texts와 개수가 같다."""
+    answer_texts: Mapping[str, str]
+    """커스텀 질문 field_name → 그 답 글(한 칸)."""
 
 
 def _job_at(session: Session, job_id: int, version: int) -> Job:
@@ -192,21 +197,41 @@ def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None
         raise ActionRefusedError("이 공고의 제안서가 아니다")
     if proposal.version != edited.proposal_version:
         raise VersionConflictError("다른 곳에서 제안서가 바뀌었다. 새로고침한 뒤 다시 한다")
-    sentences, changed = _edited_sentences(proposal.sentences, edited.sentence_texts, "제안서")
+    paragraphs = paragraphs_of(proposal.sentences)
+    if len(edited.paragraph_texts) != len(paragraphs) or len(edited.heading_texts) != len(
+        paragraphs
+    ):
+        raise VersionConflictError("제안서의 문단 수가 화면과 다르다. 새로고침한 뒤 다시 한다")
+    sentences: list[dict[str, Any]] = []
+    changed = 0
+    for paragraph, text, heading in zip(
+        paragraphs, edited.paragraph_texts, edited.heading_texts, strict=True
+    ):
+        new_heading = " ".join(heading.split()) or None
+        pieces = _edited_paragraph(paragraph.sentences, text)
+        if pieces != [dict(s) for s in paragraph.sentences] or new_heading != paragraph.heading:
+            changed += 1
+        if not pieces:
+            continue
+        number = len({s["paragraph"] for s in sentences})
+        for index, piece in enumerate(pieces):
+            piece.pop("heading", None)
+            piece["paragraph"] = number
+            if index == 0 and new_heading:
+                piece["heading"] = new_heading
+            sentences.append(piece)
     if not sentences:
-        raise ActionRefusedError("제안서 문장이 모두 비었다. 지우려면 거절한다")
+        raise ActionRefusedError("제안서가 모두 비었다. 지우려면 거절한다")
     answers = []
     for answer in proposal.custom_answers or []:
-        texts = edited.answer_texts.get(
-            answer["field_name"], [s["text"] for s in answer["sentences"]]
-        )
-        answer_sentences, answer_changed = _edited_sentences(
-            answer["sentences"], texts, f"질문 {answer['label']}"
-        )
+        original_text = " ".join(str(s["text"]) for s in answer["sentences"])
+        text = edited.answer_texts.get(answer["field_name"], original_text)
+        answer_sentences = _edited_paragraph(answer["sentences"], text)
         if answer["required"] and not answer_sentences:
             raise ActionRefusedError(f"필수 질문의 답이 비었다: {answer['label']}")
+        if answer_sentences != [dict(s) for s in answer["sentences"]]:
+            changed += 1
         answers.append({**answer, "sentences": answer_sentences})
-        changed += answer_changed
     proposal.sentences = sentences
     proposal.custom_answers = answers
     session.add(
@@ -214,25 +239,27 @@ def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None
             job_id=job_id,
             actor=Actor.HUMAN,
             action=PROPOSAL_EDIT_ACTION,
-            detail={"proposal_id": proposal.id, "changed_sentences": changed},
+            detail={"proposal_id": proposal.id, "changed_paragraphs": changed},
         )
     )
 
 
-def _edited_sentences(
-    original: Sequence[Mapping[str, Any]], texts: Sequence[str], where: str
-) -> tuple[list[dict[str, Any]], int]:
-    if len(texts) != len(original):
-        raise VersionConflictError(f"{where}의 문장 수가 화면과 다르다. 새로고침한 뒤 다시 한다")
-    sentences = []
-    changed = 0
-    for sentence, text in zip(original, texts, strict=True):
-        text = text.strip()
-        if text != sentence["text"]:
-            changed += 1
-        if text:
-            sentences.append({**sentence, "text": text})
-    return sentences, changed
+def _edited_paragraph(original: Sequence[Mapping[str, Any]], text: str) -> list[dict[str, Any]]:
+    """고친 문단 글을 문장 dict들로. 글이 그대로면 원래 문장 그대로다. 바뀌었으면 문장으로 다시
+    나누고, 원래 있던 문장과 글이 같은 것만 종류 · 인용을 이어받는다. 새 문장은 사람이 쓴 일반
+    문장(general, 인용 없음)이다."""
+    text = " ".join(text.split())
+    if text == " ".join(str(s["text"]) for s in original):
+        return [dict(s) for s in original]
+    by_text = {str(s["text"]): s for s in original}
+    result = []
+    for piece in split_sentences(text):
+        base = by_text.get(piece)
+        if base is not None:
+            result.append(dict(base))
+        else:
+            result.append({"text": piece, "kind": "general", "fact_ids": []})
+    return result
 
 
 def _latest_proposal(session: Session, job_id: int) -> Proposal | None:

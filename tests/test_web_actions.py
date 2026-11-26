@@ -61,8 +61,19 @@ def add_job(engine: Engine, status: str, *, proposal: bool = False, **values: An
                     job_id=job.id,
                     version=FIRST_VERSION,
                     sentences=[
-                        {"text": "안녕하세요.", "kind": "general", "fact_ids": []},
-                        {"text": "예약 API를 납품했습니다.", "kind": "claim", "fact_ids": ["a"]},
+                        {
+                            "text": "안녕하세요.",
+                            "kind": "general",
+                            "fact_ids": [],
+                            "paragraph": 0,
+                            "heading": "인사",
+                        },
+                        {
+                            "text": "예약 API를 납품했습니다.",
+                            "kind": "claim",
+                            "fact_ids": ["a"],
+                            "paragraph": 1,
+                        },
                     ],
                     custom_answers=[
                         {
@@ -262,8 +273,9 @@ def edit_form(**overrides: Any) -> dict[str, Any]:
     form: dict[str, Any] = {
         "proposal_id": 1,
         "proposal_version": 1,
-        "sentence": ["안녕하세요, 지원합니다.", "예약 API를 납품했습니다."],
-        "answer__q1": ["네, 있습니다."],
+        "heading": ["인사", ""],
+        "paragraph": ["안녕하세요, 지원합니다.", "예약 API를 납품했습니다."],
+        "answer__q1": "네, 있습니다.",
     }
     return form | overrides
 
@@ -280,12 +292,13 @@ def test_edit_changes_texts_keeps_citations_and_audits_counts_only(
         proposal = session.scalars(select(Proposal)).one()
         assert proposal.version == 2
         assert proposal.sentences[0]["text"] == "안녕하세요, 지원합니다."
-        assert proposal.sentences[1]["fact_ids"] == ["a"]
+        assert proposal.sentences[0]["heading"] == "인사"
+        assert proposal.sentences[1]["fact_ids"] == ["a"]  # 고치지 않은 문단은 인용 그대로
         assert proposal.custom_answers is not None
         assert proposal.custom_answers[0]["sentences"][0]["text"] == "네, 있습니다."
     (entry,) = audit(engine, job_id)
     assert entry.action == "PROPOSAL_EDIT"
-    assert entry.detail == {"proposal_id": 1, "changed_sentences": 2}
+    assert entry.detail == {"proposal_id": 1, "changed_paragraphs": 2}
 
 
 def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None:
@@ -293,7 +306,7 @@ def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None
 
     client.post(
         f"/jobs/{job_id}/proposal",
-        data=edit_form(sentence=["안녕하세요.", "  "]),
+        data=edit_form(paragraph=["안녕하세요.", "  "]),
         headers=ORIGIN,
     )
 
@@ -307,9 +320,9 @@ def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None
     ("overrides", "message"),
     [
         ({"proposal_version": 7}, "다른 곳에서 제안서가 바뀌었다"),
-        ({"sentence": ["하나뿐"]}, "문장 수가 화면과 다르다"),
-        ({"answer__q1": [""]}, "필수 질문의 답이 비었다"),
-        ({"sentence": ["", ""]}, "모두 비었다"),
+        ({"paragraph": ["하나뿐"], "heading": ["인사"]}, "문단 수가 화면과 다르다"),
+        ({"answer__q1": ""}, "필수 질문의 답이 비었다"),
+        ({"paragraph": ["", ""]}, "모두 비었다"),
     ],
 )
 def test_bad_edits_are_refused(
@@ -367,6 +380,28 @@ def test_invalid_registration_shows_the_reason_and_keeps_input(client: TestClien
     assert "남겨 둘 본문" in response.text
 
 
+def test_edited_paragraph_keeps_citations_of_unchanged_sentences(
+    engine: Engine, client: TestClient
+) -> None:
+    """문단을 고치면 문장으로 다시 나누고, 원래 문장과 같은 것은 인용을 이어받는다(ADR-102)."""
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+    edited = "예약 API를 납품했습니다. 일정은 협의하겠습니다."
+
+    client.post(
+        f"/jobs/{job_id}/proposal",
+        data=edit_form(paragraph=["안녕하세요.", edited]),
+        headers=ORIGIN,
+    )
+
+    with Session(engine) as session:
+        sentences = session.scalars(select(Proposal)).one().sentences
+    assert [(s["text"], s["kind"], s["fact_ids"], s["paragraph"]) for s in sentences] == [
+        ("안녕하세요.", "general", [], 0),
+        ("예약 API를 납품했습니다.", "claim", ["a"], 1),
+        ("일정은 협의하겠습니다.", "general", [], 1),
+    ]
+
+
 def test_forms_render(engine: Engine, client: TestClient) -> None:
     job_id = add_job(engine, "DRAFTED", proposal=True)
 
@@ -378,6 +413,7 @@ def test_forms_render(engine: Engine, client: TestClient) -> None:
     approval = client.get(f"/jobs/{add_job(engine, 'NEEDS_APPROVAL')}").text
     assert '<option value="short"' in approval
     assert 'name="answer__q1"' in detail
+    assert detail.count('name="paragraph"') == 2 and 'value="인사"' in detail
 
 
 def test_post_without_local_origin_is_refused(engine: Engine, client: TestClient) -> None:

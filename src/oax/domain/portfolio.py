@@ -1,12 +1,14 @@
 """포트폴리오 목록(설계 E2 · A-R18 · S5, ADR-036 · ADR-046): `data/portfolios.yaml`의 형식과 규칙.
 
 사용자가 직접 등록한 포트폴리오다. 사이트에서 긁어오지 않는다(ADR-036). 포트폴리오 하나는 제목 ·
-링크 · 사이트별 포트폴리오 번호 · 관련 사실 id를 갖는다. 추천기(portfolio-pick)는 관련 사실을 거쳐
-공고 요구와 잇고, 자동 지원은 사이트 번호로 지원 폼의 포트폴리오를 고른다.
+링크 · 사이트별 포트폴리오 번호 · 관련 사실 id를 갖고, 짧은 설명(summary)을 둘 수 있다.
+추천기(portfolio-pick)는 관련 사실을 거쳐 공고 요구와 잇고, AI 선택(ADR-101)은 제목 · 설명 · 관련
+사실을 읽고 고른다. 자동 지원은 사이트 번호로 지원 폼의 포트폴리오를 고른다.
 
     portfolios:
       - id: booking-web
         title: 병원 예약 관리 웹
+        summary: 병원 예약 · 진료 접수 웹. Spring Boot API와 관리자 화면을 만들었다
         link: https://github.com/me/booking
         site_numbers:
           wishket: "12345"
@@ -15,8 +17,8 @@
 
 사실 그래프와 같은 원칙으로 읽는다: 키가 빠지거나 모르는 키가 있거나 형이 다르면 파일 전체를
 거부하고 기본값을 채우지 않는다. 링크가 없으면 `link: null`, 사이트 번호가 없으면
-`site_numbers: {}`로 적는다. 관련 사실은 하나 이상이고 사실 그래프에 있어야 한다(검수 전 사실도 둘
-수 있지만, 추천은 검수한 사실만 근거로 쓴다).
+`site_numbers: {}`로 적는다. `summary`만은 없어도 된다(키를 뺀다, ADR-101). 관련 사실은 하나
+이상이고 사실 그래프에 있어야 한다(검수 전 사실도 둘 수 있지만, 추천은 검수한 사실만 근거로 쓴다).
 """
 
 import sys
@@ -35,9 +37,13 @@ PORTFOLIO_ID_PATTERN = FACT_ID_PATTERN
 """포트폴리오 id 규칙은 사실 id와 같다(영문 소문자 · 숫자를 하이픈으로)."""
 
 MAX_TITLE_CHARS = 100
+MAX_SUMMARY_CHARS = 600
+"""AI 선택에 주는 설명의 길이 상한(ADR-101). 두세 문장이면 된다."""
 
 _PORTFOLIOS_KEY = "portfolios"
 _FIELDS = ("id", "title", "link", "site_numbers", "fact_ids")
+_OPTIONAL_FIELDS = ("summary",)
+"""없어도 되는 키. 예전 목록 파일에는 없다."""
 
 FILE_HEADER = (
     "# 포트폴리오 목록(ADR-046). `oax portfolio` 명령이 이 파일을 다시 쓴다.\n"
@@ -57,6 +63,8 @@ class Portfolio:
     site_numbers: Mapping[Site, str] = field(default_factory=dict)
     """사이트의 포트폴리오 번호(위시켓 `data-portfolio`, 프리모아 `data-pfno`). 숫자만 쓴다."""
     fact_ids: tuple[str, ...] = ()
+    summary: str | None = None
+    """무엇을 만든 포트폴리오인지 짧은 설명(ADR-101). AI 선택이 읽는다. 없으면 None이다."""
 
     def __post_init__(self) -> None:
         if PORTFOLIO_ID_PATTERN.fullmatch(self.id) is None:
@@ -67,6 +75,13 @@ class Portfolio:
             raise InvalidPortfolioError("title이 비었다")
         if len(self.title) > MAX_TITLE_CHARS:
             raise InvalidPortfolioError(f"title은 {MAX_TITLE_CHARS}자 이하다: {len(self.title)}자")
+        if self.summary is not None:
+            if not self.summary.strip():
+                raise InvalidPortfolioError("summary가 비었다. 설명이 없으면 키를 뺀다")
+            if len(self.summary) > MAX_SUMMARY_CHARS:
+                raise InvalidPortfolioError(
+                    f"summary는 {MAX_SUMMARY_CHARS}자 이하다: {len(self.summary)}자"
+                )
         if self.link is not None:
             _check_link(self.link)
         for site, number in self.site_numbers.items():
@@ -78,9 +93,11 @@ class Portfolio:
             raise InvalidPortfolioError("fact_ids에 같은 사실이 두 번 있다")
 
     def as_yaml_item(self) -> dict[str, Any]:
+        """파일에 적을 묶음. summary는 있을 때만 적는다(없으면 키가 없다)."""
         return {
             "id": self.id,
             "title": self.title,
+            **({"summary": self.summary} if self.summary is not None else {}),
             "link": self.link,
             "site_numbers": {str(site): number for site, number in self.site_numbers.items()},
             "fact_ids": list(self.fact_ids),
@@ -183,6 +200,7 @@ def _portfolio_from(position: int, item: object) -> Portfolio:
             link=_optional_text(item, "link"),
             site_numbers=_site_numbers(item["site_numbers"]),
             fact_ids=_fact_ids(item["fact_ids"]),
+            summary=_text(item, "summary") if "summary" in item else None,
         )
     except InvalidPortfolioError as error:
         raise InvalidPortfolioError(f"{label}: {error}") from error
@@ -192,7 +210,8 @@ def _check_keys(item: dict[Any, Any]) -> None:
     missing = [name for name in _FIELDS if name not in item]
     if missing:
         raise InvalidPortfolioError(f"키가 빠졌다: {', '.join(missing)}")
-    unknown = sorted(str(name) for name in item if name not in _FIELDS)
+    known = (*_FIELDS, *_OPTIONAL_FIELDS)
+    unknown = sorted(str(name) for name in item if name not in known)
     if unknown:
         raise InvalidPortfolioError(f"모르는 키다: {', '.join(unknown)}")
 

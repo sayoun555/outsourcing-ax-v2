@@ -30,6 +30,7 @@ from oax.application.applications import apply_choice, record_submission
 from oax.application.collect import utc_now
 from oax.domain.job import Actor, JobStatus, Site
 from oax.domain.portfolio import PortfolioCatalog
+from oax.domain.proposal_text import body_text
 from oax.infrastructure.db.models import Application, AuditLogEntry, Job, Proposal
 
 FREEMOA_PRICE_UNIT_WON = 10_000
@@ -129,6 +130,15 @@ def prepare_apply(
         raise ApplyRefusedError(
             "프리모아는 금액을 만 원 단위로 받는다. 결재 화면에서 만 원 단위로 다시 정한다"
         )
+    empty = [
+        answer["label"]
+        for answer in proposal.custom_answers or []
+        if answer.get("required") and not answer.get("sentences")
+    ]
+    if empty:
+        raise ApplyRefusedError(
+            f"필수 질문의 답이 비어 있다({len(empty)}개). 결재 화면의 제안서 아래에서 쓰고 저장한다"
+        )
     by_id = {portfolio.id: portfolio for portfolio in catalog.portfolios}
     numbers = tuple(
         number
@@ -146,7 +156,8 @@ def prepare_apply(
         job_url=job.url,
         price_won=choice.bid_price_won,
         period_days=choice.bid_period_days,
-        body=strip_non_bmp(" ".join(s["text"] for s in proposal.sentences)),
+        # 문단(소제목 줄 + 문장들)을 빈 줄로 나눈 글로 낸다(ADR-102).
+        body=strip_non_bmp(body_text(proposal.sentences)),
         custom_answers={
             answer["field_name"]: strip_non_bmp(" ".join(s["text"] for s in answer["sentences"]))
             for answer in proposal.custom_answers or []

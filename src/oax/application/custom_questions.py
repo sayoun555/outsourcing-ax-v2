@@ -128,14 +128,27 @@ def draft_custom_answers(
     MalformedLlmOutputError, 규칙을 어기면 CitationRejectedError다."""
     if not answer_input.questions:
         return ()
-    request = LlmRequest(
+    user_input = _render(answer_input, facts)
+    try:
+        answered = _answers_from(adapter.run(_request(user_input)))
+        return _checked_answers(answer_input.questions, answered, facts)
+    except CitationRejectedError as error:
+        # 규칙에 걸리면 이유를 붙여 한 번만 다시 부른다(ADR-102). 이유에는 답변 글이 없다.
+        retry = (
+            f"{user_input}\n\n[이전 답변이 거부된 이유]\n{error}\n이 문제를 고쳐 처음부터 다시 "
+            "쓴다. 지난 경력을 말하는 문장은 claim으로 하고 근거 사실 id를 단다."
+        )
+        answered = _answers_from(adapter.run(_request(retry)))
+        return _checked_answers(answer_input.questions, answered, facts)
+
+
+def _request(user_input: str) -> LlmRequest:
+    return LlmRequest(
         purpose=CUSTOM_ANSWERS_PURPOSE,
         system_prompt=SYSTEM_PROMPT,
-        user_input=_render(answer_input, facts),
+        user_input=user_input,
         output_schema=OUTPUT_SCHEMA,
     )
-    answered = _answers_from(adapter.run(request))
-    return _checked_answers(answer_input.questions, answered, facts)
 
 
 def _answers_from(output: StructuredOutput) -> dict[str, tuple[CitedSentence, ...]]:

@@ -110,9 +110,11 @@
       <input type="hidden" name="proposal_id" value="{{ detail.proposal.id }}">
       <input type="hidden" name="proposal_version" value="{{ detail.proposal.version }}">
       {% endif %}
-      {% if picks %}
-      <fieldset><legend>포트폴리오</legend>
-        {% for pick in picks %}<label class="check"><input type="checkbox" name="portfolio" value="{{ pick.portfolio.id }}" checked> {{ pick.portfolio.title }}</label>{% endfor %}
+      {# AI가 고른 것이 있으면 그 차례대로 고른다. 자동 지원은 여기서 고른 것을 낸다(ADR-101). #}
+      {% set offered = ai_choice if ai_choice is not none else picks %}
+      {% if offered %}
+      <fieldset><legend>포트폴리오{% if ai_choice is not none %} · AI 선택{% endif %}</legend>
+        {% for item in offered %}<label class="check"><input type="checkbox" name="portfolio" value="{{ item.portfolio.id }}" checked> {{ item.portfolio.title }}</label>{% endfor %}
       </fieldset>
       {% endif %}
       <div class="button-row">
@@ -197,8 +199,21 @@
 </div>
 
 <section class="card">
-  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{{ picks | length }}개</span></header>
-  {% if picks %}
+  {% set shown = ai_choice if ai_choice is not none else picks %}
+  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
+  {% if ai_choice %}
+  <ol class="list">
+    {% for chosen in ai_choice %}
+    <li><div class="path"><strong>{{ chosen.portfolio.title }}</strong>
+      {% set number = chosen.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
+      {% if chosen.portfolio.link %}<a href="{{ chosen.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
+      <p class="sub">{{ chosen.reason }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% elif ai_choice is not none %}<p class="muted">AI가 이 공고에 맞는 포트폴리오를 고르지 않았다.</p>
+  {% elif picks %}
+  <p class="muted">기술 사실이 이어지는 정도로만 고른 후보다(공고 분야는 보지 않는다). 초안을 만들면 AI가 공고와 포트폴리오 설명을 보고 다시 고른다.</p>
   <ol class="list">
     {% for pick in picks %}
     <li><div class="path"><strong>{{ pick.portfolio.title }}</strong> <span class="tag">{{ pick.score }}</span>
@@ -211,34 +226,38 @@
 </section>
 
 <section class="card">
-  <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
+  {% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
+  <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
   {% if detail.proposal %}
   {% set proposal = detail.proposal %}
   {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
+  <p class="muted">문단 단위로 고친다. 경력을 말하는 문장의 근거 사실은 아래 표시로 남는다(ADR-102).</p>
   <form method="post" action="/jobs/{{ job.id }}/proposal" data-proposal-form>
     <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
     <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
-    {% for sentence in proposal.sentences %}
-    <div class="sentence-edit {{ sentence.kind }}">
-      <textarea name="sentence" rows="2" aria-label="문장 {{ loop.index }}">{{ sentence.text }}</textarea>
-      {% if sentence.fact_ids %}<div class="chips">{% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="tag mono fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
+    {% for para in paras %}
+    <div class="para-edit">
+      <input class="para-heading" type="text" name="heading" value="{{ para.heading or '' }}" placeholder="소제목(없으면 비워 둔다)" aria-label="문단 {{ loop.index }} 소제목">
+      <textarea name="paragraph" rows="{{ [3, (para.text | length) // 60 + 2] | max }}" aria-label="문단 {{ loop.index }}">{{ para.text }}</textarea>
+      {% if para.fact_ids %}<div class="chips">{% for fact_id in para.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="tag mono fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% endfor %}
     {% for answer in proposal.custom_answers or [] %}
-    <p class="question">{{ answer.label }}{% if answer.required %} <span class="tag">필수</span>{% endif %}</p>
-    {% for sentence in answer.sentences %}
-    <div class="sentence-edit {{ sentence.kind }}">
-      <textarea name="answer__{{ answer.field_name }}" rows="2" aria-label="{{ answer.label }} 문장 {{ loop.index }}">{{ sentence.text }}</textarea>
-      {% if sentence.fact_ids %}<div class="chips">{% for fact_id in sentence.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
+    {% set answer_text = answer.sentences | map(attribute='text') | join(' ') %}
+    <div class="para-edit">
+      <p class="question">{{ answer.label }}{% if answer.required %} <span class="tag">필수</span>{% endif %}</p>
+      <textarea name="answer__{{ answer.field_name }}" rows="{{ [3, (answer_text | length) // 60 + 2] | max }}" aria-label="{{ answer.label }}"{% if not answer.sentences %} placeholder="AI가 규칙에 맞는 답을 쓰지 못해 비워 두었다. 직접 쓴다"{% endif %}>{{ answer_text }}</textarea>
     </div>
-    {% endfor %}
     {% endfor %}
     <div class="button-row"><button class="button" type="submit">저장</button></div>
   </form>
   {% else %}
-  {% for sentence in proposal.sentences %}
-  <p class="sentence {{ sentence.kind }}">{{ sentence.text }} {% for fact_id in sentence.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</p>
-  {% endfor %}
+  <div class="proposal-text">
+    {% for para in paras %}
+    {% if para.heading %}<h3>{{ para.heading }}</h3>{% endif %}
+    <p>{{ para.text }} {% for fact_id in para.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</p>
+    {% endfor %}
+  </div>
   {% endif %}
   {% else %}<p class="muted">아직 없음</p>{% endif %}
 </section>
@@ -261,7 +280,7 @@
   </details>
 </section>
 
-{# 요구 · 근거 경로는 맨 아래(사용자, ADR-101): 결재에 필요한 정보가 먼저 보이게 #}
+{# 요구 · 근거 경로는 맨 아래(사용자, ADR-089 덧붙임): 결재에 필요한 정보가 먼저 보이게 #}
 <section class="card">
   <header class="card-head"><h2>요구</h2><span class="card-meta">{{ detail.requirements | length }}개</span></header>
   {% if detail.requirements %}

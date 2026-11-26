@@ -11,7 +11,8 @@ A-R5.2 · D8), `oax export-facts`(사실 그래프 내보내기, A-R5.1 · D18),
 - `oax facts draft ~/.claude/skills/cover-letter/facts.md`
 - `oax export-facts facts-export.json`
 - `oax collect wishket --headed`(설정 OAX_COLLECT_ENABLED=true일 때만)
-- `oax portfolio add --id booking-web --title "예약 웹" --wishket 12345 --fact booking-api`
+- `oax portfolio add --id booking-web --title "예약 웹" --summary "병원 예약 웹과 API"
+  --wishket 12345 --fact booking-api`
 """
 
 import argparse
@@ -63,7 +64,12 @@ from oax.domain.fact_draft import FactDraft
 from oax.domain.facts import FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
 from oax.domain.ontology import parse_ontology_yaml
-from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
+from oax.domain.portfolio import (
+    MAX_SUMMARY_CHARS,
+    InvalidPortfolioError,
+    Portfolio,
+    PortfolioCatalog,
+)
 from oax.domain.registration import AttachmentFile, InvalidRegistrationError, JobRegistration
 from oax.eval.gold import InvalidGoldError, load_gold
 from oax.eval.judge import Agreement, agreement
@@ -435,6 +441,14 @@ def _configure_portfolio(portfolio: argparse.ArgumentParser) -> None:
 
 def _add_portfolio_fields(command: argparse.ArgumentParser, *, editing: bool) -> None:
     clear_hint = ". 빈 값('')이면 지운다" if editing else ""
+    command.add_argument(
+        "--summary",
+        metavar="설명",
+        help=(
+            f"무엇을 만들었는지 짧은 설명({MAX_SUMMARY_CHARS}자 이하). "
+            f"AI가 공고에 붙일 포트폴리오를 고를 때 읽는다{clear_hint}"
+        ),
+    )
     command.add_argument("--link", help=f"http(s) 주소{clear_hint}")
     command.add_argument("--wishket", metavar="번호", help=f"위시켓 포트폴리오 번호{clear_hint}")
     command.add_argument("--freemoa", metavar="번호", help=f"프리모아 포트폴리오 번호{clear_hint}")
@@ -466,6 +480,8 @@ def _describe_catalog(catalog: PortfolioCatalog) -> str:
             f"- {portfolio.id}: {portfolio.title} | 사이트 번호: {sites or '없음'} | "
             f"링크: {portfolio.link or '없음'} | 사실: {', '.join(portfolio.fact_ids)}"
         )
+        if portfolio.summary is not None:
+            lines.append(f"  설명: {portfolio.summary}")
     return "\n".join(lines)
 
 
@@ -479,6 +495,7 @@ def _run_portfolio_add(args: argparse.Namespace) -> int:
             link=args.link or None,
             site_numbers=_site_numbers_from(args, {}),
             fact_ids=tuple(args.fact),
+            summary=args.summary or None,
         )
         add_portfolio(settings.portfolios_path, settings.facts_path, portfolio)
 
@@ -491,12 +508,14 @@ def _run_portfolio_edit(args: argparse.Namespace) -> int:
     def change() -> None:
         current = load_catalog(settings.portfolios_path).get(args.id)
         link = current.link if args.link is None else (args.link or None)
+        summary = current.summary if args.summary is None else (args.summary or None)
         portfolio = Portfolio(
             id=current.id,
             title=current.title if args.title is None else args.title,
             link=link,
             site_numbers=_site_numbers_from(args, current.site_numbers),
             fact_ids=current.fact_ids if args.fact is None else tuple(args.fact),
+            summary=summary,
         )
         replace_portfolio(settings.portfolios_path, settings.facts_path, portfolio)
 

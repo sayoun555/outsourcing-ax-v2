@@ -58,9 +58,22 @@ class CitedSentence:
     text: str
     kind: SentenceKind
     fact_ids: tuple[str, ...] = ()
+    paragraph: int | None = None
+    """제안서의 문단 번호(ADR-102). 커스텀 답변 · 예전 초안에는 없다."""
+    heading: str | None = None
+    """그 문단의 소제목. 문단의 첫 문장에만 둔다."""
 
     def as_json(self) -> dict[str, Any]:
-        return {"text": self.text, "kind": str(self.kind), "fact_ids": list(self.fact_ids)}
+        data: dict[str, Any] = {
+            "text": self.text,
+            "kind": str(self.kind),
+            "fact_ids": list(self.fact_ids),
+        }
+        if self.paragraph is not None:
+            data["paragraph"] = self.paragraph
+        if self.heading is not None:
+            data["heading"] = self.heading
+        return data
 
 
 def check_citations(
@@ -93,6 +106,15 @@ def check_citations(
     return checked
 
 
+_NEGATION = re.compile(r"^[^.!?]{0,8}?(없|않|못)")
+"""경력 말 바로 뒤의 부정("개발한 경험은 없습니다", "구축해 본 적은 없지만"). 경력이 없다고 말하는
+것은 인용할 경력 주장이 아니다(ADR-102)."""
+
+
 def mentions_experience(text: str) -> bool:
+    """경력 말이 하나라도 부정 없이 쓰였으면 참이다. 한 문장에 "A는 없지만 B를 구축했다"가 함께
+    있으면 B 때문에 참이다."""
     compact = "".join(text.split()).replace("하였", "했")
-    return _EXPERIENCE.search(compact) is not None
+    return any(
+        _NEGATION.match(compact[match.end() :]) is None for match in _EXPERIENCE.finditer(compact)
+    )

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
+from oax.domain.proposal_text import paragraphs_of
 from oax.web import charts
 
 SITE_LABELS = {"wishket": "위시켓", "freemoa": "프리모아"}
@@ -29,3 +30,4 @@ templates.env.filters["won"] = charts.format_won
 templates.env.globals["column_path"] = charts.column_path
 templates.env.globals["bar_share"] = charts.bar_share
 templates.env.globals["site_labels"] = SITE_LABELS
+templates.env.globals["paragraphs_of"] = paragraphs_of

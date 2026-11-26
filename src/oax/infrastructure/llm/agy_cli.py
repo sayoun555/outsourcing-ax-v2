@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -110,8 +111,11 @@ class AgyCliAdapter:
         *,
         timeout_seconds: float = CALL_TIMEOUT_SECONDS,
         executable: str = AGY_EXECUTABLE,
+        purpose_models: Mapping[str, str] | None = None,
     ) -> None:
         self._model = model
+        self._purpose_models = dict(purpose_models or {})
+        """호출 목적 → 모델. 초안 단계만 더 큰 모델을 쓴다(ADR-103). 없는 목적은 기본 모델."""
         self._token_path = token_path
         self._run_log = run_log
         self._timeout_seconds = timeout_seconds
@@ -184,7 +188,7 @@ class AgyCliAdapter:
             "--json-schema",
             json.dumps(request.output_schema, ensure_ascii=False),
             "--model",
-            self._model,
+            self._model_for(request),
             "--settings",
             json.dumps(SESSION_SETTINGS),
             "--disable-slash-commands",
@@ -192,12 +196,15 @@ class AgyCliAdapter:
             f"{print_timeout}s",
         ]
 
+    def _model_for(self, request: LlmRequest) -> str:
+        return self._purpose_models.get(request.purpose, self._model)
+
     def _record(self, request: LlmRequest, started_at: float, *, is_successful: bool) -> None:
         # 구독이라 금액이 없다. 비용 추정은 비워 둔다.
         self._run_log.record(
             LlmRun(
                 purpose=request.purpose,
-                model=self._model,
+                model=self._model_for(request),
                 estimated_cost_usd=None,
                 latency_ms=round((time.monotonic() - started_at) * 1000),
                 is_successful=is_successful,

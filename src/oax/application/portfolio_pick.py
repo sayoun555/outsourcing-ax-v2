@@ -1,6 +1,7 @@
 """공고별 포트폴리오 추천(설계 E2 · A-R19, ADR-047): DB의 요구 · 목록 파일 · 사실 그래프 ·
 온톨로지로 추천을 낸다. 추천은 저장하지 않고 화면을 열 때마다 다시 계산한다(LLM 호출이 없고
-빠르다). 사람이 결재 화면에서 고른 포트폴리오만 지원 기록에 남는다(apply)."""
+빠르다). 사람이 결재 화면에서 고른 포트폴리오만 지원 기록에 남는다(apply). 초안 단계는 이 추천을
+후보 앞에 두고 AI에게 고르게 한다(ADR-101, `oax.application.portfolio_choice`)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session

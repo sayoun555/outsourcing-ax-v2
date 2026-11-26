@@ -22,6 +22,7 @@ from oax.application.inbox import (
     load_job_detail,
 )
 from oax.application.portfolio_catalog import load_catalog
+from oax.application.portfolio_choice import stored_choice
 from oax.application.portfolio_pick import recommend_portfolios
 from oax.application.templates import TemplateStore
 from oax.domain.budget import budget_ceiling_won
@@ -151,6 +152,10 @@ def job_detail(request: Request, job_id: int) -> Response:
                 ontology=knowledge.ontology,
                 facts=knowledge.facts,
             )
+        # 초안 단계에서 AI가 고른 것이 있으면 그것을 보이고 결재 폼에서도 고른다(ADR-101).
+        ai_choice = None
+        if knowledge.catalog is not None:
+            ai_choice = stored_choice(detail.proposal, knowledge.catalog)
         response = templates.TemplateResponse(
             request,
             "job.html",
@@ -160,6 +165,7 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "job": detail.job,
                 "knowledge": knowledge,
                 "picks": picks,
+                "ai_choice": ai_choice,
                 "today": request.app.state.today(),
                 "status_labels": STATUS_LABELS,
                 "reason_labels": REASON_LABELS,

@@ -13,6 +13,7 @@ from oax.application.portfolio_catalog import (
 from oax.cli import EXIT_INPUT_REFUSED, EXIT_OK, main
 from oax.domain.job import Site
 from oax.domain.portfolio import (
+    MAX_SUMMARY_CHARS,
     InvalidPortfolioError,
     Portfolio,
     PortfolioCatalog,
@@ -66,6 +67,37 @@ def test_yaml_round_trip_keeps_every_field() -> None:
 
     assert parse_portfolios_yaml(text) == catalog
     assert "'12345'" in text or '"12345"' in text
+
+
+def test_summary_is_optional_and_written_only_when_set() -> None:
+    """예전 목록 파일(summary 없음)도 그대로 읽힌다. summary는 있을 때만 파일에 적는다(ADR-101)."""
+    old_file = "portfolios:\n  - {id: a, title: t, link: null, site_numbers: {}, fact_ids: [x]}\n"
+    described = Portfolio("b", "디자인", None, {}, ("x",), summary="브랜드 웹 UI를 디자인했다")
+
+    (old,) = parse_portfolios_yaml(old_file).portfolios
+    text = portfolios_yaml_text(PortfolioCatalog((old, described)))
+
+    assert old.summary is None
+    assert text.count("summary:") == 1
+    assert "summary: 브랜드 웹 UI를 디자인했다" in text
+    assert parse_portfolios_yaml(text).get("b").summary == "브랜드 웹 UI를 디자인했다"
+
+
+@pytest.mark.parametrize(
+    ("summary", "message"),
+    [
+        ("''", "summary가 비었다"),
+        ("'   '", "summary가 비었다"),
+        ("null", "summary 값은 문자열"),
+        ("123", "summary 값은 문자열"),
+        ("'" + "가" * (MAX_SUMMARY_CHARS + 1) + "'", f"{MAX_SUMMARY_CHARS}자 이하"),
+    ],
+)
+def test_bad_summary_rejects_the_whole_file(summary: str, message: str) -> None:
+    item = f"{{id: a, title: t, summary: {summary}, link: null, site_numbers: {{}}, fact_ids: [x]}}"
+
+    with pytest.raises(InvalidPortfolioError, match=message):
+        parse_portfolios_yaml(f"portfolios:\n  - {item}\n")
 
 
 @pytest.mark.parametrize(
@@ -222,6 +254,27 @@ def test_cli_add_list_edit_remove(workdir: Path, capsys: pytest.CaptureFixture[s
 
     assert main(["portfolio", "remove", "booking-web"]) == EXIT_OK
     assert load_catalog(workdir / "data" / "portfolios.yaml") == PortfolioCatalog()
+
+
+def test_cli_sets_edits_and_clears_the_summary(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    portfolios = workdir / "data" / "portfolios.yaml"
+    add = ["portfolio", "add", "--id", "booking-web", "--title", "예약 웹"]
+    summary = ["--summary", "병원 예약 웹과 API를 만들었다"]
+    assert main([*add, *summary, "--fact", "booking-api-spring"]) == EXIT_OK
+    assert load_catalog(portfolios).get("booking-web").summary == "병원 예약 웹과 API를 만들었다"
+
+    capsys.readouterr()
+    assert main(["portfolio", "list"]) == EXIT_OK
+    assert "설명: 병원 예약 웹과 API를 만들었다" in capsys.readouterr().out
+
+    # 다른 값만 고치면 설명은 그대로, 빈 값('')이면 지운다.
+    assert main(["portfolio", "edit", "booking-web", "--title", "예약 웹(개정)"]) == EXIT_OK
+    assert load_catalog(portfolios).get("booking-web").summary == "병원 예약 웹과 API를 만들었다"
+    assert main(["portfolio", "edit", "booking-web", "--summary", ""]) == EXIT_OK
+    assert load_catalog(portfolios).get("booking-web").summary is None
+    assert "summary" not in portfolios.read_text(encoding="utf-8")
 
 
 def test_cli_refuses_bad_site_number(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -150,6 +150,10 @@ class Proposal(Base):
     custom_answers: Mapped[list[dict[str, Any]] | None] = mapped_column(NULLABLE_JSON)
     """지원 폼 추가 질문의 답변 초안(ADR-048). 질문마다 {field_name, label, sentences}. 질문이 없는
     공고는 비어 있다. 제안서와 같은 행에 두어 함께 고치고 함께 낡는다(version)."""
+    portfolio_choice: Mapped[list[dict[str, Any]] | None] = mapped_column(NULLABLE_JSON)
+    """AI가 이 초안에 붙이려고 고른 포트폴리오(ADR-101). 고른 차례대로 {portfolio_id, reason}.
+    AI가 고르지 않았으면(목록이 비었거나 실패해 규칙 추천으로 갔거나 예전 초안) 비어 있고(NULL),
+    AI가 맞는 것이 없다고 했으면 빈 목록이다."""
     created_at: Mapped[CreatedAt]
 
     __mapper_args__ = {"version_id_col": version}

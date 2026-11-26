@@ -7,6 +7,7 @@
 from typing import Any
 
 from oax.domain.cited_text import CitedSentence, SentenceKind
+from oax.domain.proposal_text import plain_text
 from oax.infrastructure.llm.adapter import MalformedLlmOutputError
 
 SENTENCE_SCHEMA: dict[str, Any] = {
@@ -23,8 +24,17 @@ SENTENCE_SCHEMA: dict[str, Any] = {
 SENTENCE_RULES = (
     "- kind: 지원자의 지난 경력 · 경험을 말하는 문장은 claim, 그 밖(인사 · 공고 이해 · 계획 · "
     "가능 여부)은 general.",
-    "- fact_ids: claim이면 그 문장의 근거인 [경력 사실]의 id를 적는다. [경력 사실]에 없는 경력은 "
-    "쓰지 않는다. general은 보통 빈 목록이다.",
+    "- '~을 구축했습니다', '~을 개발했습니다', '~한 경험이 있습니다', '~년차'처럼 이미 한 일을 "
+    "말하면 반드시 claim이고, 그 문장의 근거인 [경력 사실] id를 fact_ids에 적는다. "
+    "근거가 없으면 그 문장을 쓰지 않는다. general 문장에는 지난 경력을 말하지 않는다"
+    "(코드가 검사해 초안 전체를 버린다).",
+    "- 앞으로 할 일(~하겠습니다)과 공고 이해(~로 이해했습니다)는 general이다.",
+    "- claim 문장은 인용한 [경력 사실]에 적힌 것만 말한다. 사실에 없는 공고의 업무 · 화면 · "
+    "규모를 경력에 덧붙이지 않는다(예: 사실이 '대시보드 UI 구축'이면 '작업자 현황 대시보드를 "
+    "만들었다'고 쓰지 않는다).",
+    "- 해 본 적 없는 일은 '직접 해 본 사례는 없지만 ~하겠습니다'처럼 general로 솔직히 쓴다. "
+    "글에 '경력 사실' · '근거' · '인용' 같은 내부 자료 말을 쓰지 않는다.",
+    "- 마크다운 기호(#, **, 표, 구분선)는 쓰지 않는다. 일반 글로 쓴다.",
 )
 
 
@@ -45,5 +55,8 @@ def cited_sentences_from(items: object, where: str) -> tuple[CitedSentence, ...]
             kind = SentenceKind(item.get("kind"))
         except ValueError as error:
             raise MalformedLlmOutputError(f"{where}에 정해지지 않은 kind가 있다") from error
-        sentences.append(CitedSentence(item["text"], kind, tuple(item["fact_ids"])))
+        # 마크다운 기호는 지운다(위시켓 지원서는 일반 글, ADR-102). 기호뿐이던 줄은 버린다.
+        text = plain_text(item["text"])
+        if text:
+            sentences.append(CitedSentence(text, kind, tuple(item["fact_ids"])))
     return tuple(sentences)

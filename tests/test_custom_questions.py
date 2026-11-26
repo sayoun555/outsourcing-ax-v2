@@ -176,8 +176,25 @@ def with_answers(*answers: dict[str, Any]) -> dict[str, Any]:
     ],
 )
 def test_any_broken_answer_rejects_all_answers(output: dict[str, Any], message: str) -> None:
+    # 거부되면 이유를 붙여 한 번 다시 부른다(ADR-102). 두 번째도 어기면 거부다.
     with pytest.raises(CitationRejectedError, match=message):
-        draft_custom_answers(FakeLlmAdapter([output]), INPUT, FACTS)
+        draft_custom_answers(FakeLlmAdapter([output, output]), INPUT, FACTS)
+
+
+def test_rejected_answers_are_rewritten_once_with_the_reason() -> None:
+    bad = with_answers(
+        {
+            "field_name": "question_1",
+            "sentences": [sentence("비슷한 앱을 개발했습니다.", "general", [])],
+        },
+        GOOD_OUTPUT["answers"][1],
+    )
+    adapter = FakeLlmAdapter([bad, GOOD_OUTPUT])
+
+    answers = draft_custom_answers(adapter, INPUT, FACTS)
+
+    assert len(adapter.requests) == 2 and len(answers) == 2
+    assert "[이전 답변이 거부된 이유]" in adapter.requests[1].user_input
 
 
 @pytest.mark.parametrize(
@@ -301,6 +318,6 @@ def test_answer_with_a_phone_number_is_rejected() -> None:
     )
 
     with pytest.raises(CitationRejectedError, match="전화번호나 이메일") as caught:
-        draft_custom_answers(FakeLlmAdapter([output]), INPUT, FACTS)
+        draft_custom_answers(FakeLlmAdapter([output, output]), INPUT, FACTS)
 
     assert "010" not in str(caught.value)

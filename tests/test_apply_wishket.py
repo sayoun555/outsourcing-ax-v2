@@ -159,6 +159,7 @@ def approved_job(
     with_proposal: bool = True,
     status: str = "APPLY",
     first_answer: str = "네, 있습니다.",
+    blank_first_answer: bool = False,
 ) -> int:
     with Session(engine) as session, session.begin():
         job = Job(site="wishket", external_id=url, url=url, body="본문", status=status, version=1)
@@ -178,7 +179,9 @@ def approved_job(
                         "field_name": "pre_question_answer#0",
                         "label": "경험이 있나요?",
                         "required": True,
-                        "sentences": [{"text": first_answer, "kind": "general", "fact_ids": []}],
+                        "sentences": []
+                        if blank_first_answer
+                        else [{"text": first_answer, "kind": "general", "fact_ids": []}],
                     },
                     {
                         "field_name": "pre_question_answer#1",
@@ -381,6 +384,7 @@ class NeverCalled:
         (True, {"status": "DRAFTED"}, "지원 결정(결재)을 받은 공고만"),
         (True, {"price": None}, "지원 금액 · 기간이 없다"),
         (True, {"with_proposal": False}, "제안서 없이 결정한 공고"),
+        (True, {"blank_first_answer": True}, "필수 질문의 답이 비어 있다(1개)"),
     ],
 )
 def test_refusals_happen_before_any_browser_work(

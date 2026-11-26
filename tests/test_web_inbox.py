@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.inbox import PAGE_SIZE
+from oax.domain.job import Site
+from oax.domain.portfolio import Portfolio, PortfolioCatalog, portfolios_yaml_text
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import (
@@ -336,3 +338,55 @@ def test_inbox_row_links_to_the_original_listing(engine: Engine, settings: Setti
     page = client(engine, settings).get("/inbox?tab=approval").text
 
     assert 'href="https://www.wishket.com/project/159830/"' in page
+
+
+# 추천 포트폴리오: AI 선택(ADR-101)
+
+
+def test_job_page_shows_the_ai_choice_with_reasons_and_offers_it_in_the_decision_form(
+    engine: Engine, settings: Settings
+) -> None:
+    catalog = PortfolioCatalog(
+        (
+            Portfolio("booking-web", "병원 예약 웹", None, {Site.WISHKET: "111"}, ("booking-api",)),
+            Portfolio("design-site", "디자인 포트폴리오", None, {Site.WISHKET: "222"}, ("x",)),
+        )
+    )
+    settings.portfolios_path.write_text(portfolios_yaml_text(catalog), encoding="utf-8")
+    job_id = seed_detail(engine)
+    with Session(engine) as session, session.begin():
+        proposal = session.scalars(select(Proposal)).one()
+        proposal.portfolio_choice = [
+            {"portfolio_id": "design-site", "reason": "브랜드 화면을 <디자인>한 경험이 맞는다."},
+            {"portfolio_id": "removed-one", "reason": "지운 포트폴리오"},
+            {"portfolio_id": "booking-web", "reason": "예약 웹을 만들었다."},
+        ]
+
+    page = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    card = page[page.index("<h2>추천 포트폴리오</h2>") :]
+    assert "AI 선택" in card[: card.index("</header>")]
+    assert "브랜드 화면을 &lt;디자인&gt;한 경험이 맞는다." in card  # 모델 글은 이스케이프
+    assert "번호 222" in card
+    assert "지운 포트폴리오" not in page  # 목록에 없는 포트폴리오는 보이지도 고르지도 않는다
+    # 결재 폼은 AI가 고른 차례대로 고른다(자동 지원이 이 값을 낸다).
+    form = page[page.index("data-decision-form") :]
+    form = form[: form.index("</form>")]
+    assert form.index('value="design-site"') < form.index('value="booking-web"')
+
+
+def test_job_page_without_ai_choice_keeps_the_rule_based_list(
+    engine: Engine, settings: Settings
+) -> None:
+    catalog = PortfolioCatalog(
+        (Portfolio("booking-web", "병원 예약 웹", None, {Site.WISHKET: "111"}, ("booking-api",)),)
+    )
+    settings.portfolios_path.write_text(portfolios_yaml_text(catalog), encoding="utf-8")
+    job_id = seed_detail(engine)
+
+    page = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    card = page[page.index("<h2>추천 포트폴리오</h2>") :]
+    card = card[: card.index("</section>")]
+    assert "AI 선택" not in card
+    assert "병원 예약 웹" in card and "번호 111" in card
