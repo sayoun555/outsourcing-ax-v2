@@ -197,44 +197,6 @@
 </div>
 
 <section class="card">
-  <header class="card-head"><h2>근거 경로</h2><span class="card-meta">{{ detail.ontology_paths | length }}개</span></header>
-  {% if detail.ontology_paths %}
-  <ol class="list">
-    {% for path in detail.ontology_paths %}
-    {% set fact = knowledge.fact(path.fact_id) %}
-    <li>
-      <div class="path">
-        <strong>{{ path.requirement_term }}</strong>
-        <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
-        <span class="arrow">→</span> <span class="tag mono fact-chip">{{ path.fact_id }}</span>
-        <span class="tag">{{ path.kind }} {{ path.weight }}</span>
-      </div>
-      {% if fact %}<p class="sub">{{ fact.text }}</p>{% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% else %}<p class="muted">없음</p>{% endif %}
-</section>
-
-<section class="card">
-  <header class="card-head"><h2>요구</h2><span class="card-meta">{{ detail.requirements | length }}개</span></header>
-  {% if detail.requirements %}
-  <table class="table">
-    <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
-    <tbody>
-    {% for req in detail.requirements %}
-      <tr>
-        <td>{{ kind_labels.get(req.kind, req.kind) }}</td>
-        <td>{{ req.value }}</td>
-        <td><details><summary>{{ req.where }}</summary><p class="quote">{{ req.quote }}</p></details></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}<p class="muted">없음</p>{% endif %}
-</section>
-
-<section class="card">
   <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{{ picks | length }}개</span></header>
   {% if picks %}
   <ol class="list">
@@ -297,6 +259,45 @@
       {% endfor %}
     </ol>
   </details>
+</section>
+
+{# 요구 · 근거 경로는 맨 아래(사용자, ADR-101): 결재에 필요한 정보가 먼저 보이게 #}
+<section class="card">
+  <header class="card-head"><h2>요구</h2><span class="card-meta">{{ detail.requirements | length }}개</span></header>
+  {% if detail.requirements %}
+  <table class="table">
+    <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
+    <tbody>
+    {% for req in detail.requirements %}
+      <tr>
+        <td>{{ kind_labels.get(req.kind, req.kind) }}</td>
+        <td>{{ req.value }}</td>
+        <td><details><summary>{{ req.where }}</summary><p class="quote">{{ req.quote }}</p></details></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">없음</p>{% endif %}
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>근거 경로</h2><span class="card-meta">{{ detail.ontology_paths | length }}개</span></header>
+  {% if detail.ontology_paths %}
+  <ol class="list">
+    {% for path in detail.ontology_paths %}
+    {% set fact = knowledge.fact(path.fact_id) %}
+    <li>
+      <div class="path">
+        <strong>{{ path.requirement_term }}</strong>
+        <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
+        <span class="arrow">→</span> <span class="tag mono fact-chip">{{ path.fact_id }}</span>
+        <span class="tag">{{ path.kind }} {{ path.weight }}</span>
+      </div>
+      {% if fact %}<p class="sub">{{ fact.text }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="muted">없음</p>{% endif %}
 </section>
 </div>
 {% endblock %}

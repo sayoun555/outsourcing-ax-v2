@@ -3402,3 +3402,5 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 실제 목록으로 확인: 최신순 1쪽 등록 11.26, 6쪽 11.23을 읽고 30일 안으로 본다.
 
 **고칠 곳**: `src/oax/infrastructure/collectors/wishket_html.py`(`registered_on` · `_DEADLINE_COUNTDOWN`), `base.py`(`ListItem.posted_on`), `src/oax/application/collect.py`(`is_too_old` · `_closed_streak` · `CLOSED_STREAK_TO_STOP`), `tests/test_collect_wishket.py`
+
+**ADR-089 덧붙임(2026-11-26, 공고 화면 순서)**: 사용자 "요구랑 근거 경로를 맨 밑으로 보내". 공고 화면은 사이트 정보 → 본문 → 결재 → 요약 · 적합도 → 추천 포트폴리오 → 제안서 → 첨부 → 기록 → **요구 → 근거 경로** 순서다. 결재에 필요한 것이 먼저 보이고, 요구 추출 · 근거 경로(AI가 뽑은 세부)는 필요할 때 아래에서 본다.
