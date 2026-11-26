@@ -69,7 +69,17 @@
 <section class="card">
   <header class="card-head"><h2>공고 본문</h2>{% if job.body %}<span class="card-meta">{{ job.body | length }}자</span>{% endif %}</header>
   {% if job.purged_at %}<p class="muted">마감 · 거절 · 삭제 뒤 60일이 지나 본문을 정리했다.</p>
-  {% elif job.body %}<div class="body-text">{{ job.body }}</div>
+  {% elif job.body %}
+  {# 저장은 원문 그대로, 보기만 양식 표시([제목] · - 항목 · 1. 번호)를 읽어 나눈다(ADR-108) #}
+  <div class="posting">
+    {% for block in posting_blocks(job.body) %}
+    {% if block.kind == 'heading' %}<h3>{{ block.text }}</h3>
+    {% elif block.kind == 'subheading' %}<h4>{{ block.text }}</h4>
+    {% elif block.kind == 'list' %}<ul>{% for level, text in block.items %}<li{% if level == 2 %} class="sub"{% endif %}>{{ text }}</li>{% endfor %}</ul>
+    {% elif block.kind == 'numbered' %}<p class="numbered">{{ block.text }}</p>
+    {% else %}<p>{{ block.text }}</p>{% endif %}
+    {% endfor %}
+  </div>
   {% else %}<p class="muted">없음</p>{% endif %}
 </section>
 
@@ -284,9 +294,11 @@
   </details>
 </section>
 
-{# 요구 · 근거 경로는 맨 아래(사용자, ADR-089 덧붙임): 결재에 필요한 정보가 먼저 보이게 #}
-<section class="card">
-  <header class="card-head"><h2>요구</h2><span class="card-meta">{{ detail.requirements | length }}개</span></header>
+{# 요구 · 근거 경로는 맨 아래(사용자, ADR-089 덧붙임): 결재에 필요한 정보가 먼저 보이게.
+   기록처럼 접어 둔다(사용자, ADR-108) #}
+<section class="card fold">
+  <details>
+  <summary>요구 {{ detail.requirements | length }}개</summary>
   {% if detail.requirements %}
   <table class="table">
     <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
@@ -301,10 +313,12 @@
     </tbody>
   </table>
   {% else %}<p class="muted">없음</p>{% endif %}
+  </details>
 </section>
 
-<section class="card">
-  <header class="card-head"><h2>근거 경로</h2><span class="card-meta">{{ detail.ontology_paths | length }}개</span></header>
+<section class="card fold">
+  <details>
+  <summary>근거 경로 {{ detail.ontology_paths | length }}개</summary>
   {% if detail.ontology_paths %}
   <ol class="list">
     {% for path in detail.ontology_paths %}
@@ -321,6 +335,7 @@
     {% endfor %}
   </ol>
   {% else %}<p class="muted">없음</p>{% endif %}
+  </details>
 </section>
 </div>
 {% endblock %}

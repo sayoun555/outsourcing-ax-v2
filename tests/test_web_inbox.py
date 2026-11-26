@@ -246,6 +246,9 @@ def test_detail_shows_requirements_evidence_paths_scores_and_proposal(
     assert "비슷한 경험이 있나요?" in html
     assert "1,500만원" in html and "평점 4.8(12) · 인증" in html
     assert "D-7" in html
+    # 요구 · 근거 경로는 기록처럼 접혀 있다(ADR-108)
+    assert "<summary>요구 1개</summary>" in html and "<summary>근거 경로 1개</summary>" in html
+    assert "<h2>요구</h2>" not in html and "<h2>근거 경로</h2>" not in html
     assert 'rel="noreferrer noopener"' in html
 
 
@@ -323,6 +326,7 @@ def test_job_page_shows_site_info_and_full_body_before_ai_results(
     assert body.splitlines()[-1].strip() in page  # 본문을 자르지 않는다
     assert "GTFS 경험이 있나요?" in page and "500자 이내" in page
     assert page.index("사이트 정보") < page.index("공고 본문") < page.index("적합도")
+    assert "<h3>배경</h3>" in page  # 양식 표시를 제목으로 보인다(ADR-108)
 
 
 def test_inbox_row_links_to_the_original_listing(engine: Engine, settings: Settings) -> None:

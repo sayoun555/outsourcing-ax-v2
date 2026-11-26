@@ -8,6 +8,7 @@ from fastapi.templating import Jinja2Templates
 
 from oax.domain.proposal_text import body_text, paragraphs_of
 from oax.web import charts
+from oax.web.posting_view import posting_blocks
 
 SITE_LABELS = {"wishket": "위시켓", "freemoa": "프리모아"}
 
@@ -32,3 +33,4 @@ templates.env.globals["bar_share"] = charts.bar_share
 templates.env.globals["site_labels"] = SITE_LABELS
 templates.env.globals["paragraphs_of"] = paragraphs_of
 templates.env.globals["body_text"] = body_text
+templates.env.globals["posting_blocks"] = posting_blocks
