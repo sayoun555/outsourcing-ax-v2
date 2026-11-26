@@ -3547,3 +3547,17 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 다시 만들 때 고친 글을 덮어쓰기: 사람이 고친 글이 사라진다.
 
 **고칠 곳**: `src/oax/domain/job.py`, `src/oax/web/templates/job.html`, `tests/test_job_state.py` · `tests/test_web_actions.py`
+
+### ADR-107 AI 개발자가 팀을 나가 팀 구성 · AI 경력 사실을 고친다 — 2026-11-27 확정
+
+**배경**
+- 사용자: "AI개발자 나갔어", "팀을 나갔다고". 제안서가 "2년차 AI 개발자 포함 4명"을 쓰고 있었다(팀 구성 사실을 늘 근거에 넣으므로 모든 초안에 들어갔다, ADR-102).
+- 사용자: AI 사실 가운데 "1번(LLM 통합 · RAG)은 가능하고 논문수집 파이프라인도 했는데?"
+
+**결정**
+- team-composition: "4년차 프론트엔드 개발자, 4년차 백엔드 개발자, 4년차 프로덕트 디자이너로 구성된 3명". source_quote는 사실 은행의 옛 줄 그대로 두고 파일 주석에 고친 날과 이유를 적었다. 사실 은행(facts.md, 맥북) 15줄도 고쳐야 한다.
+- 남김: llm-rag(LLM 통합 · RAG), airflow-arxiv-pipeline(논문 수집 파이프라인).
+- 뺌(`reviewed: false`, 기록은 남김): lora-finetuning · stt-whisperx · computer-vision-yolo. 다시 쓰려면 true로 바꾼다.
+- 옛 팀 구성이 들어간 초안(3 · 6 · 10 · 25 · 26번)은 다시 만들었다(옛 초안은 기록에 남음).
+
+**고칠 곳**: `data/facts.yaml`(데이터, 커밋 안 함)
