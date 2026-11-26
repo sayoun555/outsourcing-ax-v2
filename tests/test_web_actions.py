@@ -269,12 +269,15 @@ def test_retry_on_a_job_that_did_not_fail_is_refused(engine: Engine, client: Tes
 # 제안서 수정
 
 
+BODY = "인사\n안녕하세요.\n\n예약 API를 납품했습니다."
+"""고정 제안서가 화면 한 칸에 보이는 글(body_text)."""
+
+
 def edit_form(**overrides: Any) -> dict[str, Any]:
     form: dict[str, Any] = {
         "proposal_id": 1,
         "proposal_version": 1,
-        "heading": ["인사", ""],
-        "paragraph": ["안녕하세요, 지원합니다.", "예약 API를 납품했습니다."],
+        "body": BODY.replace("안녕하세요.", "안녕하세요, 지원합니다."),
         "answer__q1": "네, 있습니다.",
     }
     return form | overrides
@@ -293,12 +296,12 @@ def test_edit_changes_texts_keeps_citations_and_audits_counts_only(
         assert proposal.version == 2
         assert proposal.sentences[0]["text"] == "안녕하세요, 지원합니다."
         assert proposal.sentences[0]["heading"] == "인사"
-        assert proposal.sentences[1]["fact_ids"] == ["a"]  # 고치지 않은 문단은 인용 그대로
+        assert proposal.sentences[1]["fact_ids"] == ["a"]  # 그대로인 문장은 인용 그대로
         assert proposal.custom_answers is not None
         assert proposal.custom_answers[0]["sentences"][0]["text"] == "네, 있습니다."
     (entry,) = audit(engine, job_id)
     assert entry.action == "PROPOSAL_EDIT"
-    assert entry.detail == {"proposal_id": 1, "changed_paragraphs": 2}
+    assert entry.detail == {"proposal_id": 1, "body_changed": True, "changed_answers": 1}
 
 
 def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None:
@@ -306,7 +309,7 @@ def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None
 
     client.post(
         f"/jobs/{job_id}/proposal",
-        data=edit_form(paragraph=["안녕하세요.", "  "]),
+        data=edit_form(body="인사\n안녕하세요.\n\n   "),
         headers=ORIGIN,
     )
 
@@ -320,9 +323,8 @@ def test_emptied_sentence_is_removed(engine: Engine, client: TestClient) -> None
     ("overrides", "message"),
     [
         ({"proposal_version": 7}, "다른 곳에서 제안서가 바뀌었다"),
-        ({"paragraph": ["하나뿐"], "heading": ["인사"]}, "문단 수가 화면과 다르다"),
         ({"answer__q1": ""}, "필수 질문의 답이 비었다"),
-        ({"paragraph": ["", ""]}, "모두 비었다"),
+        ({"body": "  \n\n  "}, "모두 비었다"),
     ],
 )
 def test_bad_edits_are_refused(
@@ -380,26 +382,45 @@ def test_invalid_registration_shows_the_reason_and_keeps_input(client: TestClien
     assert "남겨 둘 본문" in response.text
 
 
-def test_edited_paragraph_keeps_citations_of_unchanged_sentences(
+def test_one_box_edit_is_split_into_paragraphs_and_keeps_citations(
     engine: Engine, client: TestClient
 ) -> None:
-    """문단을 고치면 문장으로 다시 나누고, 원래 문장과 같은 것은 인용을 이어받는다(ADR-102)."""
+    """한 칸에서 고친 글을 문단 · 문장으로 다시 나누고, 원래 문장과 같은 것은 인용을 이어받는다
+    (ADR-102). 문단을 합치거나 새로 나눠도 된다."""
     job_id = add_job(engine, "DRAFTED", proposal=True)
-    edited = "예약 API를 납품했습니다. 일정은 협의하겠습니다."
-
-    client.post(
-        f"/jobs/{job_id}/proposal",
-        data=edit_form(paragraph=["안녕하세요.", edited]),
-        headers=ORIGIN,
+    body = (
+        "인사\n안녕하세요.\n\n"
+        "수행 경험\n예약 API를 납품했습니다. 일정은 협의하겠습니다.\n\n"
+        "감사합니다."
     )
+
+    client.post(f"/jobs/{job_id}/proposal", data=edit_form(body=body), headers=ORIGIN)
 
     with Session(engine) as session:
         sentences = session.scalars(select(Proposal)).one().sentences
-    assert [(s["text"], s["kind"], s["fact_ids"], s["paragraph"]) for s in sentences] == [
-        ("안녕하세요.", "general", [], 0),
-        ("예약 API를 납품했습니다.", "claim", ["a"], 1),
-        ("일정은 협의하겠습니다.", "general", [], 1),
+    assert [
+        (s["text"], s["kind"], s["fact_ids"], s["paragraph"], s.get("heading")) for s in sentences
+    ] == [
+        ("안녕하세요.", "general", [], 0, "인사"),
+        ("예약 API를 납품했습니다.", "claim", ["a"], 1, "수행 경험"),
+        ("일정은 협의하겠습니다.", "general", [], 1, None),
+        ("감사합니다.", "general", [], 2, None),
     ]
+
+
+def test_saving_the_same_body_changes_nothing(engine: Engine, client: TestClient) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+
+    client.post(
+        f"/jobs/{job_id}/proposal",
+        data=edit_form(body=BODY, answer__q1="네, 있습니다."),
+        headers=ORIGIN,
+    )
+
+    (entry,) = audit(engine, job_id)
+    assert entry.detail["body_changed"] is False
+    with Session(engine) as session:
+        assert session.scalars(select(Proposal)).one().sentences[1]["fact_ids"] == ["a"]
 
 
 def test_forms_render(engine: Engine, client: TestClient) -> None:
@@ -413,7 +434,8 @@ def test_forms_render(engine: Engine, client: TestClient) -> None:
     approval = client.get(f"/jobs/{add_job(engine, 'NEEDS_APPROVAL')}").text
     assert '<option value="short"' in approval
     assert 'name="answer__q1"' in detail
-    assert detail.count('name="paragraph"') == 2 and 'value="인사"' in detail
+    assert 'name="body"' in detail and "인사\n안녕하세요.\n\n예약 API를 납품했습니다." in detail
+    assert "fact-chip" not in detail  # 근거는 글 사이가 아니라 접힌 칸에 보인다
 
 
 def test_post_without_local_origin_is_refused(engine: Engine, client: TestClient) -> None:

@@ -75,3 +75,37 @@ def body_text(sentences: Sequence[Mapping[str, Any]]) -> str:
         lines.append(paragraph.text)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
+
+
+_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+_SENTENCE_TAIL = re.compile(r"([.!?。…]|다|요)$")
+MAX_HEADING_CHARS = 40
+"""소제목으로 보는 첫 줄의 최대 길이."""
+
+
+def parse_body(text: str) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
+    """화면 한 칸에서 고친 제안서 글을 (소제목, 문장들) 문단들로 나눈다. `body_text`의 반대다.
+
+    - 빈 줄이 문단을 나눈다.
+    - 문단의 첫 줄이 짧고(40자 이하) 문장 끝(. ! ? 다 요)으로 끝나지 않으면 소제목이다.
+    - 소제목만 있는 문단은 다음 문단의 소제목이다. 마지막에 남으면 문장으로 둔다.
+    - 마크다운 기호는 지운다(`plain_text`).
+    """
+    paragraphs: list[tuple[str | None, tuple[str, ...]]] = []
+    pending: str | None = None
+    for block in _BLANK_LINE.split(text.replace("\r\n", "\n")):
+        lines = [line for line in (plain_text(raw) for raw in block.split("\n")) if line]
+        if not lines:
+            continue
+        heading = None
+        if len(lines[0]) <= MAX_HEADING_CHARS and _SENTENCE_TAIL.search(lines[0]) is None:
+            heading, lines = lines[0], lines[1:]
+        if not lines:
+            pending = heading
+            continue
+        sentences = tuple(piece for line in lines for piece in split_sentences(line))
+        paragraphs.append((heading or pending, sentences))
+        pending = None
+    if pending is not None:
+        paragraphs.append((None, (pending,)))
+    return tuple(paragraphs)

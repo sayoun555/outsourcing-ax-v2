@@ -113,6 +113,8 @@ class PipelineContext:
     search: Callable[[str], Sequence[SearchHit]]
     """제안서 근거 검색. 실제는 검색 색인(ADR-049), 시험은 가짜다."""
     today: date
+    always_facts: tuple[str, ...] = ()
+    """공고와 상관없이 제안서 근거에 늘 넣는 사실 id(팀 구성 등, ADR-102)."""
 
 
 class LlmBudget:
@@ -443,7 +445,7 @@ def _draft_work(
     else:
         portfolios = tuple(pick.portfolio for pick in rule_picks)
     hits = context.search(search_query(title, requirements))
-    evidence, references = gather_evidence(fit, context.facts, hits)
+    evidence, references = gather_evidence(fit, context.facts, hits, always=context.always_facts)
     proposal_input = ProposalInput(
         title=title,
         body=body,

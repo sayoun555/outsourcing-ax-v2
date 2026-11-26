@@ -166,8 +166,7 @@ async def proposal(request: Request, job_id: int) -> Response:
         edited = EditedProposal(
             proposal_id=int(str(form["proposal_id"])),
             proposal_version=int(str(form["proposal_version"])),
-            paragraph_texts=[str(text) for text in form.getlist("paragraph")],
-            heading_texts=[str(text) for text in form.getlist("heading")],
+            body=str(form["body"]),
             answer_texts={
                 key.removeprefix(ANSWER_FIELD_PREFIX): str(form[key])
                 for key in form

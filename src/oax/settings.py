@@ -127,6 +127,8 @@ class Settings(BaseSettings):
     """AI 단계가 부르는 구독(ADR-095). 사용자가 직접 쓰는 Claude 구독을 앱이 나눠 쓰지 않게,
     어떤 AI를 쓸지 정할 때까지 gemini로 둔다. 바꾸면 다음 호출부터 그쪽을 부른다."""
     gemini_model: str = "gemini-3.8-flash-medium"
+    proposal_always_facts: tuple[str, ...] = ("team-composition",)
+    """제안서 근거에 늘 넣는 사실 id(ADR-102). 없거나 검수 안 된 id는 건너뛴다."""
     gemini_draft_model: str | None = None
     """초안 단계(제안서 · 커스텀 답변 · 포트폴리오 선택)만 쓸 모델(ADR-103). 비우면 gemini_model."""
     """`agy --model`에 넘기는 모델(`agy models`의 이름, 추론 정도가 이름에 붙는다)."""

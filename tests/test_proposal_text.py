@@ -1,7 +1,13 @@
 """제안서 문단(ADR-102): 문단 묶기 · 제출 본문 · 마크다운 지우기 · 문장 나누기."""
 
 from oax.domain.cited_text import mentions_experience
-from oax.domain.proposal_text import body_text, paragraphs_of, plain_text, split_sentences
+from oax.domain.proposal_text import (
+    body_text,
+    paragraphs_of,
+    parse_body,
+    plain_text,
+    split_sentences,
+)
 from oax.domain.text import contains_url
 
 
@@ -66,3 +72,17 @@ def test_web_addresses_are_found() -> None:
     assert contains_url("github.com/me/booking 을 참고해 주세요.")
     assert not contains_url("Next.js와 Node.js로 만들겠습니다.")
     assert not contains_url("예산은 1.5배입니다.")
+
+
+def test_one_box_text_is_parsed_back_into_paragraphs() -> None:
+    sentences = [s("안녕하세요.", 0, "인사"), s("지원합니다.", 0), s("경험이 맞습니다.", 1)]
+    assert parse_body(body_text(sentences)) == (
+        ("인사", ("안녕하세요.", "지원합니다.")),
+        (None, ("경험이 맞습니다.",)),
+    )
+    # 소제목만 있는 문단은 다음 문단의 소제목, 마크다운 기호는 지운다, 마지막에 남은 짧은 줄은 문장.
+    assert parse_body("## 수행 방안\n\n기본안을 먼저 하겠습니다.\n\n\n일정 협의") == (
+        ("수행 방안", ("기본안을 먼저 하겠습니다.",)),
+        (None, ("일정 협의",)),
+    )
+    assert parse_body("   \n\n ") == ()

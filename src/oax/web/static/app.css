@@ -439,3 +439,8 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 .para-edit textarea { width: 100%; line-height: 1.7; resize: vertical; }
 .proposal-text h3 { font-size: 17px; font-weight: 700; margin: 18px 0 6px; }
 .proposal-text p { line-height: 1.8; margin: 0 0 12px; }
+
+/* 제안서 한 칸 편집(ADR-102): 사이트에 내는 글 그대로 */
+.proposal-body { width: 100%; font: inherit; line-height: 1.7; padding: 12px; box-sizing: border-box; }
+.cited { margin-top: 8px; }
+.cited summary { cursor: pointer; color: var(--muted, #666); }

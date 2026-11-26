@@ -74,6 +74,8 @@ SYSTEM_PROMPT = "\n".join(
         "[템플릿]의 구성 순서대로 문단을 나눈다(예: 인사와 이해한 내용 → 수행 방안 → 관련 경험 → "
         "일정 · 마무리). 템플릿의 소제목은 heading에 기호 없이 적는다.",
         "한 문단의 문장들은 앞 문장을 받아 이어지게 쓴다. 문장마다 따로 노는 목록처럼 쓰지 않는다.",
+        "지원자는 팀이다. 주어는 '저희'로 쓰고('저는'으로 쓰지 않는다), [경력 사실]에 팀 구성이 "
+        "있으면 관련 경험 문단에서 구성원(직군 · 연차)을 빠짐없이 한 번 밝힌다.",
         "공고가 기술 스택을 정했으면 그 스택으로 쓴다. 정하지 않았으면 [경력 사실]의 주력 스택 "
         "가운데 쓸 수 있는 것을 선택지로 함께 밝히고(예: 백엔드는 Java · Spring Boot와 Nest.js "
         "모두 가능), 공고 성격에 맞는 쪽을 이유와 함께 권한다(결제 · 정산 · 대량 거래 · 기업 "
@@ -146,11 +148,17 @@ class ProposalDraft:
 
 
 def gather_evidence(
-    fit: OntologyFit, facts: FactGraph, hits: Sequence[SearchHit]
+    fit: OntologyFit,
+    facts: FactGraph,
+    hits: Sequence[SearchHit],
+    *,
+    always: Sequence[str] = (),
 ) -> tuple[tuple[Fact, ...], tuple[str, ...]]:
-    """(근거 사실, 참고 제안서 글). 경로의 사실이 먼저, 검색의 사실이 그 뒤다. 검수된 사실만."""
+    """(근거 사실, 참고 제안서 글). 늘 넣는 사실(팀 구성 등)이 먼저, 경로의 사실, 검색의 사실
+    차례다. 검수된 사실만. 팀 구성이 경로 · 검색에 안 걸려 제안서에서 빠지던 것을 막는다
+    (ADR-102)."""
     reviewed = {fact.id: fact for fact in facts.reviewed_facts}
-    ordered_ids = [path.fact_id for path in fit.paths]
+    ordered_ids = [*always, *(path.fact_id for path in fit.paths)]
     ordered_ids += [
         fact_id
         for hit in hits

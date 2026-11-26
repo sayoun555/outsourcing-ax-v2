@@ -231,17 +231,19 @@
   {% if detail.proposal %}
   {% set proposal = detail.proposal %}
   {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
-  <p class="muted">문단 단위로 고친다. 경력을 말하는 문장의 근거 사실은 아래 표시로 남는다(ADR-102).</p>
+  {% set body = body_text(proposal.sentences) %}
+  <p class="muted">사이트에 내는 글 그대로다. 문단은 빈 줄로 나누고, 문단 첫 줄을 짧게(마침표 없이) 쓰면 소제목이 된다.</p>
   <form method="post" action="/jobs/{{ job.id }}/proposal" data-proposal-form>
     <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
     <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
-    {% for para in paras %}
-    <div class="para-edit">
-      <input class="para-heading" type="text" name="heading" value="{{ para.heading or '' }}" placeholder="소제목(없으면 비워 둔다)" aria-label="문단 {{ loop.index }} 소제목">
-      <textarea name="paragraph" rows="{{ [3, (para.text | length) // 60 + 2] | max }}" aria-label="문단 {{ loop.index }}">{{ para.text }}</textarea>
-      {% if para.fact_ids %}<div class="chips">{% for fact_id in para.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<span class="tag mono fact-chip" title="{{ fact.text if fact else '' }}">{{ fact_id }}</span>{% endfor %}</div>{% endif %}
-    </div>
-    {% endfor %}
+    <textarea class="proposal-body" name="body" rows="{{ [14, (body | length) // 50 + paras | length * 3] | max }}" aria-label="제안서">{{ body }}</textarea>
+    {% set cited = proposal.sentences | selectattr('kind', 'equalto', 'claim') | list %}
+    {% if cited %}
+    <details class="cited">
+      <summary>경력 문장의 근거 {{ cited | length }}개</summary>
+      <ul class="list">{% for sentence in cited %}<li>{{ sentence.text }}{% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<p class="sub">← {{ fact.text if fact else fact_id }}</p>{% endfor %}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
     {% for answer in proposal.custom_answers or [] %}
     {% set answer_text = answer.sentences | map(attribute='text') | join(' ') %}
     <div class="para-edit">
@@ -255,7 +257,7 @@
   <div class="proposal-text">
     {% for para in paras %}
     {% if para.heading %}<h3>{{ para.heading }}</h3>{% endif %}
-    <p>{{ para.text }} {% for fact_id in para.fact_ids %}<span class="tag mono fact-chip">{{ fact_id }}</span>{% endfor %}</p>
+    <p>{{ para.text }}</p>
     {% endfor %}
   </div>
   {% endif %}

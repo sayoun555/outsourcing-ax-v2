@@ -11,6 +11,7 @@
 - 감사 로그에는 글을 넣지 않는다. 고친 문장 수 · 고른 포트폴리오 id · 템플릿 이름만 둔다(S9).
 """
 
+from collections import defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from oax.application.job_records import job_state, store_state
 from oax.application.templates import TemplateError, TemplateStore
 from oax.domain.job import Actor, JobStatus, TransitionNotAllowedError
-from oax.domain.proposal_text import paragraphs_of, split_sentences
+from oax.domain.proposal_text import body_text, parse_body, split_sentences
 from oax.infrastructure.db.models import AuditLogEntry, Job, Proposal
 
 DRAFT_REQUEST_ACTION = "DRAFT_REQUEST"
@@ -47,15 +48,14 @@ class VersionConflictError(ActionRefusedError):
 
 @dataclass(frozen=True)
 class EditedProposal:
-    """화면에서 문단 단위로 고친 제안서(ADR-102). 고치지 않은 문단은 문장 · 인용이 그대로다. 고친
-    문단은 문장으로 다시 나누고, 원래 있던 문장과 같은 문장만 종류 · 인용을 이어받는다. 빈 문단은
-    지운다."""
+    """화면의 한 칸에서 고친 제안서(ADR-102). 빈 줄이 문단을, 문단의 짧은 첫 줄이 소제목을 나눈다
+    (`parse_body`). 문장으로 다시 나눠, 원래 있던 문장과 글이 같은 문장은 종류 · 인용을 이어받는다.
+    새 문장은 사람이 쓴 일반 문장(인용 없음)이다."""
 
     proposal_id: int
     proposal_version: int
-    paragraph_texts: Sequence[str]
-    heading_texts: Sequence[str]
-    """문단마다 소제목(빈 글이면 소제목 없음). paragraph_texts와 개수가 같다."""
+    body: str
+    """제안서 전체 글(화면에 보인 `body_text` 꼴)."""
     answer_texts: Mapping[str, str]
     """커스텀 질문 field_name → 그 답 글(한 칸)."""
 
@@ -197,31 +197,15 @@ def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None
         raise ActionRefusedError("이 공고의 제안서가 아니다")
     if proposal.version != edited.proposal_version:
         raise VersionConflictError("다른 곳에서 제안서가 바뀌었다. 새로고침한 뒤 다시 한다")
-    paragraphs = paragraphs_of(proposal.sentences)
-    if len(edited.paragraph_texts) != len(paragraphs) or len(edited.heading_texts) != len(
-        paragraphs
-    ):
-        raise VersionConflictError("제안서의 문단 수가 화면과 다르다. 새로고침한 뒤 다시 한다")
-    sentences: list[dict[str, Any]] = []
-    changed = 0
-    for paragraph, text, heading in zip(
-        paragraphs, edited.paragraph_texts, edited.heading_texts, strict=True
-    ):
-        new_heading = " ".join(heading.split()) or None
-        pieces = _edited_paragraph(paragraph.sentences, text)
-        if pieces != [dict(s) for s in paragraph.sentences] or new_heading != paragraph.heading:
-            changed += 1
-        if not pieces:
-            continue
-        number = len({s["paragraph"] for s in sentences})
-        for index, piece in enumerate(pieces):
-            piece.pop("heading", None)
-            piece["paragraph"] = number
-            if index == 0 and new_heading:
-                piece["heading"] = new_heading
-            sentences.append(piece)
+    body_changed = parse_body(edited.body) != parse_body(body_text(proposal.sentences))
+    sentences = (
+        _edited_body(proposal.sentences, edited.body)
+        if body_changed
+        else [dict(s) for s in proposal.sentences]
+    )
     if not sentences:
         raise ActionRefusedError("제안서가 모두 비었다. 지우려면 거절한다")
+    changed_answers = 0
     answers = []
     for answer in proposal.custom_answers or []:
         original_text = " ".join(str(s["text"]) for s in answer["sentences"])
@@ -230,7 +214,7 @@ def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None
         if answer["required"] and not answer_sentences:
             raise ActionRefusedError(f"필수 질문의 답이 비었다: {answer['label']}")
         if answer_sentences != [dict(s) for s in answer["sentences"]]:
-            changed += 1
+            changed_answers += 1
         answers.append({**answer, "sentences": answer_sentences})
     proposal.sentences = sentences
     proposal.custom_answers = answers
@@ -239,9 +223,35 @@ def edit_proposal(session: Session, job_id: int, edited: EditedProposal) -> None
             job_id=job_id,
             actor=Actor.HUMAN,
             action=PROPOSAL_EDIT_ACTION,
-            detail={"proposal_id": proposal.id, "changed_paragraphs": changed},
+            detail={
+                "proposal_id": proposal.id,
+                "body_changed": body_changed,
+                "changed_answers": changed_answers,
+            },
         )
     )
+
+
+def _edited_body(original: Sequence[Mapping[str, Any]], body: str) -> list[dict[str, Any]]:
+    """고친 전체 글을 문단 번호 · 소제목이 붙은 문장 dict들로. 원래 있던 문장과 글이 같은 문장은
+    (같은 글이 여러 번이면 차례대로 하나씩) 종류 · 인용을 이어받는다."""
+    pool: dict[str, deque[Mapping[str, Any]]] = defaultdict(deque)
+    for sentence in original:
+        pool[str(sentence["text"])].append(sentence)
+    result: list[dict[str, Any]] = []
+    for number, (heading, texts) in enumerate(parse_body(body)):
+        for index, text in enumerate(texts):
+            base = pool[text].popleft() if pool[text] else None
+            piece: dict[str, Any] = {
+                "text": text,
+                "kind": str(base["kind"]) if base else "general",
+                "fact_ids": list(base["fact_ids"]) if base else [],
+                "paragraph": number,
+            }
+            if index == 0 and heading:
+                piece["heading"] = heading
+            result.append(piece)
+    return result
 
 
 def _edited_paragraph(original: Sequence[Mapping[str, Any]], text: str) -> list[dict[str, Any]]:

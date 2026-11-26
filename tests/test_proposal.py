@@ -337,3 +337,13 @@ def test_record_keeps_the_ai_portfolio_choice_in_order(engine: Engine) -> None:
         ]
         detail = session.scalars(select(AuditLogEntry)).one().detail
         assert "BLE 앱 경험" not in str(detail)
+
+
+def test_always_facts_come_first_in_the_evidence() -> None:
+    """팀 구성처럼 공고 경로 · 검색에 안 걸리는 사실도 늘 근거에 든다(ADR-102)."""
+    from oax.application.proposal import gather_evidence
+    from oax.domain.fit import OntologyFit
+
+    evidence, _ = gather_evidence(OntologyFit(()), FACTS, (), always=("booking-api", "없는-사실"))
+
+    assert [fact.id for fact in evidence] == ["booking-api"]
