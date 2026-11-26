@@ -426,3 +426,9 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 }
 .seg::-webkit-scrollbar { display: none; }
 .seg a { flex: none; white-space: nowrap; }
+
+/* 결재함: 지금 정렬 기준인 칸을 굵게(ADR-099). 금액 · 등록 칸이 줄바꿈되지 않게 한다. */
+.list-table th.sorted, .list-table td.sorted { font-weight: 600; color: var(--text-primary); }
+.list-table th.sorted::after { content: " ↓"; color: var(--text-muted); }
+.list-table th.sorted[aria-sort="ascending"]::after { content: " ↑"; }
+.list-table td.num, .list-table td[data-label="상태"] { white-space: nowrap; }

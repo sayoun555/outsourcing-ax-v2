@@ -14,7 +14,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
@@ -128,6 +128,12 @@ class InboxRow:
     summary: str | None
     failure_reason: str | None
     url: str | None = None
+    budget_won: int | None = None
+    """금액(원). 금액 높은순이 쓰는 값과 같다. 못 읽었으면 None이고 price_text를 보인다."""
+    price_text: str | None = None
+    """사이트에 적힌 금액 글 그대로(예: "협의 후 결정")."""
+    registered_on: date | None = None
+    """우리가 공고를 넣은 날(한국 시각). 최근 등록순이 이 순서다."""
     """사이트 원문 주소(수집한 공고). 결재함에서 바로 연다."""
 
 
@@ -272,6 +278,9 @@ def load_inbox(
             summary=job.summary,
             failure_reason=job.failure_reason if job.status == JobStatus.FAILED else None,
             url=job.url,
+            budget_won=budgets[job.id],
+            price_text=_text(_meta(job).get("price_text")),
+            registered_on=_local_date(job.created_at),
         )
         for job in jobs
     )
@@ -298,6 +307,19 @@ def load_inbox(
         tab_total=len(candidates),
         categories=categories,
     )
+
+
+def _text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _local_date(moment: datetime | None) -> date | None:
+    """DB 시각(UTC, 시간대 표시 없음)을 이 기계의 날짜로(컨테이너는 Asia/Seoul)."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=UTC).astimezone().date()
 
 
 def _meta(job: Job) -> Mapping[str, Any]:

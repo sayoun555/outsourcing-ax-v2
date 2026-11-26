@@ -226,3 +226,27 @@ def test_process_button(engine: Engine, tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_buttons_need_the_same_origin(engine: Engine, tmp_path: Path) -> None:
     assert client(engine, tmp_path).post("/process").status_code == 403
+
+
+def test_rows_show_price_and_registration_and_mark_the_sorted_column(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """정렬 기준(금액 · 등록)이 결재함에 보여야 정렬이 된 줄 안다(ADR-099)."""
+    seed(engine)
+    add(engine, 9, title="협의 공고", meta={"price_text": "협의 후 결정"})
+
+    by_price = client(engine, tmp_path).get("/inbox?sort=price").text
+    by_latest = client(engine, tmp_path).get("/inbox?sort=latest").text
+
+    assert "1,500만 원" in by_price and "협의 후 결정" in by_price
+    assert 'aria-sort="descending">금액</th>' in by_price
+    assert 'aria-sort="descending">등록</th>' in by_latest
+    assert 'data-label="등록">' in by_latest and 'data-label="등록">-' not in by_latest
+
+
+def test_choosing_a_filter_or_sort_applies_it_right_away(engine: Engine, tmp_path: Path) -> None:
+    page = client(engine, tmp_path).get("/inbox").text
+    script = (Path(__file__).parents[1] / "src/oax/web/static/forms.js").read_text(encoding="utf-8")
+
+    assert "data-auto-submit" in page
+    assert "form[data-auto-submit] select" in script and "requestSubmit" in script

@@ -3370,3 +3370,18 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - **파티셔닝은 하지 않는다.** SQLite에는 파티셔닝이 없고, 해에 5천 건 규모에서는 이득이 없다. 몇만 건을 넘겨 "끝남" 탭이 느려지면 다음 차례는 거르기 · 정렬 · 자르기를 SQL로 옮기는 것(LIMIT/OFFSET, 예산은 숫자 열로)이다. 그래도 모자라면 그때 PostgreSQL과 파티셔닝을 본다. 60일 정리(ADR-086)가 오래된 본문을 비워 표도 가볍게 둔다.
 
 **고칠 곳**: `src/oax/infrastructure/collectors/wishket.py`(`_shows_list_page`), `src/oax/application/inbox.py`(`defer(Job.body)`), `models.py`(`Job.status` index) + 이관 `b2d6f0a4c8e1`, `tests/test_collect_wishket.py`
+
+### ADR-099 결재함: 선택칸은 바꾸면 곧바로 적용, 금액 · 등록 칸을 보이고 정렬 기준 칸을 표시한다 — 2026-11-26 확정
+
+**배경**
+- 사용자: "필터에 금액 높은순 적합도 최근 등록이 있는데 이거 응답이 없는데? 애초에 결재함에서 이 데이터가 보이지도 않고".
+- 거르기 · 정렬 선택칸은 고른 뒤 "거르기" 단추를 눌러야 적용됐다(GET 폼). 고르는 것만으로는 아무 일도 없어 고장으로 보였다.
+- 결재함 표에 금액 · 등록일 칸이 없었다. 금액 높은순 · 최근 등록순으로 바꿔도 무엇이 기준인지 볼 수 없었다.
+
+**결정**
+- 거르기 폼(`data-auto-submit`)의 선택칸은 바꾸면 곧바로 제출한다(`forms.js`, `requestSubmit`). 검색어는 엔터나 "거르기" 단추로(글자마다 새로 부르지 않게). 스크립트가 없어도 단추로 된다.
+- 표에 **금액**(금액 높은순과 같은 값, 만 원 · 억 원. 못 읽었으면 사이트 글 그대로, 예: "협의 후 결정")과 **등록**(우리가 공고를 넣은 날, 최근 등록순의 기준) 칸을 더한다. 휴대폰에서는 이름표와 함께 한 줄에 보인다.
+- 지금 정렬 기준인 칸은 머리글에 ↓ · ↑, 칸 글을 굵게 한다(`aria-sort`). 적합도 높은순은 적합도(온톨로지) 칸이다.
+- 확인: 운영 DB 사본으로 띄운 화면에서 정렬을 고르자 곧바로 바뀌었고, 금액 1,500만 원 → … → 협의 후 결정 순으로 보였다(데스크톱 · 390px).
+
+**고칠 곳**: `src/oax/application/inbox.py`(`InboxRow.budget_won` · `price_text` · `registered_on`), `templates/inbox.html`, `static/forms.js`, `static/app.css`, `tests/test_inbox_filters.py`

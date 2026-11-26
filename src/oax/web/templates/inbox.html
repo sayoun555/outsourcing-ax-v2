@@ -26,7 +26,7 @@
   </div>
 </nav>
 
-<form class="toolbar filters" method="get" action="/inbox" role="search" aria-label="거르기">
+<form class="toolbar filters" method="get" action="/inbox" role="search" aria-label="거르기" data-auto-submit>
   <input type="hidden" name="tab" value="{{ listing.tab }}">
   <label class="field">사이트
     <select name="site">
@@ -66,13 +66,16 @@
 {% else %}
 <section class="card flush">
   <table class="table list-table">
+    {% set by = listing.sort %}
     <thead>
       <tr>
         <th scope="col">공고</th>
         <th scope="col">상태</th>
-        <th scope="col" class="num">마감</th>
-        <th scope="col" class="num">적합도</th>
+        <th scope="col" class="num{% if by == 'price' %} sorted{% endif %}" {% if by == 'price' %}aria-sort="descending"{% endif %}>금액</th>
+        <th scope="col" class="num{% if by == 'deadline' %} sorted{% endif %}" {% if by == 'deadline' %}aria-sort="ascending"{% endif %}>마감</th>
+        <th scope="col" class="num{% if by == 'score' %} sorted{% endif %}" {% if by == 'score' %}aria-sort="descending"{% endif %}>적합도</th>
         <th scope="col" class="num">v1 점수</th>
+        <th scope="col" class="num{% if by == 'latest' %} sorted{% endif %}" {% if by == 'latest' %}aria-sort="descending"{% endif %}>등록</th>
       </tr>
     </thead>
     <tbody>
@@ -89,9 +92,11 @@
           {% if row.failure_reason %}<p class="row-note">{{ row.failure_reason }}</p>{% endif %}
         </td>
         <td class="cell-meta" data-label="상태">{{ status_labels.get(row.status, row.status) }}</td>
-        <td class="num cell-meta" data-label="마감">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
-        <td class="num cell-meta" data-label="적합도">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
+        <td class="num cell-meta{% if by == 'price' %} sorted{% endif %}" data-label="금액">{% if row.budget_won is not none %}{{ row.budget_won | won }}{% elif row.price_text %}{{ row.price_text }}{% else %}-{% endif %}</td>
+        <td class="num cell-meta{% if by == 'deadline' %} sorted{% endif %}" data-label="마감">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
+        <td class="num cell-meta{% if by == 'score' %} sorted{% endif %}" data-label="적합도">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
         <td class="num cell-meta" data-label="v1">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
+        <td class="num cell-meta{% if by == 'latest' %} sorted{% endif %}" data-label="등록">{% if row.registered_on %}{{ row.registered_on.strftime('%m.%d') }}{% else %}-{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

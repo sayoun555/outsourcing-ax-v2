@@ -31,3 +31,12 @@ document.addEventListener("click", (event) => {
     history.back();
   }
 });
+
+// 결재함 거르기 · 정렬(ADR-099): 선택칸을 바꾸면 곧바로 적용한다. "거르기" 단추를 따로 누르지
+// 않아도 된다. 검색어 칸은 엔터나 단추로 적용한다(글자마다 새로 불러오지 않게).
+document.addEventListener("change", (event) => {
+  const select = event.target.closest("form[data-auto-submit] select");
+  if (!select) return;
+  if (select.form.requestSubmit) select.form.requestSubmit();
+  else select.form.submit();
+});
