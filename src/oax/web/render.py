@@ -1,6 +1,7 @@
 """템플릿 환경(D2): 라우터들이 함께 쓰는 Jinja2 설정과 필터."""
 
 import hashlib
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
@@ -28,6 +29,16 @@ def asset(path: str) -> str:
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["asset"] = asset
 templates.env.filters["won"] = charts.format_won
+
+
+def local_time(moment: datetime | None, pattern: str = "%Y-%m-%d %H:%M") -> str:
+    """DB 시각(UTC, 시간대 표시 없음)을 이 기계의 시각(컨테이너는 Asia/Seoul) 글로."""
+    if moment is None:
+        return ""
+    return moment.replace(tzinfo=UTC).astimezone().strftime(pattern)
+
+
+templates.env.filters["local_time"] = local_time
 templates.env.globals["column_path"] = charts.column_path
 templates.env.globals["bar_share"] = charts.bar_share
 templates.env.globals["site_labels"] = SITE_LABELS

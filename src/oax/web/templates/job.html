@@ -148,11 +148,14 @@
 
 {% if job.status == 'APPLY' %}
 <section class="card" id="apply">
-  <header class="card-head"><h2>지원 기록</h2>{% if detail.application %}<span class="card-meta">{{ modes.get(detail.application.submit_mode, detail.application.submit_mode) }} · {{ detail.application.submitted_at.strftime('%Y-%m-%d') }}</span>{% endif %}</header>
+  <header class="card-head"><h2>지원 기록</h2></header>
   {% if detail.application %}
   {% set application = detail.application %}
+  {# 사용자: "결국 이거 제출 됐다는 소리야 안 됐다는 소리야" — 제출됐는지를 먼저 한 줄로 쓴다. #}
+  <p class="notice">{{ site_labels.get(job.site, job.site) }}에 제출됨 · {{ application.submitted_at | local_time }} · {{ modes.get(application.submit_mode, application.submit_mode) }}</p>
   <form class="form" method="post" action="/applications/{{ application.id }}/result">
     <input type="hidden" name="version" value="{{ application.version }}">
+    <p class="muted">클라이언트 결과: 답이 오면(미팅 · 수주 · 탈락 · 응답 없음) 골라서 저장한다. 그때까지는 "결과 대기"다.</p>
     <div class="button-row">
       <select name="result" aria-label="결과">
         {% for key, label in results.items() %}<option value="{{ key }}" {% if key == application.result %}selected{% endif %}>{{ label }}</option>{% endfor %}

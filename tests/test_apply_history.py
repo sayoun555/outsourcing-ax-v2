@@ -258,6 +258,11 @@ def test_self_submission_and_result_through_the_screen(engine: Engine, client: T
 
     assert first.status_code == 303
     assert again.status_code == 409 and "두 번 제출하지 않는다" in again.text
+    # 제출됐는지를 먼저 한 줄로 쓰고, 결과는 "결과 대기"에서 시작한다(사용자: "제출 됐다는 소리야
+    # 안 됐다는 소리야").
+    page = client.get(f"/jobs/{job_id}").text
+    assert "위시켓에 제출됨 · " in page and "사이트에서 직접" in page
+    assert "selected>결과 대기</option>" in page
     with Session(engine) as session:
         application_id = session.scalars(select(Application.id)).one()
 

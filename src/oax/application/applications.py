@@ -31,7 +31,7 @@ SUBMIT_MODES: Mapping[str, str] = {
     "self": "사이트에서 직접",
 }
 RESULTS: Mapping[str, str] = {
-    "submitted": "제출함",
+    "submitted": "결과 대기",
     "meeting": "미팅",
     "won": "수주",
     "lost": "탈락",
