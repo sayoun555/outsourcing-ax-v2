@@ -422,3 +422,63 @@ def test_wishket_open_detail_is_not_closed_by_deadline_label() -> None:
 
     assert WishketParser().closed_reason(html, today=TODAY) is None
     assert JobStatus.OVER.is_final
+
+
+# 다시 시작(ADR-114): 배포할 때마다 곧바로 다시 수집하지 않는다
+
+
+def test_a_restart_keeps_the_site_tasks_on_their_last_successful_interval(
+    tmp_path: Path,
+) -> None:
+    from oax.application.scheduler import SchedulerStatus
+
+    started = datetime(2026, 11, 24, 9, 0)
+    clock = Clock(started)
+    calls: list[str] = []
+    tasks = [
+        Task(
+            "wishket 수집",
+            timedelta(hours=6),
+            lambda: calls.append("수집") or "새 공고 0",
+            group="wishket",
+        ),
+        Task(
+            "wishket 마감 확인",
+            timedelta(hours=1),
+            lambda: calls.append("마감") or "확인 0",
+            group="wishket",
+        ),
+        Task("처리", timedelta(minutes=30), lambda: calls.append("처리") or "옮긴 전이 0"),
+    ]
+    previous = SchedulerStatus(
+        started - timedelta(hours=2),
+        last={
+            "wishket 수집": (True, "새 공고 0", started - timedelta(minutes=20)),
+            "wishket 마감 확인": (
+                False,
+                "위시켓 로그인에 실패했다",
+                started - timedelta(minutes=5),
+            ),
+        },
+    )
+    scheduler = Scheduler(tasks, tmp_path / "run.lock", clock)
+
+    resumed = scheduler.resume(previous)
+    first = scheduler.run_due()
+    clock.now = started + timedelta(hours=5, minutes=41)
+    later = scheduler.run_due()
+
+    # 수집은 20분 전에 성공했다: 남은 5시간 40분 뒤에 돈다. 마감 확인은 지난번이 실패라 곧바로,
+    # 처리는 사이트에 가지 않아 곧바로 돈다.
+    assert resumed == {"wishket 수집": started + timedelta(hours=5, minutes=40)}
+    assert [r.name for r in first] == ["wishket 마감 확인", "처리"]
+    assert "wishket 수집" in [r.name for r in later]
+    assert calls[:2] == ["마감", "처리"]
+
+
+def test_without_a_previous_status_every_task_runs_at_once(tmp_path: Path) -> None:
+    tasks = [Task("wishket 수집", timedelta(hours=6), lambda: "새 공고 0", group="wishket")]
+    scheduler = Scheduler(tasks, tmp_path / "run.lock", Clock(datetime(2026, 11, 24, 9, 0)))
+
+    assert scheduler.resume(None) == {}
+    assert [r.name for r in scheduler.run_due()] == ["wishket 수집"]

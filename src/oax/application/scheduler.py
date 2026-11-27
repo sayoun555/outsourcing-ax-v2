@@ -138,8 +138,26 @@ class Scheduler:
     _paused: set[str] = field(default_factory=set)
     """로그인 실패로 멈춘 묶음. 다시 시작할 때까지 돌지 않는다."""
 
+    def resume(self, previous: "SchedulerStatus | None") -> dict[str, datetime]:
+        """다시 시작할 때 사이트에 가는 일(묶음이 있는 일: 수집 · 마감 확인)은 지난번에 **성공한**
+        시각부터 주기를 잇는다. 배포할 때마다 곧바로 다시 수집해 하루에 7번 돈 적이 있다(사이트에
+        자동화로 보일 위험, ADR-114). 지난번이 실패였으면(로그인 실패 뒤 비밀번호를 고치고 다시
+        시작했을 수 있다) 곧바로 돈다. 처리 · 정리는 사이트에 가지 않아 늘 곧바로 돈다.
+        이어 받은 다음 시각들을 돌려준다(화면 · 시험용)."""
+        if previous is None:
+            return {}
+        resumed = {}
+        for task in self.tasks:
+            if task.group is None or task.name not in previous.last:
+                continue
+            ok, _line, at = previous.last[task.name]
+            if ok:
+                resumed[task.name] = at + task.every
+        self._next_run.update(resumed)
+        return resumed
+
     def run_due(self) -> list[TaskResult]:
-        """때가 된 일을 차례로 돈다. 처음 부르면 모든 일을 돈다."""
+        """때가 된 일을 차례로 돈다. 처음 부르면(이어 받은 일 말고) 모든 일을 돈다."""
         results = []
         for task in self.tasks:
             if task.group is not None and task.group in self._paused:
