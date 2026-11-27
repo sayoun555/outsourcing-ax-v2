@@ -65,11 +65,11 @@
     }
     panel.append(el("h3", "bell-head", "알림"));
     if (!data.items.length) {
-      panel.append(el("p", "muted", "초안이 끝나면 여기에 알린다."));
+      panel.append(el("p", "muted", "초안 · 지원이 끝나면 여기에 알린다."));
     } else {
       const list = el("ul", "bell-list");
       for (const entry of data.items) {
-        const link = el("a", `bell-item${entry.unread ? " unread" : ""}${entry.kind === "draft_failed" ? " failed" : ""}`);
+        const link = el("a", `bell-item${entry.unread ? " unread" : ""}${entry.kind.endsWith("_failed") ? " failed" : ""}`);
         link.href = entry.url;
         link.append(
           el("span", "bell-title", entry.title),
@@ -93,7 +93,7 @@
 
   const showToast = (entry, more) => {
     if (!toastArea) return;
-    const toast = el("div", `toast${entry.kind === "draft_failed" ? " failed" : ""}`);
+    const toast = el("div", `toast${entry.kind.endsWith("_failed") ? " failed" : ""}`);
     const link = el("a", "toast-link");
     link.href = entry.url;
     link.append(el("strong", "", entry.label), el("span", "toast-title", entry.title));

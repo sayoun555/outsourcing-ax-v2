@@ -147,7 +147,7 @@
 {% endif %}
 
 {% if job.status == 'APPLY' %}
-<section class="card">
+<section class="card" id="apply">
   <header class="card-head"><h2>지원 기록</h2>{% if detail.application %}<span class="card-meta">{{ modes.get(detail.application.submit_mode, detail.application.submit_mode) }} · {{ detail.application.submitted_at.strftime('%Y-%m-%d') }}</span>{% endif %}</header>
   {% if detail.application %}
   {% set application = detail.application %}

@@ -1,4 +1,4 @@
-"""상단 알림(ADR-110): 초안이 끝나거나 실패하면 알리고, 지금 만드는 초안을 보인다.
+"""상단 알림(ADR-110): 초안 · 자동 지원이 끝나거나 실패하면 알리고, 지금 만드는 초안을 보인다.
 
 사용자: "상단에 알림 넣고 초안이 완성되면 알림 오게", "그걸 누르면 초안 작성한 페이지로", "밖에서는
 초안 상태를 못보네".
@@ -8,6 +8,8 @@
 - 읽음은 사람마다 "마지막으로 본 기록 id" 하나다(`notification_reads`). 처음 보는 사람은 그때까지의
   알림을 모두 읽은 것으로 보고, 그 자리를 그때 저장한다(`start_reading`). 운영 DB로 재 보니 하루치만
   세어도 21개가 한꺼번에 떴다(초안을 여러 번 다시 만든 날). 목록에는 그대로 보인다.
+- 자동 지원 한 번(AUTO_APPLY 기록)도 알린다: 제출 · 이미 지원돼 있음 = "지원 완료", 그 밖 = "지원
+  실패"(사용자: "지원이 끝나면 알림도 와야 하고", ADR-117). 누르면 공고의 지원 기록 칸(#apply)으로.
 """
 
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from oax.application.auto_apply import APPLY_ATTEMPT_ACTION, OutcomeKind
 from oax.application.inbox import display_title
 from oax.domain.job import Actor, JobStatus
 from oax.infrastructure.db.models import AuditLogEntry, Job, NotificationRead
@@ -26,7 +29,13 @@ LOCAL_READER = "local"
 ITEM_LIMIT = 20
 DRAFT_STATUSES = (JobStatus.DRAFT_REQUESTED, JobStatus.AUTO_DRAFT)
 
-KIND_LABELS = {"draft_done": "초안 완료", "draft_failed": "초안 실패"}
+KIND_LABELS = {
+    "draft_done": "초안 완료",
+    "draft_failed": "초안 실패",
+    "apply_done": "지원 완료",
+    "apply_failed": "지원 실패",
+}
+APPLIED_OUTCOMES = frozenset({str(OutcomeKind.SUBMITTED), str(OutcomeKind.ALREADY_APPLIED)})
 
 
 @dataclass(frozen=True)
@@ -45,7 +54,8 @@ class NotificationItem:
 
     @property
     def url(self) -> str:
-        return f"/jobs/{self.job_id}#proposal"
+        anchor = "apply" if self.kind.startswith("apply") else "proposal"
+        return f"/jobs/{self.job_id}#{anchor}"
 
 
 @dataclass(frozen=True)
@@ -64,12 +74,14 @@ class Notifications:
 
 
 def _events() -> ColumnElement[bool]:
-    """알림이 되는 기록: 처리(pipeline)가 초안을 끝냈거나 초안 단계에서 실패한 것."""
+    """알림이 되는 기록: 처리(pipeline)가 초안을 끝냈거나 초안 단계에서 실패한 것, 그리고 자동
+    지원 한 번."""
     done = AuditLogEntry.to_status == JobStatus.DRAFTED
     failed = (AuditLogEntry.to_status == JobStatus.FAILED) & AuditLogEntry.from_status.in_(
         DRAFT_STATUSES
     )
-    return (AuditLogEntry.actor == Actor.PIPELINE) & (done | failed)
+    applied = AuditLogEntry.action == APPLY_ATTEMPT_ACTION
+    return (AuditLogEntry.actor == Actor.PIPELINE) & (done | failed | applied)
 
 
 def load_notifications(session: Session, reader: str) -> Notifications:
@@ -86,7 +98,7 @@ def load_notifications(session: Session, reader: str) -> Notifications:
             id=entry.id,
             job_id=job.id,
             title=display_title(job),
-            kind="draft_done" if entry.to_status == JobStatus.DRAFTED else "draft_failed",
+            kind=_kind(entry),
             at=entry.created_at.replace(tzinfo=UTC),
             unread=entry.id > last_seen,
         )
@@ -152,3 +164,10 @@ def _last_seen(session: Session, reader: str) -> int:
     if row is not None:
         return row.last_seen_id
     return session.scalar(select(func.max(AuditLogEntry.id)).where(_events())) or 0
+
+
+def _kind(entry: AuditLogEntry) -> str:
+    if entry.action == APPLY_ATTEMPT_ACTION:
+        outcome = (entry.detail or {}).get("outcome")
+        return "apply_done" if outcome in APPLIED_OUTCOMES else "apply_failed"
+    return "draft_done" if entry.to_status == JobStatus.DRAFTED else "draft_failed"

@@ -25,10 +25,12 @@ from oax.application.applications import (
 )
 from oax.application.auto_apply import (
     APPLY_ATTEMPT_ACTION,
+    MAX_PORTFOLIO_DESCRIPTION_CHARS,
     ApplyForm,
     ApplyOutcome,
     ApplyRefusedError,
     OutcomeKind,
+    portfolio_description,
     run_auto_apply,
     strip_non_bmp,
 )
@@ -45,16 +47,22 @@ FIXTURES = Path(__file__).parent / "fixtures" / "wishket"
 NOW = datetime(2026, 11, 24, 10, 0)
 CATALOG = PortfolioCatalog(
     (
-        Portfolio("booking-web", "예약 웹", None, {Site.WISHKET: "111"}, ("a",)),
+        Portfolio(
+            "booking-web", "예약 웹", None, {Site.WISHKET: "111"}, ("a",), "병원 예약 웹을 만들었다"
+        ),
         Portfolio("ghost", "사이트에 없는 번호", None, {Site.WISHKET: "999"}, ("a",)),
         Portfolio("freemoa-only", "프리모아 전용", None, {Site.FREEMOA: "7"}, ("a",)),
     )
 )
 HUMAN_CLICKS_SUBMIT = """<script>
-setTimeout(() => {
-  document.getElementById('proposal_review_btn').click();
+// 사람: 지원 단추가 열리면(필수 칸이 다 차면) 누른다.
+const human = setInterval(() => {
+  const button = document.getElementById('proposal_review_btn');
+  if (button.disabled) return;
+  clearInterval(human);
+  button.click();
   setTimeout(() => document.getElementById('confirm_apply_btn').click(), 200);
-}, 600);
+}, 300);
 </script></body>"""
 
 
@@ -98,6 +106,13 @@ class _FakeWishket(BaseHTTPRequestHandler):
             extra = (
                 '<div class="form-group-light">'
                 '<div class="form-group-title">이력서(경력기술서) *</div></div>'
+            )
+            self._send(200, self._apply_page().replace("<!--EXTRA-->", extra))
+        elif path == "/project/9/proposal/apply/":
+            # 자동 지원이 모르는 칸(필수 표시 없이 사이트만 필수로 보는 칸)
+            extra = (
+                '<div class="form-group-light"><div class="form-group-title">희망 착수일</div>'
+                '<input type="text" name="start_date"></div>'
             )
             self._send(200, self._apply_page().replace("<!--EXTRA-->", extra))
         elif path in (
@@ -270,6 +285,8 @@ def test_auto_mode_fills_every_field_and_submits_once(
     assert form["has_related_portfolio"] == ["True"]
     assert form["portfolios"] == ["111"]  # 위시켓 번호가 있는 포트폴리오만
     assert form["apply_checkbox"] == ["on"]
+    # 포트폴리오를 고르면 설명 칸도 채운다(ADR-117). 비면 사이트가 지원 단추를 잠근다.
+    assert form["related_description"] == ["예약 웹: 병원 예약 웹을 만들었다"]
     application = application_of(engine, job_id)
     assert application is not None and application.submit_mode == "auto"
     assert attempts(engine, job_id)[-1]["outcome"] == "submitted"
@@ -732,3 +749,50 @@ def test_answer_over_the_site_limit_is_not_filled_or_submitted(
     assert outcome.kind is OutcomeKind.FAILED
     assert "501자" in outcome.reason and "500자" in outcome.reason
     assert _FakeWishket.posts == []
+
+
+# 폼마다 다른 칸(ADR-117): 사용자 "위시켓은 지원폼이 다양해서 그걸 다 캐치할 수 있어야"
+
+
+def test_a_field_the_site_still_wants_is_named_and_nothing_is_submitted(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    job_id = approved_job(engine, f"{site}/project/9/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert "희망 착수일(start_date)" in outcome.reason
+    assert not outcome.submit_clicked
+    assert _FakeWishket.posts == []
+
+
+def test_portfolio_description_uses_the_ai_reason_then_the_summary() -> None:
+    portfolios = [
+        Portfolio("booking-web", "예약 웹", None, {}, ("a",), "병원 예약 웹을 만들었다"),
+        Portfolio("ble-app", "BLE 앱", None, {}, ("a",), "BLE 앱 요약"),
+        Portfolio("link-only", "주소만", None, {}, ("a",), None),
+    ]
+    choice = [
+        {"portfolio_id": "booking-web", "reason": "예약 화면과 관리자 화면이 이 공고와 같다."},
+        {"portfolio_id": "ble-app", "reason": "자세한 건 https://example.com 참고"},
+    ]
+
+    text = portfolio_description(portfolios, choice)
+
+    assert text == (
+        "예약 웹: 예약 화면과 관리자 화면이 이 공고와 같다.\n\n"
+        "BLE 앱: BLE 앱 요약"  # 주소가 든 이유 대신 요약. 둘 다 없으면 뺀다
+    )
+
+
+def test_portfolio_description_stays_within_the_site_limit() -> None:
+    portfolios = [
+        Portfolio(f"p{number}", f"포트폴리오 {number}", None, {}, ("a",), "가" * 590)
+        for number in range(4)
+    ]
+
+    text = portfolio_description(portfolios, [])
+
+    assert len(text) <= MAX_PORTFOLIO_DESCRIPTION_CHARS
+    assert text.count("포트폴리오 ") == 3  # 넷째는 넘쳐서 뺀다

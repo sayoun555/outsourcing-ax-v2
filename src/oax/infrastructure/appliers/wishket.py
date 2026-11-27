@@ -15,6 +15,7 @@
 어느 단계든 실패하면 화면을 남기고 실패로 돌려준다. 다시 시도하지 않는다(두 번 제출 위험, S3).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,10 +135,109 @@ def _fill(page: Page, form: ApplyForm) -> str | None:
     problem = _choose_portfolios(page, form.portfolio_numbers)
     if problem is not None:
         return problem
+    problem = _fill_portfolio_description(page, form)
+    if problem is not None:
+        return problem
     agreement = page.locator('input[name="apply_checkbox"]')
-    if agreement.count() > 0 and not agreement.first.is_checked():
-        agreement.first.evaluate("element => element.click()")
+    if agreement.count() > 0 and not _turn_on(page, agreement.first):
+        return "지원 동의 칸을 켜지 못했다"
     return None
+
+
+def _turn_on(page: Page, choice: Locator) -> bool:
+    """카드 · 체크 꼴 선택지(라디오 · 체크박스)를 켠다. 위시켓은 입력을 가리고 그 위의
+    `<label for>`을 누르게 해, 스크립트로 입력을 누르면 켜지지 않는다(2026-11-27 실제 폼:
+    "관련 포트폴리오가 있습니다"가 꺼진 채 제출 단추가 잠겼다, ADR-117). 라벨을 실제로 누르고, 안
+    되면 강제 체크 · 값 넣기 + change 순으로 해 본다. 켜졌는지 돌려준다."""
+    if choice.is_checked():
+        return True
+    attempts: list[Callable[[], object]] = []
+    element_id = choice.get_attribute("id")
+    if element_id:
+        label = page.locator("label" + attribute_selector("for", element_id))
+        if label.count() > 0:
+            attempts.append(lambda: label.first.click(timeout=_MODAL_MS))
+    attempts.append(lambda: choice.check(force=True, timeout=_MODAL_MS))
+    attempts.append(
+        lambda: choice.evaluate(
+            "element => { element.checked = true;"
+            " element.dispatchEvent(new Event('change', {bubbles: true})); }"
+        )
+    )
+    for attempt in attempts:
+        try:
+            attempt()
+        except PlaywrightError:
+            continue
+        if choice.is_checked():
+            return True
+    return False
+
+
+def _fill_portfolio_description(page: Page, form: ApplyForm) -> str | None:
+    """포트폴리오를 골랐고 "관련 포트폴리오 설명" 칸이 비어 있으면 채운다(ADR-117). 2026-11-27 첫
+    실제 자동 지원에서 이 칸이 비어 제출 단추가 잠긴 채 시간이 다 됐다."""
+    if not form.portfolio_numbers or not form.portfolio_description:
+        return None
+    target = page.locator("#related_description")
+    if target.count() == 0 or target.first.input_value().strip():
+        return None
+    return _fill_text(target.first, form.portfolio_description, "관련 포트폴리오 설명")
+
+
+_SITE_CHECK_JS = """
+() => {
+  const form = document.getElementById('project_apply_form');
+  if (!form) return null;
+  // 폼은 칸이 바뀔 때(change · keyup)만 필수 칸을 다시 본다. 채운 뒤 사이트의 확인을 직접 한 번
+  // 부른다. 모든 칸에 change를 보내면 "관련 경력 없음" 같은 칸이 경고 창을 띄워 안 된다.
+  if (typeof checkValidateForm === 'function') { try { checkValidateForm(); } catch (e) {} }
+  const titleOf = (el) => {
+    const section = el.closest('.form-group-light') || el.closest('.form-group');
+    const title = section && section.querySelector('.form-group-title');
+    const name = el.getAttribute('name') || el.id || el.tagName;
+    const text = title ? title.textContent.replace(/\\*/g, '').replace(/\\s+/g, ' ').trim() : '';
+    return text ? `${text}(${name})` : name;
+  };
+  let missing = [];
+  if (typeof is_form_valid === 'function') {
+    try {
+      const found = is_form_valid('project_apply_form');
+      missing = Array.from(found || []).map(item => {
+        const el = item && item.jquery ? item[0] : item;
+        if (el && el.nodeType === 1) return titleOf(el);
+        return typeof item === 'string' ? item : String(item);
+      });
+    } catch (e) { missing = ['(사이트 확인 스크립트 오류)']; }
+  }
+  const button = document.getElementById('proposal_review_btn');
+  return {disabled: button ? button.disabled : null, missing: [...new Set(missing)]};
+}
+"""
+"""위시켓 지원 폼은 공고마다 묶음이 다르다(사용자: "지원폼이 다양해서 다 캐치할 수 있어야"). 칸
+이름을 하나씩 맞추는 대신 사이트가 쓰는 필수 칸 확인(`is_form_valid`)으로 빈 칸을 찾아 묶음 제목으로
+알린다(ADR-117)."""
+
+
+def _site_blocks_submit(page: Page) -> str | None:
+    """사이트가 지원 단추를 잠갔으면 그 이유(빈 필수 칸의 묶음 제목)를 돌려준다. 그 단추가 없는
+    폼(예전 꼴)은 보지 않는다."""
+    if page.locator("#proposal_review_btn").count() == 0:
+        return None
+    try:
+        state = page.evaluate(_SITE_CHECK_JS)
+    except PlaywrightError:
+        state = None
+    try:
+        page.wait_for_selector("#proposal_review_btn:not([disabled])", timeout=_MODAL_MS)
+        return None
+    except PlaywrightError:
+        pass
+    missing = state.get("missing") if isinstance(state, dict) else None
+    named = ", ".join(str(name) for name in (missing or [])[:5])
+    return (
+        "사이트가 지원 단추를 잠갔다(빈 필수 칸" + (f": {named}" if named else " — 화면 확인") + ")"
+    )
 
 
 def _question_field(page: Page, field_name: str) -> Locator | None:
@@ -158,14 +258,16 @@ def _fill_text(target: Locator, text: str, what: str) -> str | None:
     if limit is not None and limit.isdigit() and len(text) > int(limit):
         return f"{what}이 {len(text)}자로 사이트 상한 {limit}자를 넘는다(결재 화면에서 줄인다)"
     target.fill(text)
+    # 사이트는 글자 수 표시 · 필수 칸 확인을 keyup에 건다(fill은 input만 보낸다).
+    target.dispatch_event("keyup")
     return None
 
 
 def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
     answer = "True" if numbers else "False"
     radio = page.locator(f'input[name="has_related_portfolio"][value="{answer}"]')
-    if radio.count() > 0:
-        radio.first.evaluate("element => element.click()")
+    if radio.count() > 0 and not _turn_on(page, radio.first):
+        return "관련 포트폴리오 있음 · 없음을 고르지 못했다"
     if not numbers:
         return None
     page.locator(".btn-select-related-portfolio").first.evaluate("element => element.click()")
@@ -182,6 +284,9 @@ def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
 
 
 def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
+    blocked = _site_blocks_submit(page)
+    if blocked is not None:
+        return failed(page, screenshots_dir, label, blocked)
     clicked = False
     try:
         review = page.locator("#proposal_review_btn")

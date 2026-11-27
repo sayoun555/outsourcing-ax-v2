@@ -16,12 +16,12 @@
 보고 다시 누르거나 직접 지원한다.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -29,8 +29,9 @@ from sqlalchemy.orm import Session
 from oax.application.applications import apply_choice, record_submission
 from oax.application.collect import utc_now
 from oax.domain.job import Actor, JobStatus, Site
-from oax.domain.portfolio import PortfolioCatalog
+from oax.domain.portfolio import Portfolio, PortfolioCatalog
 from oax.domain.proposal_text import body_text
+from oax.domain.text import collapse_whitespace, contains_contact, contains_url
 from oax.infrastructure.db.models import Application, AuditLogEntry, Job, Proposal
 
 FREEMOA_PRICE_UNIT_WON = 10_000
@@ -58,6 +59,9 @@ class ApplyForm:
     has_related_experience: bool = False
     """비슷한 경험이 있는가(프리모아 필수 칸). 제안서에 경력 주장(claim)이 있거나 포트폴리오를
     골랐으면 참이다."""
+    portfolio_description: str = ""
+    """위시켓 "관련 포트폴리오 설명" 칸(2,000자). 포트폴리오마다 "이름: 이 공고에 맞는 이유"
+    (ADR-117). 비어 있으면 넣지 않는다."""
 
 
 class OutcomeKind(StrEnum):
@@ -165,7 +169,50 @@ def prepare_apply(
         portfolio_numbers=numbers,
         has_related_experience=bool(numbers)
         or any(sentence.get("kind") == "claim" for sentence in proposal.sentences),
+        portfolio_description=strip_non_bmp(
+            portfolio_description(
+                [by_id[portfolio_id] for portfolio_id in choice.portfolio_ids],
+                proposal.portfolio_choice or [],
+            )
+        ),
     )
+
+
+MAX_PORTFOLIO_DESCRIPTION_CHARS = 2_000
+"""위시켓 "관련 포트폴리오 설명" 칸의 상한(maxlength)."""
+
+
+def portfolio_description(
+    portfolios: Sequence[Portfolio], ai_choice: Sequence[Mapping[str, Any]]
+) -> str:
+    """고른 포트폴리오마다 "이름: 이 공고에 맞는 이유". 이유는 AI가 고를 때 쓴 것(공고 화면의
+    포트폴리오 칸에 보이는 글, ADR-101)이고, 사람이 바꿔 골라 이유가 없으면 포트폴리오 설명을
+    쓴다. 웹 주소 · 연락처가 든 글은 넣지 않는다(사이트가 막는다). 상한을 넘는 항목은 뺀다."""
+    reasons = {
+        str(item.get("portfolio_id")): str(item.get("reason") or "")
+        for item in ai_choice
+        if isinstance(item, Mapping)
+    }
+    blocks: list[str] = []
+    for portfolio in portfolios:
+        candidates = (reasons.get(portfolio.id, ""), portfolio.summary or "")
+        text = next(
+            (
+                collapse_whitespace(candidate)
+                for candidate in candidates
+                if candidate.strip()
+                and not contains_url(candidate)
+                and not contains_contact(candidate)
+            ),
+            "",
+        )
+        if not text:
+            continue
+        block = f"{portfolio.title}: {text}"
+        if len("\n\n".join([*blocks, block])) > MAX_PORTFOLIO_DESCRIPTION_CHARS:
+            break
+        blocks.append(block)
+    return "\n\n".join(blocks)
 
 
 def clicked_then_failed(session: Session, job_id: int) -> bool:

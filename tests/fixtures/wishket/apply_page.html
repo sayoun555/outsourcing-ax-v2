@@ -21,17 +21,20 @@
   <div class="form-group-light"><div class="form-group-title">지원 내용 *</div>
     <textarea id="apply_body" name="body" maxlength="5000"></textarea></div>
   <div class="form-group-light"><div class="form-group-title">데모 URL</div>
-    <input type="text" name="demo_url"></div>
+    <input type="text" name="demo_url" class="not-required-field"></div>
   <div class="form-group-light"><div class="form-group-title">관련 포트폴리오 *</div>
-    <label><input type="radio" name="has_related_portfolio" value="True"> 관련 포트폴리오가 있습니다.</label>
-    <label><input type="radio" name="has_related_portfolio" value="False"> 없습니다.</label>
+    <!-- 실제 폼(2026-11-27): 카드형. 입력은 숨기고 라벨을 누르게 한다. 스크립트로 입력을 누르면 켜지지 않는다. -->
+    <input type="radio" id="has_related_portfolio" name="has_related_portfolio" value="True" onclick="if (!event.isTrusted) event.preventDefault()"><label for="has_related_portfolio">관련 포트폴리오가 있습니다.</label>
+    <input type="radio" id="has_not_related_portfolio" name="has_related_portfolio" value="False" onclick="if (!event.isTrusted) event.preventDefault()"><label for="has_not_related_portfolio">없습니다.</label>
     <div class="form-group-light indented-form-group"><div class="form-group-title">관련 포트폴리오 선택</div>
       <button type="button" class="btn-select-related-portfolio" onclick="document.getElementById('portfolio_modal').classList.add('open')">관련 포트폴리오 선택</button>
       <input type="hidden" name="portfolios" id="portfolios"></div>
+    <div class="form-group-light indented-form-group"><div class="form-group-title">관련 포트폴리오 설명</div>
+      <textarea class="not-required-field" id="related_description" name="related_description" maxlength="2000"></textarea></div>
   </div>
   <!--EXTRA-->
   <label><input type="checkbox" name="apply_checkbox"> 약관에 동의합니다</label>
-  <button type="button" id="proposal_review_btn" onclick="document.getElementById('confirm_modal').classList.add('open')">프로젝트 지원</button>
+  <button type="button" id="proposal_review_btn" disabled onclick="document.getElementById('confirm_modal').classList.add('open')">프로젝트 지원</button>
   <div class="modal" id="confirm_modal"><button type="submit" id="confirm_apply_btn">제출하기</button></div>
 </form>
 <div class="modal" id="portfolio_modal">
@@ -41,4 +44,21 @@
     document.getElementById('portfolios').value = Array.from(document.querySelectorAll('.portfolio-box.picked')).map(b => b.dataset.portfolio).join(',');
     document.getElementById('portfolio_modal').classList.remove('open');">선택 완료</button>
 </div>
+<script>
+// 실제 폼처럼: 이름 있는 칸 가운데 숨김 · not-required-field가 아닌 것이 비었으면 지원 단추를 잠근다.
+// 칸이 바뀔 때(change · keyup)만 다시 본다.
+function is_form_valid(id) {
+  const form = document.getElementById(id);
+  return Array.from(form.querySelectorAll("[name]")).filter(e =>
+    e.type !== "hidden" && e.type !== "checkbox" && !e.classList.contains("not-required-field") &&
+    (e.type === "radio" ? !form.querySelector('[name="' + e.name + '"]:checked') : !e.value));
+}
+function checkValidateForm() {
+  document.getElementById("proposal_review_btn").disabled = is_form_valid("project_apply_form").length > 0;
+}
+document.querySelectorAll("input, textarea").forEach(e => {
+  e.addEventListener("change", checkValidateForm);
+  e.addEventListener("keyup", checkValidateForm);
+});
+</script>
 </body></html>

@@ -252,3 +252,35 @@ def test_every_page_has_the_bell_and_the_job_page_has_the_proposal_anchor(
     assert "notify.js" in inbox and "data-bell-panel" in inbox
     assert 'id="proposal"' in job
     assert "새 초안을 만드는 중이다" in job
+
+
+def test_auto_apply_results_are_notifications_that_open_the_apply_card(engine: Engine) -> None:
+    """자동 지원이 끝나면 알린다(ADR-117): 제출 · 이미 지원됨 = 지원 완료, 그 밖 = 지원 실패."""
+    with Session(engine) as session, session.begin():
+        mark_read(session, LOCAL_READER, 0, NOW)
+        job = add_job(session, 1, "APPLY", title="대부 플랫폼")
+        ids = []
+        for outcome in ("failed", "submitted", "already_applied", "not_submitted"):
+            entry = AuditLogEntry(
+                job_id=job.id,
+                actor="pipeline",
+                action="AUTO_APPLY",
+                detail={"outcome": outcome},
+                created_at=NOW.replace(tzinfo=None),
+            )
+            session.add(entry)
+            session.flush()
+            ids.append(entry.id)
+        # 사람이 "사이트에서 직접 지원했음"을 누른 기록은 알리지 않는다.
+        log(session, job, "APPLY", "APPLY", actor="human")
+
+    with Session(engine) as session:
+        loaded = load_notifications(session, LOCAL_READER)
+
+    assert [(i.id, i.kind, i.label, i.url) for i in loaded.items] == [
+        (ids[3], "apply_failed", "지원 실패", "/jobs/1#apply"),
+        (ids[2], "apply_done", "지원 완료", "/jobs/1#apply"),
+        (ids[1], "apply_done", "지원 완료", "/jobs/1#apply"),
+        (ids[0], "apply_failed", "지원 실패", "/jobs/1#apply"),
+    ]
+    assert loaded.unread == 4
