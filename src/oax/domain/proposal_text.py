@@ -30,11 +30,29 @@ def split_sentences(text: str) -> list[str]:
     return [piece for piece in pieces if piece]
 
 
+_HEADING_NUMBER = re.compile(r"^\s*\d{1,2}\s*[.)]\s*")
+"""소제목 앞 번호("1. " · "2) "). 저장하지 않고 글을 낼 때 차례대로 붙인다(ADR-113)."""
+
+
+def bare_heading(text: str) -> str:
+    """소제목에서 앞 번호를 뗀다. AI가 붙여 온 번호 · 화면에서 고친 글의 번호가 겹치지 않게."""
+    return _HEADING_NUMBER.sub("", text).strip()
+
+
 @dataclass(frozen=True)
 class Paragraph:
     index: int
     heading: str | None
     sentences: tuple[Mapping[str, Any], ...]
+    number: int | None = None
+    """소제목이 있는 문단의 차례(1부터). 첫 인사 문단처럼 소제목이 없으면 None."""
+
+    @property
+    def numbered_heading(self) -> str | None:
+        """화면 · 제출 글의 소제목: "1. 소제목". 사용자: "소제목 앞에 1. 붙이던가 구별해 줘"."""
+        if self.heading is None:
+            return None
+        return f"{self.number}. {self.heading}" if self.number else self.heading
 
     @property
     def text(self) -> str:
@@ -57,21 +75,30 @@ def paragraphs_of(sentences: Sequence[Mapping[str, Any]]) -> tuple[Paragraph, ..
         else:
             groups.append([sentence])
         last = number
-    return tuple(
-        Paragraph(index, _heading(group[0]), tuple(group)) for index, group in enumerate(groups)
-    )
+    paragraphs = []
+    numbered = 0
+    for index, group in enumerate(groups):
+        heading = _heading(group[0])
+        if heading is not None:
+            numbered += 1
+        paragraphs.append(
+            Paragraph(index, heading, tuple(group), numbered if heading is not None else None)
+        )
+    return tuple(paragraphs)
 
 
 def _heading(sentence: Mapping[str, Any]) -> str | None:
     heading = sentence.get("heading")
-    return heading if isinstance(heading, str) and heading.strip() else None
+    if not isinstance(heading, str):
+        return None
+    return bare_heading(heading) or None
 
 
 def body_text(sentences: Sequence[Mapping[str, Any]]) -> str:
-    """제출할 본문: 문단마다 (소제목 줄 +) 문장들, 문단 사이는 빈 줄."""
+    """제출할 본문: 문단마다 (번호 붙은 소제목 줄 +) 문장들, 문단 사이는 빈 줄."""
     blocks = []
     for paragraph in paragraphs_of(sentences):
-        lines = [paragraph.heading] if paragraph.heading else []
+        lines = [paragraph.numbered_heading] if paragraph.numbered_heading else []
         lines.append(paragraph.text)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
@@ -81,6 +108,17 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n")
 _SENTENCE_TAIL = re.compile(r"([.!?。…]|다|요)$")
 MAX_HEADING_CHARS = 40
 """소제목으로 보는 첫 줄의 최대 길이."""
+MAX_NUMBERED_HEADING_CHARS = 80
+"""번호("1. ")로 시작하는 첫 줄은 더 길어도, "~다"로 끝나도 소제목이다. 마침표로 끝나면 문장이다."""
+_SENTENCE_PUNCTUATION = re.compile(r"[.!?。…]$")
+
+
+def _is_heading_line(line: str) -> bool:
+    if _HEADING_NUMBER.match(line) and bare_heading(line):
+        return (
+            len(line) <= MAX_NUMBERED_HEADING_CHARS and _SENTENCE_PUNCTUATION.search(line) is None
+        )
+    return len(line) <= MAX_HEADING_CHARS and _SENTENCE_TAIL.search(line) is None
 
 
 def parse_body(text: str) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
@@ -98,8 +136,8 @@ def parse_body(text: str) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
         if not lines:
             continue
         heading = None
-        if len(lines[0]) <= MAX_HEADING_CHARS and _SENTENCE_TAIL.search(lines[0]) is None:
-            heading, lines = lines[0], lines[1:]
+        if _is_heading_line(lines[0]):
+            heading, lines = bare_heading(lines[0]), lines[1:]
         if not lines:
             pending = heading
             continue

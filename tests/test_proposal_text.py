@@ -29,7 +29,7 @@ def test_sentences_are_grouped_into_paragraphs_with_headings() -> None:
         (0, None, "안녕하세요. 지원합니다."),
         (1, "수행 경험", "경험이 맞습니다."),
     ]
-    assert body_text(sentences) == "안녕하세요. 지원합니다.\n\n수행 경험\n경험이 맞습니다."
+    assert body_text(sentences) == "안녕하세요. 지원합니다.\n\n1. 수행 경험\n경험이 맞습니다."
 
 
 def test_old_drafts_without_paragraph_numbers_stay_one_paragraph() -> None:
@@ -86,3 +86,56 @@ def test_one_box_text_is_parsed_back_into_paragraphs() -> None:
         (None, ("일정 협의",)),
     )
     assert parse_body("   \n\n ") == ()
+
+
+# 소제목 번호(ADR-113): 사용자 "소제목 앞에 1. 붙이던가 구별해 줘, 너무 덩어리 상태라"
+
+
+def test_headings_are_numbered_in_order_and_the_greeting_has_none() -> None:
+    sentences = [
+        s("안녕하세요.", 0),
+        s("Next.js를 권합니다.", 1, "기술 스택"),
+        s("다섯 가지를 봅니다.", 2, "3. 성공 기준"),  # AI가 붙여 온 번호는 떼고 다시 센다
+        s("주 1회 공유합니다.", 3, "진행 방식"),
+    ]
+
+    assert body_text(sentences) == (
+        "안녕하세요.\n\n1. 기술 스택\nNext.js를 권합니다.\n\n2. 성공 기준\n다섯 가지를 봅니다."
+        "\n\n3. 진행 방식\n주 1회 공유합니다."
+    )
+    assert [p.numbered_heading for p in paragraphs_of(sentences)] == [
+        None,
+        "1. 기술 스택",
+        "2. 성공 기준",
+        "3. 진행 방식",
+    ]
+
+
+def test_numbered_body_reads_back_without_the_numbers() -> None:
+    sentences = [s("안녕하세요.", 0), s("Next.js를 권합니다.", 1, "기술 스택")]
+
+    parsed = parse_body(body_text(sentences))
+
+    assert parsed == ((None, ("안녕하세요.",)), ("기술 스택", ("Next.js를 권합니다.",)))
+    # 다시 내도 "1. 1."이 되지 않는다.
+    assert parse_body(body_text(sentences)) == parse_body(
+        body_text(sentences).replace("1. ", "7) ")
+    )
+
+
+def test_a_numbered_first_line_is_a_heading_even_if_long_or_ending_in_da() -> None:
+    long_heading = "Electron Builder·NSIS, FFmpeg·ONNX Runtime 패키징 경험과 유사 사례"
+    body = (
+        "2. 기술 스택은 Next.js와 Nest.js를 권합니다\n이유는 이렇습니다.\n\n"
+        f"3. {long_heading}\n있습니다."
+    )
+
+    assert parse_body(body) == (
+        ("기술 스택은 Next.js와 Nest.js를 권합니다", ("이유는 이렇습니다.",)),
+        (long_heading, ("있습니다.",)),
+    )
+
+
+def test_a_numbered_line_ending_with_a_period_is_a_sentence() -> None:
+    ((heading, _),) = parse_body("1. 첫 주에 요구사항을 확정합니다.")
+    assert heading is None

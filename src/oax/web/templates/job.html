@@ -219,7 +219,7 @@
   {% set proposal = detail.proposal %}
   {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
   {% set body = body_text(proposal.sentences) %}
-  <p class="muted">사이트에 내는 글 그대로다. 문단은 빈 줄로 나누고, 문단 첫 줄을 짧게(마침표 없이) 쓰면 소제목이 된다.</p>
+  <p class="muted">사이트에 내는 글 그대로다. 문단은 빈 줄로 나누고, 문단 첫 줄을 짧게(마침표 없이) 쓰면 소제목이 된다. 소제목 앞 번호(1. 2. …)는 저장할 때 차례대로 다시 붙는다.</p>
   <form method="post" action="/jobs/{{ job.id }}/proposal" data-proposal-form>
     <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
     <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
@@ -243,7 +243,7 @@
   {% else %}
   <div class="proposal-text">
     {% for para in paras %}
-    {% if para.heading %}<h3>{{ para.heading }}</h3>{% endif %}
+    {% if para.heading %}<h3>{{ para.numbered_heading }}</h3>{% endif %}
     <p>{{ para.text }}</p>
     {% endfor %}
   </div>
