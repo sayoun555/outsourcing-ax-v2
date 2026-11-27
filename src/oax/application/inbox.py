@@ -58,11 +58,20 @@ TABS: Mapping[str, tuple[str, tuple[JobStatus, ...]]] = {
             JobStatus.DRAFT_REQUESTED,
         ),
     ),
+    # 지원을 결정했지만 결과(수주 · 탈락 · 응답 없음)가 아직 없는 공고. 제출 전 · 자동 지원 실패 ·
+    # 제출됨(결과 대기) · 미팅. 결과가 나면 "끝남"으로 간다(사용자: "지원중 칸도", ADR-118).
+    "applying": ("지원 중", (JobStatus.APPLY,)),
     "rejected": ("정책 거절", (JobStatus.POLICY_REJECTED,)),
     "failed": ("실패", (JobStatus.FAILED,)),
     "done": ("끝남", (JobStatus.APPLY, JobStatus.REJECT, JobStatus.OVER)),
 }
 DEFAULT_TAB = "approval"
+APPLYING_TAB = "applying"
+OPEN_RESULTS = frozenset({"submitted", "meeting"})
+"""아직 결과가 안 난 지원 결과(applications.RESULTS의 키). 그 밖(수주 · 탈락 · 응답 없음)은 끝남."""
+APPLY_ATTEMPT_ACTION = "AUTO_APPLY"
+"""auto_apply.APPLY_ATTEMPT_ACTION과 같다(그 모듈이 이 모듈을 거쳐 들어와 가져오지 못한다)."""
+FAILED_ATTEMPTS = frozenset({"failed", "not_submitted"})
 
 STATUS_LABELS: Mapping[str, str] = {
     "NEW": "등록됨",
@@ -134,6 +143,8 @@ class InboxRow:
     """사이트에 적힌 금액 글 그대로(예: "협의 후 결정")."""
     registered_on: date | None = None
     """우리가 공고를 넣은 날(한국 시각). 최근 등록순이 이 순서다."""
+    apply_state: str | None = None
+    """지원 상태(APPLY 공고만): "제출 전" · "지원 실패" · "제출됨 · 결과 대기" · 결과 이름."""
     """사이트 원문 주소(수집한 공고). 결재함에서 바로 연다."""
 
 
@@ -251,6 +262,11 @@ def load_inbox(
         # 그 쪽에 보이는 공고만 따로 읽는다, ADR-098).
         query = query.options(defer(Job.body))
     candidates = list(session.scalars(query).all())
+    applying = _applying_ids(session)
+    if tab == APPLYING_TAB:
+        candidates = [job for job in candidates if job.id in applying]
+    elif tab == "done":
+        candidates = [job for job in candidates if job.id not in applying]
     categories = tuple(sorted({c for job in candidates if (c := _category(job))}))
     quotes = _budget_quotes(session, [job.id for job in candidates])
     budgets = {job.id: _budget_won(job, quotes.get(job.id, ())) for job in candidates}
@@ -264,6 +280,7 @@ def load_inbox(
     ids = [job.id for job in jobs]
     scores = _latest_scores(session, ids)
     urgent = _urgent_ids(session, ids)
+    apply_states = _apply_states(session, [job.id for job in jobs if job.status == JobStatus.APPLY])
     rows = tuple(
         InboxRow(
             id=job.id,
@@ -281,6 +298,7 @@ def load_inbox(
             budget_won=budgets[job.id],
             price_text=_text(_meta(job).get("price_text")),
             registered_on=_local_date(job.created_at),
+            apply_state=apply_states.get(job.id),
         )
         for job in jobs
     )
@@ -295,6 +313,8 @@ def load_inbox(
         key: sum(counts.get(str(status), 0) for status in members)
         for key, (_, members) in TABS.items()
     }
+    tab_counts[APPLYING_TAB] = len(applying)
+    tab_counts["done"] -= len(applying)
     return InboxPage(
         tab,
         rows,
@@ -559,3 +579,49 @@ def load_today(session: Session, *, today: date) -> TodayCounts:
         failed=failed or 0,
         applied_this_week=applied or 0,
     )
+
+
+def _applying_ids(session: Session) -> set[int]:
+    """지원 중인 공고: 지원 결정(APPLY)을 했고, 지원 기록이 없거나 결과가 아직 안 났다."""
+    rows = session.execute(
+        select(Job.id, Application.result)
+        .outerjoin(Application, Application.job_id == Job.id)
+        .where(Job.status == JobStatus.APPLY, Job.hidden_at.is_(None))
+    ).all()
+    return {job_id for job_id, result in rows if result is None or result in OPEN_RESULTS}
+
+
+APPLY_STATE_LABELS: Mapping[str, str] = {
+    "submitted": "제출됨 · 결과 대기",
+    "meeting": "미팅",
+    "won": "수주",
+    "lost": "탈락",
+    "no_response": "응답 없음",
+}
+
+
+def _apply_states(session: Session, job_ids: Sequence[int]) -> dict[int, str]:
+    """APPLY 공고의 지원 상태 글. 기록이 있으면 결과, 없으면 마지막 자동 지원이 실패였는지."""
+    if not job_ids:
+        return {}
+    results = dict(
+        session.execute(
+            select(Application.job_id, Application.result).where(Application.job_id.in_(job_ids))
+        ).all()
+    )
+    last_attempt: dict[int, Mapping[str, Any]] = {}
+    for job_id, detail in session.execute(
+        select(AuditLogEntry.job_id, AuditLogEntry.detail)
+        .where(AuditLogEntry.job_id.in_(job_ids), AuditLogEntry.action == APPLY_ATTEMPT_ACTION)
+        .order_by(AuditLogEntry.id)
+    ):
+        last_attempt[job_id] = detail or {}
+    states = {}
+    for job_id in job_ids:
+        if job_id in results:
+            states[job_id] = APPLY_STATE_LABELS.get(results[job_id], results[job_id])
+        elif last_attempt.get(job_id, {}).get("outcome") in FAILED_ATTEMPTS:
+            states[job_id] = "지원 실패"
+        else:
+            states[job_id] = "제출 전"
+    return states

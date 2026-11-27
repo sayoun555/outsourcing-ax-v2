@@ -3766,3 +3766,15 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **버린 것**: 칸 이름을 하나씩 더 맞추기만 하기 — 폼이 바뀔 때마다 실패 원인을 다시 찾아야 한다. 사이트 확인을 건너뛰고 단추의 disabled를 지우고 누르기 — 사이트가 빈 칸을 받아 지원서가 망가질 수 있다.
 
 **고칠 곳**: `infrastructure/appliers/wishket.py`, `application/auto_apply.py`, `application/notifications.py`, `static/notify.js`, `templates/job.html`, 시험 고정본 `tests/fixtures/wishket/apply_page.html`
+
+### ADR-118 결재함에 "지원 중" 탭: 지원을 결정했고 결과가 아직 없는 공고 — 2026-11-27 확정
+
+**배경**: 사용자: "결재함에 지원중 칸도 만들어야 할 듯". "지원"을 결정한 공고는 거절 · 마감과 함께 "끝남"에 들어가, 제출 전 · 자동 지원 실패 · 결과 대기인 공고가 묻혔다(공고 8번이 그랬다).
+
+**결정**
+- 탭 차례: 결재 대기 · 처리 중 · **지원 중** · 정책 거절 · 실패 · 끝남.
+- 지원 중 = 상태가 APPLY이고, 지원 기록이 없거나 결과가 "제출함" · "미팅"인 공고. 결과가 수주 · 탈락 · 응답 없음이 되면 끝남으로 간다.
+- 상태 칸에 지원 상태를 보인다: 제출 전 · 지원 실패(마지막 자동 지원이 실패 · 제출 안 함) · 제출됨 · 결과 대기 · 미팅 · (끝남에서) 수주 · 탈락 · 응답 없음. 그 웹이 자동 지원을 돌리는 중이면 "자동 지원 중".
+- `inbox`는 `applications` · `auto_apply`를 가져오지 못해(그쪽이 `inbox`를 가져온다) 결과 키 · 기록 이름을 같은 값으로 두고, 시험이 원래 값과 같은지 본다.
+
+**고칠 곳**: `application/inbox.py`, `web/inbox_routes.py`, `templates/inbox.html`

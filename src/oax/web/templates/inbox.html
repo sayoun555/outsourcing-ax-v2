@@ -91,7 +91,7 @@
           {% if row.summary %}<p class="row-note">{{ row.summary }}</p>{% endif %}
           {% if row.failure_reason %}<p class="row-note">{{ row.failure_reason }}</p>{% endif %}
         </td>
-        <td class="cell-meta" data-label="상태">{{ status_labels.get(row.status, row.status) }}</td>
+        <td class="cell-meta" data-label="상태">{% if row.id in applying_now %}자동 지원 중{% elif row.apply_state %}{{ row.apply_state }}{% else %}{{ status_labels.get(row.status, row.status) }}{% endif %}</td>
         <td class="num cell-meta{% if by == 'price' %} sorted{% endif %}" data-label="금액">{% if row.budget_won is not none %}{{ row.budget_won | won }}{% elif row.price_text %}{{ row.price_text }}{% else %}-{% endif %}</td>
         <td class="num cell-meta{% if by == 'deadline' %} sorted{% endif %}" data-label="마감">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
         <td class="num cell-meta{% if by == 'score' %} sorted{% endif %}" data-label="적합도">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>

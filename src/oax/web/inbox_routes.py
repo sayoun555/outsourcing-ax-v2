@@ -117,6 +117,7 @@ def inbox(
             "listing": listing,
             "tabs": TABS,
             "status_labels": STATUS_LABELS,
+            "applying_now": set(request.app.state.apply_jobs.running),
             "price_ranges": PRICE_RANGES,
             "period_ranges": PERIOD_RANGES,
             "sorts": SORTS,

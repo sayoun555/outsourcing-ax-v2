@@ -16,6 +16,7 @@ from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import (
     FIRST_VERSION,
+    Application,
     AuditLogEntry,
     FitResult,
     Job,
@@ -394,3 +395,64 @@ def test_job_page_without_ai_choice_keeps_the_rule_based_list(
     card = card[: card.index("</section>")]
     assert "AI 선택" not in card
     assert "병원 예약 웹" in card and "번호 111" in card
+
+
+# 지원 중(ADR-118): 사용자 "결재함에 지원중 칸도 만들어야 할 듯"
+
+
+def test_applying_tab_holds_applications_until_a_result_comes(
+    engine: Engine, settings: Settings
+) -> None:
+    with Session(engine) as session, session.begin():
+        add_job(session, 1, "APPLY", title="제출 전 공고")
+        failed = add_job(session, 2, "APPLY", title="자동 지원 실패 공고")
+        session.add(
+            AuditLogEntry(
+                job_id=failed.id,
+                actor="pipeline",
+                action="AUTO_APPLY",
+                detail={"outcome": "failed"},
+            )
+        )
+        for number, title, result in (
+            (3, "결과 대기 공고", "submitted"),
+            (4, "미팅 공고", "meeting"),
+            (5, "수주 공고", "won"),
+        ):
+            job = add_job(session, number, "APPLY", title=title)
+            session.add(
+                Application(
+                    job_id=job.id,
+                    submit_mode="auto",
+                    portfolio_ids=[],
+                    submitted_at=datetime(2026, 11, 27, 9, 0),
+                    result=result,
+                    version=FIRST_VERSION,
+                )
+            )
+        add_job(session, 6, "REJECT", title="거절한 공고")
+
+    applying = client(engine, settings).get("/inbox?tab=applying").text
+    done = client(engine, settings).get("/inbox?tab=done").text
+
+    assert "지원 중 4" in applying and "끝남 2" in applying
+    for title, state in (
+        ("제출 전 공고", "제출 전"),
+        ("자동 지원 실패 공고", "지원 실패"),
+        ("결과 대기 공고", "제출됨 · 결과 대기"),
+        ("미팅 공고", "미팅"),
+    ):
+        assert title in applying and state in applying
+    assert "수주 공고" not in applying and "수주 공고" in done and "거절한 공고" in done
+    assert "제출 전 공고" not in done
+
+
+def test_inbox_constants_match_the_modules_it_cannot_import() -> None:
+    from oax.application import inbox
+    from oax.application.applications import RESULTS
+    from oax.application.auto_apply import APPLY_ATTEMPT_ACTION, OutcomeKind
+
+    assert inbox.OPEN_RESULTS <= set(RESULTS)
+    assert set(inbox.APPLY_STATE_LABELS) == set(RESULTS)
+    assert inbox.APPLY_ATTEMPT_ACTION == APPLY_ATTEMPT_ACTION
+    assert inbox.FAILED_ATTEMPTS == {str(OutcomeKind.FAILED), str(OutcomeKind.NOT_SUBMITTED)}

@@ -97,7 +97,8 @@ class _FakeWishket(BaseHTTPRequestHandler):
         if path == "/":
             self._send(200, '<html><body><img class="user-email"></body></html>')
         elif path.endswith("/proposal/apply/") and number in type(self).submitted:
-            self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
+            applied = "applied_page_project.html" if number == "10" else "applied_page.html"
+            self._send(200, (FIXTURES / applied).read_text(encoding="utf-8"))
         elif path == "/project/5/proposal/apply/":
             # 마감 · 자격 미달: 표시 없이 상세로 돌려보낸다.
             self._send(302, location="/project/5/")
@@ -120,6 +121,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
             "/project/8/proposal/apply/",
             "/project/4/proposal/apply/",
             "/project/6/proposal/apply/",
+            "/project/10/proposal/apply/",
         ):
             self._send(200, self._apply_page())
         elif path == "/project/2/proposal/apply/":
@@ -796,3 +798,16 @@ def test_portfolio_description_stays_within_the_site_limit() -> None:
 
     assert len(text) <= MAX_PORTFOLIO_DESCRIPTION_CHARS
     assert text.count("포트폴리오 ") == 3  # 넷째는 넘쳐서 뺀다
+
+
+def test_the_new_applied_button_confirms_the_submission(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """2026-11-27 실제: 제출 뒤 지원 주소가 새 상세로 가고 단추가 "프로젝트 지원 완료"다. 그 글만
+    보여도 제출로 확인한다(전에는 "지원 표시가 없다"로 실패로 남겼다)."""
+    job_id = approved_job(engine, f"{site}/project/10/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.SUBMITTED
+    assert application_of(engine, job_id) is not None

@@ -40,8 +40,10 @@ from oax.infrastructure.collectors.wishket_html import (
 
 _ALREADY_APPLIED = (
     "button:has-text('지원 취소'), button:has-text('제안서 수정'), a:has-text('제안서 수정'), "
-    ":text('이미 지원한')"
+    ":text('이미 지원한'), button:has-text('프로젝트 지원 완료'), a:has-text('프로젝트 지원 완료')"
 )
+"""이미 지원한 표시. 2026-11-27부터 지원한 공고의 지원 주소는 새 상세(project.wishket.com)로 가고
+단추가 "프로젝트 지원 완료"다. 옛 글만 찾아 제출이 됐는데도 "지원 표시가 없다"로 남겼다(ADR-117)."""
 _FORM_READY_MS = 10_000
 _MODAL_MS = 5_000
 _LEAVE_AFTER_SUBMIT_MS = 15_000
