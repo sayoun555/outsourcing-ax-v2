@@ -482,3 +482,94 @@ def test_without_a_previous_status_every_task_runs_at_once(tmp_path: Path) -> No
 
     assert scheduler.resume(None) == {}
     assert [r.name for r in scheduler.run_due()] == ["wishket 수집"]
+
+
+# 초안 요청이면 곧바로 처리(ADR-119): 사용자 "3개 만들고 있는데 왜 처리중에서 안 가지?"
+
+
+def test_a_woken_task_runs_before_its_interval_and_a_locked_tick_does_not_lose_it(
+    tmp_path: Path,
+) -> None:
+    clock = Clock(datetime(2026, 11, 27, 14, 13))
+    requested: list[datetime] = []
+    calls: list[datetime] = []
+
+    def wake(since: datetime | None) -> bool:
+        return since is not None and any(at > since for at in requested)
+
+    task = Task(
+        "처리",
+        timedelta(minutes=30),
+        lambda: calls.append(clock.now) or "옮긴 전이 0",
+        wake=wake,
+    )
+    lock = tmp_path / "run.lock"
+    scheduler = Scheduler([task], lock, clock)
+
+    scheduler.run_due()  # 시작할 때 한 번
+    clock.now += timedelta(minutes=2)
+    requested.append(clock.now)  # 사람이 초안을 요청했다
+    clock.now += timedelta(minutes=1)
+    with run_lock(lock):
+        locked = scheduler.run_due()  # 다른 실행이 잠금을 쥐었다: 건너뛰지만 요청은 남는다
+    clock.now += timedelta(minutes=1)
+    woken = scheduler.run_due()
+    clock.now += timedelta(minutes=1)
+    quiet = scheduler.run_due()  # 새 요청이 없으면 주기를 기다린다
+
+    assert [r.line for r in locked] == ["다른 실행이 돌고 있어 건너뜀"]
+    assert [r.name for r in woken] == ["처리"] and quiet == []
+    assert calls == [datetime(2026, 11, 27, 14, 13), datetime(2026, 11, 27, 14, 17)]
+
+
+def test_only_a_persons_draft_request_after_the_last_run_wakes_processing(
+    tmp_path: Path,
+) -> None:
+    from sqlalchemy.orm import Session as DbSession
+
+    from oax.application.schedule_tasks import draft_requested_since
+
+    engine = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(engine)
+    since = datetime(2026, 11, 27, 14, 13)
+    with DbSession(engine) as session, session.begin():
+        job = Job(site="wishket", external_id="1", body="본문", status="DRAFT_REQUESTED", version=1)
+        session.add(job)
+        session.flush()
+        job_id = job.id
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="pipeline",
+                action="DRAFT",
+                from_status="SCORED",
+                to_status="DRAFT_REQUESTED",
+                created_at=since + timedelta(minutes=5),
+            )
+        )
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="human",
+                action="DRAFT_REQUEST",
+                from_status="NEEDS_APPROVAL",
+                to_status="DRAFT_REQUESTED",
+                created_at=since - timedelta(minutes=1),
+            )
+        )
+    wake = draft_requested_since(engine)
+    assert not wake(since) and not wake(None)
+
+    with DbSession(engine) as session, session.begin():
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="human",
+                action="DRAFT_REQUEST",
+                from_status="DRAFTED",
+                to_status="DRAFT_REQUESTED",
+                created_at=since + timedelta(minutes=2),
+            )
+        )
+    assert wake(since)
+    engine.dispose()

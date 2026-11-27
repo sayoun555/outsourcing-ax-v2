@@ -819,3 +819,64 @@ def test_the_new_applied_button_confirms_the_submission(
 
     assert outcome.kind is OutcomeKind.SUBMITTED
     assert application_of(engine, job_id) is not None
+
+
+# 브라우저가 바쁘면 기다린다 · 시작하지 못하면 기록한다(ADR-119)
+
+
+def test_waiting_for_a_busy_lock_then_entering() -> None:
+    from contextlib import ExitStack, contextmanager
+
+    from oax.application.apply_command import _enter_waiting
+    from oax.infrastructure.run_lock import RunLockedError
+
+    busy = [True, True, False]
+    slept: list[float] = []
+
+    @contextmanager
+    def lock() -> Iterator[str]:
+        if busy.pop(0):
+            raise RunLockedError("다른 실행이 돌고 있다")
+        yield "쥠"
+
+    with ExitStack() as stack:
+        got = _enter_waiting(stack, lock, wait_seconds=60, poll_seconds=5, sleep=slept.append)
+
+    assert got == "쥠" and slept == [5, 5]
+
+
+def test_waiting_gives_up_after_the_limit() -> None:
+    from contextlib import ExitStack, contextmanager
+
+    from oax.application.apply_command import _enter_waiting
+    from oax.infrastructure.run_lock import RunLockedError
+
+    now = [0.0]
+
+    @contextmanager
+    def lock() -> Iterator[None]:
+        raise RunLockedError("다른 실행이 돌고 있다")
+        yield
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    with ExitStack() as stack, pytest.raises(RunLockedError):
+        _enter_waiting(
+            stack, lock, wait_seconds=10, poll_seconds=5, sleep=sleep, clock=lambda: now[0]
+        )
+    assert now[0] == 10
+
+
+def test_a_start_that_never_began_is_recorded_as_a_failure_without_a_click(
+    engine: Engine,
+) -> None:
+    from oax.web.apply_routes import record_not_started
+
+    job_id = approved_job(engine, "https://www.wishket.com/project/17/")
+
+    record_not_started(engine, job_id, "다른 실행이 돌고 있다", "auto")
+
+    (attempt,) = attempts(engine, job_id)
+    assert attempt["outcome"] == "failed" and attempt["submit_clicked"] is False
+    assert attempt["reason"] == "자동 지원을 시작하지 못했다: 다른 실행이 돌고 있다"

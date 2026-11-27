@@ -2,9 +2,10 @@
 사이트 일은 일마다 브라우저를 열고 닫는다."""
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
 from oax.application.closed_check import check_closed
 from oax.application.collect import (
@@ -26,9 +27,10 @@ from oax.application.retention import purge_old_jobs
 from oax.application.run_command import RunRefusedError, pipeline_context
 from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task, TaskFailedError
 from oax.domain.facts import InvalidFactsError
-from oax.domain.job import Site
+from oax.domain.job import Actor, JobStatus, Site
 from oax.infrastructure.collectors.base import LoginFailedError
 from oax.infrastructure.collectors.sites import open_site_collector
+from oax.infrastructure.db.models import AuditLogEntry
 from oax.settings import Settings
 
 PIPELINE_TASK_NAME = "처리"
@@ -54,7 +56,15 @@ def scheduled_tasks(
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)
         process = process_action(engine, settings, today)
-        tasks.append(Task(PIPELINE_TASK_NAME, every, process, again_soon=lambda: process.more_work))
+        tasks.append(
+            Task(
+                PIPELINE_TASK_NAME,
+                every,
+                process,
+                again_soon=lambda: process.more_work,
+                wake=draft_requested_since(engine),
+            )
+        )
     if settings.purge_after_days > 0:
         tasks.append(Task(PURGE_TASK_NAME, PURGE_EVERY, purge_action(engine, settings)))
     return tasks
@@ -172,3 +182,26 @@ def purge_action(engine: Engine, settings: Settings) -> Callable[[], str]:
         return line
 
     return action
+
+
+def draft_requested_since(engine: Engine) -> Callable[[datetime | None], bool]:
+    """지난 처리 시작 뒤로 사람이 초안을 요청(다시 만들기 · 다시 시도 포함)했는가. 스케줄러가 1분
+    틱마다 묻는다(ADR-119). 사용자: "3개 만들고 있는데 왜 처리 중에서 안 가지?" — 처리 주기
+    (30분)를 기다리고 있었다."""
+
+    def wake(since: datetime | None) -> bool:
+        if since is None:
+            return False  # 처음 틱에는 어차피 돈다
+        with Session(engine) as session:
+            found = session.scalar(
+                select(AuditLogEntry.id)
+                .where(
+                    AuditLogEntry.actor == Actor.HUMAN,
+                    AuditLogEntry.to_status == JobStatus.DRAFT_REQUESTED,
+                    AuditLogEntry.created_at > since,
+                )
+                .limit(1)
+            )
+        return found is not None
+
+    return wake

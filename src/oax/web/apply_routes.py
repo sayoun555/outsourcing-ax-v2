@@ -15,10 +15,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from oax.application.apply_command import site_refusal
-from oax.application.auto_apply import ApplyRefusedError, prepare_apply
+from oax.application.auto_apply import (
+    ApplyOutcome,
+    ApplyRefusedError,
+    OutcomeKind,
+    prepare_apply,
+    record_attempt,
+)
 from oax.application.portfolio_catalog import load_catalog
 from oax.domain.portfolio import InvalidPortfolioError
 from oax.infrastructure.db.models import Job
@@ -104,7 +111,10 @@ def start_auto_apply(
         try:
             runner(engine, settings, job_id, confirmed_not_submitted=confirmed_not_submitted)
         except (ApplyRefusedError, RunLockedError) as error:
+            # 브라우저 일을 시작하기 전이다(잠금을 10분 기다려도 못 쥠 · 확인에서 막힘). 기록으로
+            # 남겨 종 알림 · 지원 중 탭 · 다른 웹(블루 · 그린)에서도 보이게 한다(ADR-119).
             note = str(error)
+            record_not_started(engine, job_id, note, settings.apply_submit_mode)
         except Exception as error:
             # 결과는 감사 로그에 남지 않았을 수 있다. 종류만 알린다(글이 들 수 있다).
             note = f"자동 지원 중 예상하지 못한 오류({type(error).__name__})"
@@ -113,3 +123,10 @@ def start_auto_apply(
 
     request.app.state.start_background(work)
     return None
+
+
+def record_not_started(engine: Engine, job_id: int, reason: str, mode: str) -> None:
+    """자동 지원을 시작하지 못한 이유를 자동 지원 기록(실패, 누르지 않음)으로 남긴다."""
+    outcome = ApplyOutcome(OutcomeKind.FAILED, f"자동 지원을 시작하지 못했다: {reason}")
+    with Session(engine) as session, session.begin():
+        record_attempt(session, job_id, outcome, mode=mode)

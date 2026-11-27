@@ -5,6 +5,10 @@
 잠금에서 멈추고, 앞의 것이 남긴 제출 기록 때문에 다시 눌러도 거부된다(S2).
 """
 
+import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager, ExitStack
+
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -19,7 +23,7 @@ from oax.application.portfolio_catalog import load_catalog
 from oax.domain.job import Site
 from oax.infrastructure.appliers.sites import open_site_applier
 from oax.infrastructure.db.models import Job
-from oax.infrastructure.run_lock import run_lock
+from oax.infrastructure.run_lock import RunLockedError, run_lock
 from oax.settings import Settings
 
 
@@ -48,10 +52,12 @@ def apply_job(
         site = Site(session.get_one(Job, job_id).site)
     if not settings.automates(site):
         raise ApplyRefusedError(site_refusal(site))
-    with (
-        run_lock(settings.run_lock_path.with_name("oax-apply.lock")),
-        open_site_applier(settings, site, headless=mode == "auto") as applier,
-    ):
+    with ExitStack() as held:
+        # 잠금을 쥘 때만 기다린다(브라우저 일을 시작한 뒤에는 다시 하지 않는다: 두 번 제출 없음).
+        _enter_waiting(held, lambda: run_lock(settings.run_lock_path.with_name("oax-apply.lock")))
+        applier = _enter_waiting(
+            held, lambda: open_site_applier(settings, site, headless=mode == "auto")
+        )
         outcome = run_auto_apply(
             engine,
             job_id,
@@ -73,3 +79,30 @@ def apply_job(
         bid_period_days=form.period_days,
     )
     return outcome
+
+
+LOCK_WAIT_SECONDS = 600
+"""다른 브라우저 일(마감 확인 · 수집 · 다른 자동 지원)이 끝나기를 기다리는 최대 시간(ADR-119).
+2026-11-27 공고 17번: 승인한 때 마감 확인이 브라우저를 쥐고 있어 자동 지원이 곧바로 포기했다."""
+LOCK_POLL_SECONDS = 5.0
+
+
+def _enter_waiting[T](
+    stack: ExitStack,
+    open_context: Callable[[], AbstractContextManager[T]],
+    *,
+    wait_seconds: float = LOCK_WAIT_SECONDS,
+    poll_seconds: float = LOCK_POLL_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> T:
+    """잠금을 쥐는 맥락에 들어간다. 다른 실행이 쥐고 있으면(RunLockedError) 놓을 때까지 기다리고,
+    wait_seconds가 지나면 그 오류를 그대로 낸다."""
+    deadline = clock() + wait_seconds
+    while True:
+        try:
+            return stack.enter_context(open_context())
+        except RunLockedError:
+            if clock() >= deadline:
+                raise
+            sleep(poll_seconds)

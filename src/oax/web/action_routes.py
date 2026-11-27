@@ -33,7 +33,7 @@ from oax.domain.registration import (
     JobRegistration,
 )
 from oax.settings import Settings
-from oax.web.apply_routes import start_auto_apply
+from oax.web.apply_routes import record_not_started, start_auto_apply
 from oax.web.render import templates
 
 router = APIRouter()
@@ -126,6 +126,9 @@ def decision(
         refusal = start_auto_apply(request, job_id)
         if refusal is not None:
             request.app.state.apply_jobs.note(job_id, f"자동 지원을 시작하지 않았다: {refusal}")
+            record_not_started(
+                request.app.state.engine, job_id, refusal, settings.apply_submit_mode
+            )
     return response
 
 

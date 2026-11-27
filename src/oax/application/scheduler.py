@@ -50,6 +50,9 @@ class Task:
     again_soon: Callable[[], bool] | None = None
     """성공한 뒤 참이면 주기를 기다리지 않고 다음 틱에 다시 돈다(밀린 공고, ADR-096). 다른 일은
     틱마다 제 주기대로 먼저 돈다."""
+    wake: Callable[[datetime | None], bool] | None = None
+    """때가 아니어도 틱마다 묻는다. 지난번에 시작한 시각(처음이면 None)을 받아 참이면 곧바로 돈다.
+    사람이 초안을 요청하면 다음 처리 주기(30분)를 기다리지 않게 한다(ADR-119)."""
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,15 @@ class Scheduler:
     _next_run: dict[str, datetime] = field(default_factory=dict)
     _paused: set[str] = field(default_factory=set)
     """로그인 실패로 멈춘 묶음. 다시 시작할 때까지 돌지 않는다."""
+    _last_started: dict[str, datetime] = field(default_factory=dict)
+
+    def _woken(self, task: Task) -> bool:
+        if task.wake is None:
+            return False
+        try:
+            return task.wake(self._last_started.get(task.name))
+        except Exception:  # noqa: BLE001 — 깨우기 확인이 틀려도 주기대로는 돈다
+            return False
 
     def resume(self, previous: "SchedulerStatus | None") -> dict[str, datetime]:
         """다시 시작할 때 사이트에 가는 일(묶음이 있는 일: 수집 · 마감 확인)은 지난번에 **성공한**
@@ -164,10 +176,11 @@ class Scheduler:
                 continue
             now = self.clock()
             due_at = self._next_run.get(task.name)
-            if due_at is not None and now < due_at:
+            if due_at is not None and now < due_at and not self._woken(task):
                 continue
             try:
                 with run_lock(self.lock_path):
+                    self._last_started[task.name] = now
                     line = task.action()
                 results.append(TaskResult(task.name, True, line))
                 if task.again_soon is not None and task.again_soon():
