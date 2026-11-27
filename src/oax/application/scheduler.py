@@ -1,8 +1,8 @@
 """스케줄러(설계 E7 · D16 · S7 · S8, A-R1.3, ADR-055 · ADR-077): 프로세스 안에서 수집 · 마감 확인 ·
 처리를 주기로 돈다.
 
-- 수집: 사이트마다 6시간에 한 번. 처음 · 하루 한 번은 조건에 맞는 공고를 전부 쓸고, 그 사이에는
-  새것만 가져온다(ADR-097).
+- 수집: 사이트마다 하루 한 번, 이 기계 시각으로 `OAX_COLLECT_AT`(기본 오후 8시)에 조건에 맞는 공고를
+  전부 쓴다(ADR-097 · ADR-120). 꺼져 있어 그 시각을 놓쳤으면 켜진 뒤 곧바로 한 번 돈다.
 - 마감 확인: 사이트마다 1시간에 한 번, 실행당 50건(ADR-055).
 - 처리(`oax run`과 같은 일): `OAX_PIPELINE_EVERY_MINUTES`(기본 30분)마다. 호출 상한에 닿아 공고가
   밀려 있으면 다음 틱에 곧바로 이어서 한다(ADR-096). 같은 틱이면 수집 뒤에
@@ -22,7 +22,7 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,9 @@ from oax.application.collect import utc_now
 from oax.infrastructure.collectors.base import CollectError, LoginFailedError
 from oax.infrastructure.run_lock import RunLockedError, run_lock
 
-COLLECT_EVERY = timedelta(hours=6)
+COLLECT_EVERY = timedelta(days=1)
+"""수집은 하루 한 번 정한 시각에 돈다(`Task.daily_at`). 이 값은 "돌지 않았다" 확인
+(`problems`)에 쓴다."""
 CLOSED_CHECK_EVERY = timedelta(hours=1)
 TICK_SECONDS = 60
 
@@ -53,6 +55,19 @@ class Task:
     wake: Callable[[datetime | None], bool] | None = None
     """때가 아니어도 틱마다 묻는다. 지난번에 시작한 시각(처음이면 None)을 받아 참이면 곧바로 돈다.
     사람이 초안을 요청하면 다음 처리 주기(30분)를 기다리지 않게 한다(ADR-119)."""
+    daily_at: time | None = None
+    """있으면 `every` 대신 하루 한 번 이 시각(이 기계의 시간대, 컨테이너는 Asia/Seoul)에 돈다.
+    사용자: "크롤링 스케줄링은 오후 8시마다 해줘"(ADR-120)."""
+
+
+def next_daily(after: datetime, at: time, zone: tzinfo | None = None) -> datetime:
+    """`after`(UTC, 시간대 표시 없음) 뒤로 처음 오는 `zone`의 `at` 시각을 UTC(표시 없음)로.
+    `zone`이 없으면 이 기계의 시간대다."""
+    local = after.replace(tzinfo=UTC).astimezone(zone)
+    candidate = datetime.combine(local.date(), at, tzinfo=local.tzinfo)
+    if candidate <= local:
+        candidate = datetime.combine(local.date() + timedelta(days=1), at, tzinfo=local.tzinfo)
+    return candidate.astimezone(UTC).replace(tzinfo=None)
 
 
 @dataclass(frozen=True)
@@ -141,6 +156,13 @@ class Scheduler:
     _paused: set[str] = field(default_factory=set)
     """로그인 실패로 멈춘 묶음. 다시 시작할 때까지 돌지 않는다."""
     _last_started: dict[str, datetime] = field(default_factory=dict)
+    zone: tzinfo | None = None
+    """`Task.daily_at`을 읽는 시간대. 없으면 이 기계의 시간대(시험이 정한다)."""
+
+    def _next_after(self, task: Task, at: datetime) -> datetime:
+        if task.daily_at is not None:
+            return next_daily(at, task.daily_at, self.zone)
+        return at + task.every
 
     def _woken(self, task: Task) -> bool:
         if task.wake is None:
@@ -152,8 +174,9 @@ class Scheduler:
 
     def resume(self, previous: "SchedulerStatus | None") -> dict[str, datetime]:
         """다시 시작할 때 사이트에 가는 일(묶음이 있는 일: 수집 · 마감 확인)은 지난번에 **성공한**
-        시각부터 주기를 잇는다. 배포할 때마다 곧바로 다시 수집해 하루에 7번 돈 적이 있다(사이트에
-        자동화로 보일 위험, ADR-114). 지난번이 실패였으면(로그인 실패 뒤 비밀번호를 고치고 다시
+        시각부터 주기를 잇는다(정한 시각에 도는 일은 그 뒤 첫 시각, 이미 지났으면 곧바로).
+        배포할 때마다 곧바로 다시 수집해 하루에 7번 돈 적이 있다(사이트에 자동화로 보일 위험,
+        ADR-114). 지난번이 실패였으면(로그인 실패 뒤 비밀번호를 고치고 다시
         시작했을 수 있다) 곧바로 돈다. 처리 · 정리는 사이트에 가지 않아 늘 곧바로 돈다.
         이어 받은 다음 시각들을 돌려준다(화면 · 시험용)."""
         if previous is None:
@@ -164,7 +187,7 @@ class Scheduler:
                 continue
             ok, _line, at = previous.last[task.name]
             if ok:
-                resumed[task.name] = at + task.every
+                resumed[task.name] = self._next_after(task, at)
         self._next_run.update(resumed)
         return resumed
 
@@ -200,7 +223,7 @@ class Scheduler:
                 known = isinstance(error, CollectError | TaskFailedError)
                 line = str(error) if known else type(error).__name__
                 results.append(TaskResult(task.name, False, line))
-            self._next_run[task.name] = now + task.every
+            self._next_run[task.name] = self._next_after(task, now)
         return results
 
     def serve(

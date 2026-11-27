@@ -1,7 +1,7 @@
 """스케줄러 · 마감 확인 시험(설계 E7 · S3 · S7 · S8, ADR-055)."""
 
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from oax.application.closed_check import SITE_CLOSED_ACTION, check_closed
 from oax.application.schedule_tasks import scheduled_tasks
-from oax.application.scheduler import Scheduler, Task
+from oax.application.scheduler import Scheduler, Task, next_daily
 from oax.cli import EXIT_INPUT_REFUSED, main
 from oax.domain.job import JobStatus
 from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError, PageGoneError
@@ -191,7 +191,7 @@ def test_enabled_collection_schedules_only_listed_sites(
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 
     assert [(task.name, task.every) for task in tasks] == [
-        ("freemoa 수집", timedelta(hours=6)),
+        ("freemoa 수집", timedelta(days=1)),
         ("freemoa 마감 확인", timedelta(hours=1)),
         ("처리", timedelta(minutes=30)),
         ("정리", timedelta(days=1)),
@@ -208,13 +208,31 @@ def test_both_sites_are_scheduled_by_default(
     tasks = scheduled_tasks(None, Settings())  # type: ignore[arg-type]
 
     assert [(task.name, task.every) for task in tasks] == [
-        ("wishket 수집", timedelta(hours=6)),
+        ("wishket 수집", timedelta(days=1)),
         ("wishket 마감 확인", timedelta(hours=1)),
-        ("freemoa 수집", timedelta(hours=6)),
+        ("freemoa 수집", timedelta(days=1)),
         ("freemoa 마감 확인", timedelta(hours=1)),
         ("처리", timedelta(minutes=30)),  # 같은 틱이면 수집 뒤에 돈다
         ("정리", timedelta(days=1)),
     ]
+    # 수집만 정한 시각(기본 오후 8시)에 돈다(ADR-120).
+    assert {task.name: task.daily_at for task in tasks if task.daily_at} == {
+        "wishket 수집": time(20, 0),
+        "freemoa 수집": time(20, 0),
+    }
+
+
+def test_collection_time_comes_from_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OAX_COLLECT_ENABLED", "true")
+    monkeypatch.setenv("OAX_AUTOMATION_SITES", "wishket")
+    monkeypatch.setenv("OAX_COLLECT_AT", "07:30")
+
+    (collect,) = [t for t in scheduled_tasks(None, Settings()) if t.name.endswith("수집")]  # type: ignore[arg-type]
+
+    assert collect.daily_at == time(7, 30)
 
 
 def test_processing_task_reports_what_a_human_must_do(
@@ -482,6 +500,110 @@ def test_without_a_previous_status_every_task_runs_at_once(tmp_path: Path) -> No
 
     assert scheduler.resume(None) == {}
     assert [r.name for r in scheduler.run_due()] == ["wishket 수집"]
+
+
+# 하루 한 번 정한 시각(ADR-120): 사용자 "크롤링 스케줄링은 오후 8시마다 해줘"
+
+SEOUL = timezone(timedelta(hours=9))
+EIGHT_PM = time(20, 0)
+
+
+def kst(day: int, hour: int, minute: int = 0) -> datetime:
+    """2026-11-`day` 서울 시각을 스케줄러가 쓰는 UTC(시간대 표시 없음)로."""
+    return datetime(2026, 11, day, hour, minute, tzinfo=SEOUL).astimezone(UTC).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize(
+    ("after", "expected"),
+    [
+        (kst(28, 1, 38), kst(28, 20)),  # 새벽: 그날 저녁 8시
+        (kst(28, 19, 59), kst(28, 20)),
+        (kst(28, 20), kst(29, 20)),  # 막 돌았으면 다음 날
+        (kst(28, 23, 0), kst(29, 20)),
+        (kst(30, 21, 0), datetime(2026, 12, 1, 11, 0)),  # 달이 바뀐다
+    ],
+)
+def test_next_daily_time_is_the_first_one_after(after: datetime, expected: datetime) -> None:
+    assert next_daily(after, EIGHT_PM, SEOUL) == expected
+
+
+def daily_collect(calls: list[str]) -> Task:
+    return Task(
+        "wishket 수집",
+        timedelta(days=1),
+        lambda: calls.append("수집") or "새 공고 0",
+        group="wishket",
+        daily_at=EIGHT_PM,
+    )
+
+
+def test_a_daily_task_runs_at_eight_pm_and_then_once_a_day(tmp_path: Path) -> None:
+    from oax.application.scheduler import SchedulerStatus
+
+    clock = Clock(kst(28, 1, 38))
+    calls: list[str] = []
+    scheduler = Scheduler([daily_collect(calls)], tmp_path / "run.lock", clock, zone=SEOUL)
+    # 지난번은 어제 저녁 8시 36분에 성공했다(배포로 다시 시작).
+    previous = SchedulerStatus(
+        kst(27, 15), last={"wishket 수집": (True, "새 공고 0", kst(27, 20, 36))}
+    )
+
+    assert scheduler.resume(previous) == {"wishket 수집": kst(28, 20)}
+    assert scheduler.run_due() == []
+    clock.now = kst(28, 19, 59)
+    assert scheduler.run_due() == []
+    clock.now = kst(28, 20, 0)
+    assert [r.name for r in scheduler.run_due()] == ["wishket 수집"]
+    clock.now = kst(28, 23, 0)
+    assert scheduler.run_due() == []
+    clock.now = kst(29, 20, 0)
+    assert [r.name for r in scheduler.run_due()] == ["wishket 수집"]
+    assert calls == ["수집", "수집"]
+
+
+def test_a_missed_eight_pm_runs_once_when_the_machine_is_back(tmp_path: Path) -> None:
+    """컴퓨터가 꺼져 있어 저녁 8시를 놓쳤으면 켜진 뒤 곧바로 한 번 돌고, 다음은 그다음 8시다."""
+    from oax.application.scheduler import SchedulerStatus
+
+    clock = Clock(kst(29, 9, 0))
+    calls: list[str] = []
+    scheduler = Scheduler([daily_collect(calls)], tmp_path / "run.lock", clock, zone=SEOUL)
+    previous = SchedulerStatus(
+        kst(27, 15), last={"wishket 수집": (True, "새 공고 0", kst(27, 20, 5))}
+    )
+
+    scheduler.resume(previous)
+    first = scheduler.run_due()
+    clock.now = kst(29, 19, 0)
+    before_eight = scheduler.run_due()
+    clock.now = kst(29, 20, 1)
+    at_eight = scheduler.run_due()
+
+    assert [r.name for r in first] == ["wishket 수집"]
+    assert before_eight == []
+    assert [r.name for r in at_eight] == ["wishket 수집"]
+
+
+def test_a_failed_daily_run_waits_for_the_next_eight_pm(tmp_path: Path) -> None:
+    """실패해도 곧바로 되풀이하지 않는다. 다음 날 8시에 다시 돈다(사람은 웹에서 수집을 누를 수
+    있다)."""
+    clock = Clock(kst(28, 20, 0))
+
+    def failing() -> str:
+        raise PageFetchError("목록을 열지 못했다")
+
+    task = Task("wishket 수집", timedelta(days=1), failing, group="wishket", daily_at=EIGHT_PM)
+    scheduler = Scheduler([task], tmp_path / "run.lock", clock, zone=SEOUL)
+
+    (failed,) = scheduler.run_due()
+    clock.now = kst(29, 19, 59)
+    quiet = scheduler.run_due()
+    clock.now = kst(29, 20, 0)
+    again = scheduler.run_due()
+
+    assert not failed.ok
+    assert quiet == []
+    assert [r.name for r in again] == ["wishket 수집"]
 
 
 # 초안 요청이면 곧바로 처리(ADR-119): 사용자 "3개 만들고 있는데 왜 처리중에서 안 가지?"

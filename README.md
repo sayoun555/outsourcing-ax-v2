@@ -50,7 +50,7 @@ uv run oax serve                  # http://127.0.0.1:8790
 ## 명령
 | 명령 | 하는 일 |
 |---|---|
-| `oax serve` | 웹 화면 + 스케줄러(수집 6시간 · 마감 확인 1시간 · 처리 30분)를 한 프로세스로 |
+| `oax serve` | 웹 화면 + 스케줄러(수집 매일 오후 8시 · 마감 확인 1시간 · 처리 30분)를 한 프로세스로 |
 | `oax service install [--with-tunnel] [--with-n8n]` | `oax serve`(와 cloudflared · n8n)를 맥 launchd · 리눅스 systemd 서비스로 |
 | `oax collect <사이트>` · `oax run` · `oax apply <번호>` | 수집 한 번 · 처리 한 번 · 자동 지원 한 번 |
 | `oax add` | 공고를 손으로 등록(본문 · 첨부) |

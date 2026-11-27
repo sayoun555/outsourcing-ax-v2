@@ -5,6 +5,7 @@
 설정을 늘리면 `.env.example`에도 같은 이름을 적는다.
 """
 
+from datetime import time
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -211,6 +212,8 @@ class Settings(BaseSettings):
     번 정리한다. 0이면 정리하지 않는다. 지원한 공고는 정리하지 않는다."""
     collect_enabled: bool = False
     """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    collect_at: time = time(20, 0)
+    """수집이 하루 한 번 도는 시각(이 기계의 시간대, 컨테이너는 Asia/Seoul · ADR-120). `HH:MM`."""
     automation_sites: str = "wishket,freemoa"
     """브라우저로 수집 · 마감 확인 · 자동 지원을 하는 사이트(쉼표로 나눔). 기본은 두 사이트 모두다
     없는 사이트의 공고는 손으로 등록하고 사이트에서 직접 지원한다."""

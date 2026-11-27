@@ -51,7 +51,15 @@ def scheduled_tasks(
                 continue
             collect = collect_action(engine, settings, site, today)
             check = check_action(engine, settings, site, today)
-            tasks.append(Task(f"{site} 수집", COLLECT_EVERY, collect, group=str(site)))
+            tasks.append(
+                Task(
+                    f"{site} 수집",
+                    COLLECT_EVERY,
+                    collect,
+                    group=str(site),
+                    daily_at=settings.collect_at,
+                )
+            )
             tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)

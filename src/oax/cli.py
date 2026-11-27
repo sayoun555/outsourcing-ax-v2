@@ -176,10 +176,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     stats.set_defaults(run=_run_stats)
     schedule = commands.add_parser(
-        "schedule", help="수집(6시간) · 마감 확인(1시간) · 처리(30분)를 주기로 돈다(Ctrl+C로 끈다)"
+        "schedule",
+        help="수집(매일 오후 8시) · 마감 확인(1시간) · 처리(30분)를 주기로 돈다(Ctrl+C로 끈다)",
     )
     schedule.description = (
-        "사이트마다 수집을 6시간에 한 번(30건), 마감 확인을 1시간에 한 번(50건) 돈다"
+        "사이트마다 수집을 하루 한 번 OAX_COLLECT_AT(기본 20:00)에, 마감 확인을 1시간에 한 번"
+        "(50건) 돈다"
         "(OAX_COLLECT_ENABLED가 true일 때). 처리(oax run과 같은 일)는 OAX_PIPELINE_EVERY_MINUTES"
         "(기본 30분)마다 수집 뒤에 돈다. oax run과 같은 잠금을 써서 겹치지 않는다."
     )
