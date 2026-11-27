@@ -451,11 +451,14 @@ class _FakeWishket(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         type(self).requested_paths.append(self.path)
-        logged_in = "session=ok" in (self.headers.get("Cookie") or "")
+        cookie = self.headers.get("Cookie") or ""
+        logged_in = "session=ok" in cookie
+        # 옛 세션(stale): 첫 화면(www)은 로그인돼 보이지만 옮긴 상세는 새 로그인만 본다(ADR-115).
+        www_logged_in = logged_in or "session=stale" in cookie
         routes = {
             "/": (
                 '<html><body><img class="user-email"></body></html>'
-                if logged_in
+                if www_logged_in
                 else "<html><body><a class='btn-login'>로그인</a></body></html>"
             ),
             "/login": (
@@ -476,6 +479,15 @@ class _FakeWishket(BaseHTTPRequestHandler):
             )
         elif path == "/project/":
             self._send(200, fixture("list.html"))
+        elif path == "/moved/150001/":
+            self._send(
+                200,
+                fixture("detail.html")
+                if logged_in
+                else "<html><body><a href='/login'>로그인</a><p>로그인하세요</p></body></html>",
+            )
+        elif path == "/always-out/":
+            self._send(200, "<html><body><a href='/login'>로그인</a></body></html>")
         elif path == "/project/150001/":
             self._send(200, fixture("detail.html"))
         elif path == "/project/150001/proposal/apply/":
@@ -1012,3 +1024,61 @@ def test_a_long_run_of_closed_listings_ends_the_list(engine: Engine) -> None:
         "https://www.wishket.com/project/2/",
     ]  # 마감 3건은 지나치고, 20건이 이어지면 거기서 멈춘다
     assert report.skipped["closed"] == 3 + CLOSED_STREAK_TO_STOP - 1
+
+
+# 로그인이 풀린 상세(ADR-115): 첫 화면은 옛 세션으로 로그인돼 보여도 옮긴 상세는 아니다
+
+
+def stale_cookies(path: Path, base: str) -> Path:
+    """옛 세션 쿠키만 든 쿠키 파일(Playwright storage state)."""
+    host = base.split("//", 1)[1].split(":", 1)[0]
+    path.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {
+                        "name": "session",
+                        "value": "stale",
+                        "domain": host,
+                        "path": "/",
+                        "expires": -1,
+                        "httpOnly": False,
+                        "secure": False,
+                        "sameSite": "Lax",
+                    }
+                ],
+                "origins": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_logged_out_detail_logs_in_again_once_and_reads_it(
+    fake_site: str, tmp_path: Path
+) -> None:
+    cookies = stale_cookies(tmp_path / "wishket.json", fake_site)
+    with BrowserSession(cookies) as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls_for(fake_site))
+        detail = pages.detail_page(f"{fake_site}/moved/150001/")
+        again = pages.detail_page(f"{fake_site}/moved/150001/")
+
+    assert _FakeWishket.login_posts == 1  # 첫 화면은 로그인돼 보여 건너뛰고, 상세를 보고 한 번
+    assert parse_detail_page(detail, today=TODAY).deadline == date(2026, 12, 10)
+    assert parse_detail_page(again, today=TODAY).deadline == date(2026, 12, 10)
+    assert "session" in cookies.read_text()  # 새로 로그인한 쿠키를 저장했다
+
+
+def test_a_detail_that_stays_logged_out_does_not_log_in_twice(
+    fake_site: str, tmp_path: Path
+) -> None:
+    cookies = stale_cookies(tmp_path / "wishket.json", fake_site)
+    with BrowserSession(cookies) as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls_for(fake_site))
+        first = pages.detail_page(f"{fake_site}/always-out/")
+        pages.detail_page(f"{fake_site}/always-out/")
+
+    assert _FakeWishket.login_posts == 1  # 계정 잠김을 막는다: 실행당 한 번만
+    with pytest.raises(LoginRequiredError):
+        parse_detail_page(first, today=TODAY)

@@ -65,6 +65,8 @@ class WishketPages:
         self._shown_list: tuple[int, str] | None = None
         """마지막으로 연 목록 (쪽, 주소). 브라우저가 아직 그 주소면 거기서 다음 쪽으로 넘긴다."""
         self._logged_in = False
+        self._relogged = False
+        """이번 실행에서 로그인이 풀린 화면을 보고 이미 다시 로그인했나(한 번만: 계정 잠김)."""
 
     def deadline_order(self) -> "WishketPages":
         """같은 브라우저 · 로그인으로 마감 임박순 목록을 넘기는 쪽(v1 sort_by=deadline, ADR-081)."""
@@ -155,19 +157,39 @@ class WishketPages:
                 f"위시켓 목록 {page_number}쪽을 열지 못했다 ({type(error).__name__})"
             ) from error
 
-    def detail_page(self, url: str) -> str:
+    def open_logged_in(self, url: str, ready_selector: str | None = None) -> Page:
+        """로그인한 채로 연다. 로그인 안 된 화면(로그인 주소로 돌려보냄 · 로그아웃 링크 없음)이면
+        이 실행에서 한 번만 새로 로그인하고 다시 연다(ADR-115).
+
+        위시켓은 2026-11-27께 공고 상세를 `project.wishket.com`으로 옮기고 새 로그인 토큰(WART)을
+        본다. 첫 화면(www)은 옛 세션으로 로그인돼 보여 `ensure_logged_in`이 로그인을 건너뛰었고,
+        상세 · 지원 폼은 로그인 안 된 화면이었다(그날 새 공고 3건을 모두 못 읽었다). 다시 로그인해도
+        로그인이 안 되면 그 화면을 그대로 돌려준다(읽는 쪽이 LoginRequiredError로 알린다)."""
         self.ensure_logged_in()
+        page = self._open(url, ready_selector)
+        # 계정이 없으면 다시 로그인할 수 없다: 화면을 그대로 돌려준다(예전과 같다).
+        if _shows_logged_out(page) and not self._relogged and self._credentials is not None:
+            self._relogged = True
+            self._log_in(self._credentials)
+            self._session.save_cookies()
+            page = self._open(url, ready_selector)
+        return page
+
+    def _open(self, url: str, ready_selector: str | None) -> Page:
         page = self._session.goto(url)
-        _wait_quietly(page, DETAIL_READY_SELECTOR, _WAIT_FOR_DETAIL_MS)
-        return page.content()
+        if ready_selector is not None:
+            _wait_quietly(page, ready_selector, _WAIT_FOR_DETAIL_MS)
+        return page
+
+    def detail_page(self, url: str) -> str:
+        return self.open_logged_in(url, DETAIL_READY_SELECTOR).content()
 
     def apply_form(self, url: str) -> str | None:
         """지원 폼(`<공고 주소>/proposal/apply/`)을 열기만 한다. 폼 주소에 머물지 못하고 다른
         화면으로 돌려보내지면(마감 · 지원 자격 · 이미 지원 · 프라이빗) None, 폼이 뜨지 않으면
         PageFetchError다. 단추를 누르지 않고 주소로 연다: 상세의 "프로젝트 지원하기"도 이 주소로
         가는 링크다(ADR-088)."""
-        self.ensure_logged_in()
-        page = self._session.goto(apply_url(url))
+        page = self.open_logged_in(apply_url(url))
         if APPLY_PATH not in page.url:
             return None
 
@@ -180,6 +202,11 @@ class WishketPages:
 
 def _shows_logged_in(page: Page) -> bool:
     return page.locator(LOGGED_IN_SELECTOR).count() > 0
+
+
+def _shows_logged_out(page: Page) -> bool:
+    """로그인 주소로 돌려보내졌거나, 로그인한 화면에만 있는 요소가 없다."""
+    return page.url.startswith(LOGIN_URL) or not _shows_logged_in(page)
 
 
 def _sort_by(page: Page, sorting_type: str) -> str | None:

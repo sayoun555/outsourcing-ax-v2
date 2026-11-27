@@ -56,8 +56,8 @@ class WishketApplier:
     def apply(self, form: ApplyForm, *, submit: bool) -> ApplyOutcome:
         label = "wishket-" + form.job_url.rstrip("/").rsplit("/", 1)[-1]
         try:
-            self.pages.ensure_logged_in()
-            page = self.session.goto(form.job_url.rstrip("/") + APPLY_PATH)
+            # 로그인이 풀린 화면이면 한 번 다시 로그인하고 연다(ADR-115).
+            page = self.pages.open_logged_in(form.job_url.rstrip("/") + APPLY_PATH)
         except (CollectError, PageFetchError) as error:
             return failed(None, self.screenshots_dir, label, str(error))
         page.on("dialog", lambda dialog: dialog.accept())
