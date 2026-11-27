@@ -1,9 +1,19 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"></head>
 <body>
-<!-- 2026-11-27 실제: 지원한 공고의 지원 주소는 새 상세(project.wishket.com)로 가고 단추 글만 바뀐다. -->
+<!-- 2026-11-27 실제: 지원한 공고의 지원 주소는 새 상세(project.wishket.com)로 가고 단추 글만 바뀐다.
+     2026-11-28 실측: 그 단추는 페이지가 열린 뒤 0.6초쯤에 그려진다(처음에는 없다). -->
 <header><a href="https://auth.wishket.com/logout/">로그아웃</a></header>
 <h1>대부업체 광고·중개 플랫폼 웹사이트 구축</h1>
-<button type="button" disabled>프로젝트 지원 완료</button>
+<div id="apply-card"></div>
 <button type="button">관심 프로젝트 추가</button>
+<script>
+setTimeout(() => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.disabled = true;
+  button.textContent = "프로젝트 지원 완료";
+  document.getElementById("apply-card").append(button);
+}, 600);
+</script>
 </body></html>

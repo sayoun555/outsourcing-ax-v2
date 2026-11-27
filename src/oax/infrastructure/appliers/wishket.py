@@ -64,7 +64,9 @@ class WishketApplier:
         except (CollectError, PageFetchError) as error:
             return failed(None, self.screenshots_dir, label, str(error))
         page.on("dialog", lambda dialog: dialog.accept())
-        if _shows_applied(page):
+        # 폼이 아닌 곳(새 상세)으로 돌려보내졌으면 "지원 완료" 단추가 뜰 때까지 조금 기다린다.
+        waiting = 0 if APPLY_PATH in page.url else _APPLIED_WAIT_MS
+        if _shows_applied(page, wait_ms=waiting):
             return ApplyOutcome(OutcomeKind.ALREADY_APPLIED, "사이트에 이미 지원돼 있다")
         if APPLY_PATH not in page.url:
             reason = "지원 폼이 열리지 않고 다른 화면으로 갔다(마감 · 자격 · 로그인 확인)"
@@ -105,13 +107,28 @@ class WishketApplier:
         """지원 주소를 다시 열어 이미 지원 표시가 보이는가."""
         try:
             page = self.session.goto(form.job_url.rstrip("/") + APPLY_PATH)
-            return _shows_applied(page)
+            return _shows_applied(page, wait_ms=_APPLIED_WAIT_MS)
         except (PageFetchError, PlaywrightError):
             return False
 
 
-def _shows_applied(page: Page) -> bool:
-    return page.locator(f"{_ALREADY_APPLIED} >> visible=true").count() > 0
+_APPLIED_WAIT_MS = 10_000
+"""새 상세(project.wishket.com)는 "프로젝트 지원 완료" 단추를 페이지가 열린 뒤 0.6초쯤에 그린다
+(2026-11-28 실측). 곧바로 세면 0이라, 제출이 됐는데도 "지원 표시가 없다"로 남겼다(공고 24번)."""
+
+
+def _shows_applied(page: Page, *, wait_ms: int = 0) -> bool:
+    """이미 지원한 표시가 보이는가. wait_ms가 있으면 그만큼 뜨기를 기다린다."""
+    marks = page.locator(f"{_ALREADY_APPLIED} >> visible=true")
+    if marks.count() > 0:
+        return True
+    if wait_ms <= 0:
+        return False
+    try:
+        marks.first.wait_for(state="visible", timeout=wait_ms)
+    except PlaywrightError:
+        return False
+    return True
 
 
 def _fill(page: Page, form: ApplyForm) -> str | None:
