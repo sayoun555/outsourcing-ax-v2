@@ -5,6 +5,7 @@
 - 근거(경력 사실)는 세 곳에서 모은다. 공고 요구와 온톨로지 경로로 이어진 사실(코드가 찾은 것)이
   먼저이고, 검색(D22)이 찾은 사실이 그 뒤다. 검수된 사실만, 최대 12개다.
 - 검색이 찾은 수주한 제안서는 문체 참고로만 준다. 인용할 수 없다(사실이 아니다).
+- 말투는 규칙이 아니라 본보기로 맞춘다: 저희가 직접 쓰거나 고친 제안서(`style_examples`, ADR-122).
 - 붙일 포트폴리오(AI 선택, 실패하면 규칙 추천, ADR-101)는 제목 · 링크만 준다.
 - 검사: 문장 규칙(인용은 검수된 사실만, 경력 말은 claim, `oax.domain.cited_text`), 문장 3개 이상,
   전체 4,000자 이하, 연락처 없음. 하나라도 어기면 초안 전체를 거부하고 저장하지 않는다.
@@ -58,8 +59,7 @@ MAX_REFERENCE_PROPOSALS = 2
 MAX_BODY_CHARS_FOR_PROPOSAL = 6_000
 
 LOOSE_RULES = (
-    "[템플릿]의 구성 · 말투 · 길이를 따른다. 말투는 [템플릿]처럼 격식 있는 제안서 문체로, "
-    "문장을 이어 쓴다. 템플릿에 적힌 경력 내용은 옮기지 않고, "
+    "[템플릿]의 구성 · 길이를 따른다. 템플릿에 적힌 경력 내용은 옮기지 않고, "
     "[경력 사실]에 있는 것만 쓴다.",
     "공고의 요구에 하나씩 답한다. 발주처가 정하거나 알려 줘야 할 것은 적되, 회사의 약점이나 "
     "없는 경험은 적지 않는다.",
@@ -84,10 +84,9 @@ SYSTEM_PROMPT = "\n".join(
         "쓴다('수행 방안' 같은 틀 이름만 쓰지 않는다). 기호 없이 적는다.",
         "공고가 '제안에 포함해 주세요'처럼 요청한 항목은 하나도 빠뜨리지 않고 답한다. 항목이 "
         "여럿이면 항목마다 문단을 두고 그 항목을 알아볼 수 있는 소제목을 단다.",
-        "한 문단의 문장들은 앞 문장을 받아 이어지게 쓴다. 문장마다 따로 노는 목록처럼 쓰지 않는다.",
-        "같은 맺음말을 되풀이하지 않는다. 공고를 이해했다는 말은 첫 문단의 그 한 문장에서만 "
-        "쓰고, 그 뒤로는 내용을 바로 적는다. '~하겠습니다'도 문장마다 붙이지 말고 "
-        "'~합니다' · '~로 진행합니다' · '~를 권합니다'처럼 섞어 쓴다.",
+        "말투 · 문장 길이 · 문장을 잇는 법은 [참고: 저희가 쓴 제안서]를 본보기로 삼아 그 글처럼 "
+        "쓴다(없으면 [템플릿]처럼). 본보기의 내용 · 경력 · 숫자 · 기술 선택은 옮기지 않고, 이 "
+        "공고에 맞게 새로 쓴다.",
         "지원자는 회사다. 주어는 '저희' · '저희 회사'로 쓰고('저는'으로 쓰지 않는다), "
         "[경력 사실]에 "
         "회사 구성이 있으면 관련 경험 문단에서 구성원(직군 · 연차)을 빠짐없이 한 번 밝힌다.",
@@ -96,7 +95,7 @@ SYSTEM_PROMPT = "\n".join(
         "모두 가능), 공고 성격에 맞는 쪽을 이유와 함께 권한다(결제 · 정산 · 대량 거래 · 기업 "
         "시스템이면 Spring Boot를 먼저 검토).",
         *SENTENCE_RULES,
-        "[참고: 수주한 제안서]는 말투 참고일 뿐 인용하지 않는다.",
+        "[참고: 저희가 쓴 제안서] · [참고: 수주한 제안서]는 말투 참고일 뿐 인용하지 않는다.",
         *LOOSE_RULES,
     ]
 )
@@ -148,6 +147,8 @@ class ProposalInput:
     template: ProposalTemplate
     evidence_facts: tuple[Fact, ...]
     reference_proposals: tuple[str, ...] = ()
+    style_examples: tuple[str, ...] = ()
+    """말투 본보기: 저희가 직접 쓰거나 고친 제안서(ADR-122). 인용하지 않는다."""
     portfolios: tuple[Portfolio, ...] = ()
     """붙일 포트폴리오, 붙일 차례대로(AI 선택 또는 규칙 추천, ADR-101)."""
 
@@ -206,12 +207,14 @@ def _render(proposal_input: ProposalInput) -> str:
         for portfolio in proposal_input.portfolios
     )
     references = "\n\n".join(proposal_input.reference_proposals)
+    examples = "\n\n---\n\n".join(proposal_input.style_examples)
     sections = [
         f"[공고 제목]\n{proposal_input.title or '(없음)'}",
         f"[공고 요약]\n{proposal_input.summary or '(없음)'}",
         f"[추출된 요구]\n{requirements or '(없음)'}",
         f"[공고 본문]\n{proposal_input.body[:MAX_BODY_CHARS_FOR_PROPOSAL]}",
         f"[템플릿]\n{proposal_input.template.text}",
+        f"[참고: 저희가 쓴 제안서]\n{examples or '(없음)'}",
         f"[경력 사실]\n{facts or '(없음)'}",
         f"[추천 포트폴리오]\n{portfolios or '(없음)'}",
         f"[참고: 수주한 제안서]\n{references or '(없음)'}",

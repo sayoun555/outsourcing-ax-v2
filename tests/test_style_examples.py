@@ -1,0 +1,123 @@
+"""제안서 말투 본보기 시험(ADR-122): 사용자 "너 너무 프롬프팅으로 규제 걸고 있는 거 아냐?"."""
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from oax.application import cited_output, custom_questions, proposal
+from oax.application.decisions import PROPOSAL_EDIT_ACTION
+from oax.application.style_examples import (
+    MAX_STYLE_EXAMPLE_CHARS,
+    MAX_STYLE_EXAMPLES,
+    combine,
+    edited_proposal_bodies,
+    file_examples,
+    style_examples,
+)
+from oax.domain.job import Actor
+from oax.infrastructure.db.engine import create_db_engine
+from oax.infrastructure.db.migrate import upgrade_to_head
+from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job, Proposal
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    migrated = create_db_engine(tmp_path / "oax.db")
+    upgrade_to_head(migrated)
+    yield migrated
+    migrated.dispose()
+
+
+def add_edited(session: Session, number: int, text: str, *, body_changed: bool = True) -> int:
+    job = Job(
+        site="wishket",
+        external_id=str(number),
+        body=f"공고 {number}",
+        status="DRAFTED",
+        version=FIRST_VERSION,
+    )
+    session.add(job)
+    session.flush()
+    row = Proposal(
+        job_id=job.id,
+        sentences=[{"text": text, "kind": "general", "fact_ids": [], "paragraph": 0}],
+        version=FIRST_VERSION,
+    )
+    session.add(row)
+    session.flush()
+    session.add(
+        AuditLogEntry(
+            job_id=job.id,
+            actor=Actor.HUMAN,
+            action=PROPOSAL_EDIT_ACTION,
+            detail={"proposal_id": row.id, "body_changed": body_changed, "changed_answers": 0},
+        )
+    )
+    return job.id
+
+
+def test_only_bodies_a_person_rewrote_become_examples_newest_first(engine: Engine) -> None:
+    with Session(engine) as session, session.begin():
+        add_edited(session, 1, "먼저 고친 글입니다.")
+        add_edited(session, 2, "답변만 고친 초안입니다.", body_changed=False)
+        add_edited(session, 3, "나중에 고친 글입니다.")
+
+    with Session(engine) as session:
+        found = edited_proposal_bodies(session)
+
+    assert found == ("나중에 고친 글입니다.", "먼저 고친 글입니다.")
+
+
+def test_the_job_being_drafted_is_not_its_own_example(engine: Engine) -> None:
+    """다시 만들 때 그 공고의 고친 글을 보이면 그대로 베낀다."""
+    with Session(engine) as session, session.begin():
+        own = add_edited(session, 1, "이 공고의 고친 글입니다.")
+        add_edited(session, 2, "다른 공고의 고친 글입니다.")
+
+    with Session(engine) as session:
+        found = edited_proposal_bodies(session, exclude_job_id=own)
+
+    assert found == ("다른 공고의 고친 글입니다.",)
+
+
+def test_example_files_are_read_in_name_order_and_unsafe_ones_skipped(tmp_path: Path) -> None:
+    folder = tmp_path / "style-examples"
+    folder.mkdir()
+    (folder / "02.md").write_text("둘째 글입니다.\n", encoding="utf-8")
+    (folder / "01.md").write_text("  첫째 글입니다.", encoding="utf-8")
+    (folder / "03.md").write_text("   ", encoding="utf-8")
+    (folder / "04.md").write_text("문의는 010-1234-5678로 주세요.", encoding="utf-8")
+    (folder / "05.md").write_text("https://example.com 을 보세요.", encoding="utf-8")
+    (folder / "06.md").write_text("가" * (MAX_STYLE_EXAMPLE_CHARS + 50), encoding="utf-8")
+    (folder / "notes.txt").write_text("md가 아닌 글", encoding="utf-8")
+
+    found = file_examples(folder)
+
+    assert found[:2] == ("첫째 글입니다.", "둘째 글입니다.")
+    assert len(found) == 3 and len(found[2]) == MAX_STYLE_EXAMPLE_CHARS
+    assert file_examples(tmp_path / "없음") == () and file_examples(None) == ()
+
+
+def test_edited_drafts_come_first_and_the_total_is_capped(engine: Engine, tmp_path: Path) -> None:
+    folder = tmp_path / "style-examples"
+    folder.mkdir()
+    (folder / "01.md").write_text("파일 글입니다.", encoding="utf-8")
+    with Session(engine) as session, session.begin():
+        add_edited(session, 1, "고친 글입니다.")
+
+    with Session(engine) as session:
+        found = style_examples(session, folder)
+
+    assert found == ("고친 글입니다.", "파일 글입니다.")
+    assert len(combine(["a", "b"], ["c", "d"])) == MAX_STYLE_EXAMPLES
+
+
+def test_tone_rules_left_the_proposal_prompt_and_the_example_slot_took_their_place() -> None:
+    """이어 쓰기 규칙(ADR-111)은 추가 질문 답변에만 남고, 제안서는 본보기를 따른다."""
+    assert cited_output.FLOWING_SENTENCES_RULE not in proposal.SYSTEM_PROMPT
+    assert cited_output.FLOWING_SENTENCES_RULE in custom_questions.SYSTEM_PROMPT
+    assert "[참고: 저희가 쓴 제안서]를 본보기로" in proposal.SYSTEM_PROMPT
+    assert "이음말로 시작" not in proposal.SYSTEM_PROMPT  # ADR-121을 되돌렸다

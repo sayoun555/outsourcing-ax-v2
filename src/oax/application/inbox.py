@@ -43,10 +43,10 @@ MAX_PAGE = 100
 """넘길 수 있는 페이지 상한(S7). 20건 × 100쪽 = 2,000건까지 본다."""
 
 TABS: Mapping[str, tuple[str, tuple[JobStatus, ...]]] = {
-    "approval": (
-        "결재 대기",
-        (JobStatus.NEEDS_APPROVAL, JobStatus.DRAFTED, JobStatus.PENDING),
-    ),
+    "approval": ("결재 대기", (JobStatus.NEEDS_APPROVAL, JobStatus.PENDING)),
+    # 초안이 다 된 공고: 읽고 지원 · 거절을 정한다. 결재 대기에 섞여 있으면 찾기 어렵다(사용자:
+    # "초안 완료된 건 따로 어떻게 봐 안 보여", ADR-123).
+    "drafted": ("초안 완료", (JobStatus.DRAFTED,)),
     "processing": (
         "처리 중",
         (
@@ -66,6 +66,8 @@ TABS: Mapping[str, tuple[str, tuple[JobStatus, ...]]] = {
     "done": ("끝남", (JobStatus.APPLY, JobStatus.REJECT, JobStatus.OVER)),
 }
 DEFAULT_TAB = "approval"
+WAITING_TABS = ("approval", "drafted")
+"""사람의 결정을 기다리는 탭. 첫 화면의 "결재 대기" 수는 둘을 합친다."""
 APPLYING_TAB = "applying"
 OPEN_RESULTS = frozenset({"submitted", "meeting"})
 """아직 결과가 안 난 지원 결과(applications.RESULTS의 키). 그 밖(수주 · 탈락 · 응답 없음)은 끝남."""
@@ -545,7 +547,7 @@ URGENT_DAYS = 2
 @dataclass(frozen=True)
 class TodayCounts:
     waiting: int
-    """결재 대기 탭(결재 필요 · 초안 완성 · 보류)."""
+    """사람의 결정을 기다리는 공고(결재 대기 · 초안 완료 탭: 결재 필요 · 초안 완성 · 보류)."""
     due_soon: int
     """그 가운데 마감이 오늘부터 이틀 안인 것."""
     failed: int
@@ -554,7 +556,7 @@ class TodayCounts:
 
 
 def load_today(session: Session, *, today: date) -> TodayCounts:
-    waiting_statuses = [str(status) for status in TABS[DEFAULT_TAB][1]]
+    waiting_statuses = [str(status) for tab in WAITING_TABS for status in TABS[tab][1]]
     deadlines = list(
         session.scalars(
             select(Job.deadline).where(Job.status.in_(waiting_statuses), Job.hidden_at.is_(None))

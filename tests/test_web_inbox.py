@@ -115,10 +115,14 @@ def test_tabs_show_counts_rows_deadlines_and_urgent_flags(
         add_job(session, 4, "PARSED")
 
     approval = client(engine, settings).get("/inbox").text
+    drafted = client(engine, settings).get("/inbox?tab=drafted").text
     failed = client(engine, settings).get("/inbox?tab=failed").text
 
-    assert "결재 대기 2" in approval and "실패 1" in approval and "처리 중 1" in approval
-    assert "예약 웹" in approval and "쇼핑몰" in approval
+    # 초안이 다 된 공고는 "초안 완료" 탭에 따로 있다(ADR-123).
+    assert "결재 대기 1" in approval and "초안 완료 1" in approval
+    assert "실패 1" in approval and "처리 중 1" in approval
+    assert "예약 웹" in approval and "쇼핑몰" not in approval
+    assert "쇼핑몰" in drafted and "예약 웹" not in drafted
     assert "D-2" in approval and "급함" in approval
     assert "요약 글" in approval
     assert ">80<" in approval and ">65<" in approval
@@ -456,3 +460,18 @@ def test_inbox_constants_match_the_modules_it_cannot_import() -> None:
     assert set(inbox.APPLY_STATE_LABELS) == set(RESULTS)
     assert inbox.APPLY_ATTEMPT_ACTION == APPLY_ATTEMPT_ACTION
     assert inbox.FAILED_ATTEMPTS == {str(OutcomeKind.FAILED), str(OutcomeKind.NOT_SUBMITTED)}
+
+
+def test_today_waiting_count_includes_finished_drafts(engine: Engine) -> None:
+    """첫 화면의 "결재 대기" 수는 결재 대기 · 초안 완료 탭을 합친다(둘 다 사람이 정할 일)."""
+    from oax.application.inbox import load_today
+
+    with Session(engine) as session, session.begin():
+        add_job(session, 1, "NEEDS_APPROVAL")
+        add_job(session, 2, "DRAFTED")
+        add_job(session, 3, "PENDING")
+        add_job(session, 4, "PARSED")
+    with Session(engine) as session:
+        counts = load_today(session, today=date(2026, 11, 24))
+
+    assert counts.waiting == 3

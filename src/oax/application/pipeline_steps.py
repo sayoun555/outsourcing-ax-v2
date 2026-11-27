@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
+from pathlib import Path
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -43,6 +44,7 @@ from oax.application.proposal import (
     record_proposal,
     search_query,
 )
+from oax.application.style_examples import style_examples
 from oax.application.summary import (
     SummaryInput,
     SummaryRequirement,
@@ -115,6 +117,8 @@ class PipelineContext:
     today: date
     always_facts: tuple[str, ...] = ()
     """공고와 상관없이 제안서 근거에 늘 넣는 사실 id(팀 구성 등, ADR-102)."""
+    style_examples_dir: Path | None = None
+    """제안서 말투 본보기 글이 있는 폴더(ADR-122). 사람이 고친 초안은 DB에서 따로 읽는다."""
 
 
 class LlmBudget:
@@ -432,6 +436,7 @@ def _draft_work(
         ).all()
         fit_requirements = load_fit_requirements(session, job_id)
         title, body, summary, questions = job.title, job.body, job.summary, questions_of(job)
+        examples = style_examples(session, context.style_examples_dir, exclude_job_id=job_id)
     template = context.templates.read(template_name)
     requirements = tuple(ProposalRequirement(row.kind, row.value) for row in rows)
     fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, context.facts)
@@ -454,6 +459,7 @@ def _draft_work(
         template=template,
         evidence_facts=evidence,
         reference_proposals=references,
+        style_examples=examples,
         portfolios=portfolios,
     )
     draft = draft_proposal(budget, proposal_input, context.facts)

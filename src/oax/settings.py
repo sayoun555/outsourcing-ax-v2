@@ -117,6 +117,8 @@ class Settings(BaseSettings):
     """포트폴리오 목록 파일(E2, ADR-046). `oax portfolio` 명령과 웹이 고친다."""
 
     templates_dir: Path = Path("data/templates")
+    style_examples_dir: Path = Path("data/style-examples")
+    """제안서 말투 본보기(저희가 쓴 제안서 `.md`, ADR-122). git에 넣지 않는다(`data/`)."""
     """제안서 템플릿 폴더(E12, ADR-050). 파일 하나가 템플릿 하나(`<이름>.md`)다."""
     default_template: str = "기본"
     """공고에 템플릿을 따로 고르지 않았을 때 쓰는 템플릿 이름. 이 이름의 파일이 있어야 한다.

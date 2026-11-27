@@ -391,28 +391,3 @@ def test_a_draft_that_calls_us_a_team_is_rewritten_once() -> None:
     assert "2번째 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다" in note
     assert "저희 팀 구성" not in note
     assert draft.sentences[1].heading == "수행 경험"
-
-
-def test_a_paragraph_of_separate_sentences_is_rewritten_with_links() -> None:
-    """문단 안 문장이 이음말 없이 따로 놓이면 번호만 알려 한 번 다시 쓴다(ADR-121)."""
-    choppy = {
-        "paragraphs": [
-            {"heading": "", "sentences": SENTENCES[:1]},
-            {
-                "heading": "수행 경험",
-                "sentences": [
-                    SENTENCES[1],
-                    sentence("관리자 화면은 Next.js로 만듭니다."),
-                    sentence("주 1회 진행 상황을 공유합니다."),
-                ],
-            },
-        ]
-    }
-    adapter = FakeLlmAdapter([choppy, GOOD])
-
-    draft = draft_proposal(adapter, INPUT, FACTS)
-
-    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
-    assert "paragraphs의 2번째 문단은 문장들이 이음말 없이 따로 놓였다" in note
-    assert "관리자 화면은" not in note
-    assert len(draft.sentences) == 3

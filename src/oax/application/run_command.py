@@ -93,6 +93,7 @@ def pipeline_context(engine: Engine, settings: Settings, today: date) -> Iterato
             search=search,
             today=today,
             always_facts=settings.proposal_always_facts,
+            style_examples_dir=settings.style_examples_dir,
         )
     finally:
         search.close()

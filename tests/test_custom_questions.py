@@ -22,9 +22,7 @@ from oax.domain.cited_text import (
     admits_missing_experience,
     calls_itself_a_team,
     check_citations,
-    starts_with_link,
     style_issues,
-    unlinked_paragraphs,
 )
 from oax.domain.facts import Fact, FactGraph
 from oax.domain.listing import CustomQuestion
@@ -439,81 +437,3 @@ def test_style_issues_name_positions_and_check_headings() -> None:
     assert issues[0].startswith("질문 1 답변의 3번째 문장이 회사에 없는 경험")
     assert issues[1].startswith("질문 1 답변의 2번째 문장(소제목 포함)이 지원자를 '팀'")
     assert "저희 팀" not in "".join(issues)  # 글은 넣지 않는다
-
-
-# 문장 사이 이음말(ADR-121)
-# 사용자: "6에서 저렇게 툭툭 끊지 말고 그리고 그래서 마지막으로 이런 것 좀 넣어"
-
-
-def paragraph(number: int, *texts: str) -> list[CitedSentence]:
-    return [CitedSentence(text, SentenceKind.GENERAL, paragraph=number) for text in texts]
-
-
-CHOPPY = paragraph(
-    6,
-    "저희 회사는 프론트엔드 · 백엔드 개발자와 디자이너로 구성되어 있습니다.",
-    "출가씨앗에서는 모바일 웹앱과 관리자 화면을 만들어 납품했습니다.",
-    "갓성비에서는 포인트 이중 지급을 행 잠금으로 막았습니다.",
-    "보험 안내자료 사전 검토 도구는 PDF를 읽어 결과를 넘기도록 만들었습니다.",
-)
-LINKED = paragraph(
-    6,
-    "저희 회사는 프론트엔드 · 백엔드 개발자와 디자이너로 구성되어 있습니다.",
-    "그리고 출가씨앗에서는 모바일 웹앱과 관리자 화면을 만들어 납품했습니다.",
-    "또한 갓성비에서는 포인트 이중 지급을 행 잠금으로 막았습니다.",
-    "마지막으로 보험 안내자료 사전 검토 도구는 PDF를 읽어 결과를 넘기도록 만들었습니다.",
-)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "그리고 출가씨앗에서는 납품했습니다.",
-        "그래서 이번에도 같은 구성을 씁니다.",
-        "이를 바탕으로 관리자 화면을 만듭니다.",
-        "이 경험을 신청서 뷰어에 활용합니다.",
-        "마지막으로 인수인계를 마칩니다.",
-        " 먼저 요구사항을 정리합니다.",
-    ],
-)
-def test_linking_words_at_the_start_are_recognised(text: str) -> None:
-    assert starts_with_link(text)
-
-
-@pytest.mark.parametrize(
-    "text", ["이번에도 같은 구성을 씁니다.", "출가씨앗에서는 납품했습니다.", "그리드로 짭니다."]
-)
-def test_plain_starts_are_not_links(text: str) -> None:
-    assert not starts_with_link(text)
-
-
-def test_a_paragraph_of_separate_sentences_is_caught_and_a_linked_one_is_not() -> None:
-    opening = paragraph(0, "안녕하세요.", "이번 프로젝트를 이렇게 이해하고 이렇게 제안드립니다.")
-    two = paragraph(1, "Next.js를 권합니다.", "서버는 Docker로 구성합니다.")
-
-    assert unlinked_paragraphs([*opening, *two, *CHOPPY]) == (7,)  # paragraphs의 7번째(6번 소제목)
-    assert unlinked_paragraphs([*opening, *two, *LINKED]) == ()
-
-
-def test_half_of_the_later_sentences_starting_with_links_is_enough() -> None:
-    """모든 문장을 이음말로 시작하게 하면 그것도 기계 같다. 둘째 문장부터 절반이면 된다."""
-    half = [*LINKED[:2], CHOPPY[2], LINKED[3]]
-    too_few = [*CHOPPY[:3], LINKED[3]]
-
-    assert unlinked_paragraphs(half) == ()
-    assert unlinked_paragraphs(too_few) == (7,)
-
-
-def test_answers_without_paragraph_numbers_are_not_checked_for_links() -> None:
-    answer = [CitedSentence(s.text, SentenceKind.GENERAL) for s in CHOPPY]
-
-    assert unlinked_paragraphs(answer) == ()
-    assert style_issues(answer) == ()
-
-
-def test_style_issue_for_links_names_the_paragraph_without_its_text() -> None:
-    (issue,) = style_issues(CHOPPY)
-
-    assert issue.startswith("paragraphs의 7번째 문단은 문장들이 이음말 없이")
-    assert "'그리고'" in issue and "'마지막으로'" in issue
-    assert "출가씨앗" not in issue

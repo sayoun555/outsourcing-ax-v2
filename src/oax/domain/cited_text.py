@@ -170,42 +170,6 @@ def calls_itself_a_team(text: str) -> bool:
     return _TEAM_SELF.search("".join(text.split())) is not None
 
 
-_LINKING_START = re.compile(
-    r"(?:그리고|또한|아울러|더불어|나아가|덧붙여|게다가|특히|무엇보다|그래서|따라서|그러므로|"
-    r"그 결과|이에|이를|이러한|이런|이 (?:경험|방식|과정|구성|기준|점)|이와 함께|이와 같이|"
-    r"그 위에|그 뒤|그다음|이후|이어서|다음으로|먼저|우선|첫째|둘째|셋째|넷째|끝으로|마지막으로|"
-    r"한편|반면|다만|그러나|하지만|대신|또|이때|그때|여기에|이 밖에|그 밖에)"
-)
-"""문장 첫머리의 이음말. 앞 문장과 어떻게 이어지는지 보이는 말("그리고" · "그래서" ·
-"이를 바탕으로" · "마지막으로" 등, ADR-121)."""
-
-LINKED_PARAGRAPH_MIN_SENTENCES = 3
-"""이만큼 문장이 있는 문단부터 이음말을 본다. 인사 · 두 문장짜리 문단은 보지 않는다."""
-
-
-def starts_with_link(text: str) -> bool:
-    return _LINKING_START.match(text.strip()) is not None
-
-
-def unlinked_paragraphs(sentences: Iterable[CitedSentence]) -> tuple[int, ...]:
-    """둘째 문장부터 절반도 이음말로 시작하지 않는 문단이 paragraphs의 몇 번째인지(1부터).
-    문단 번호가 없는 글(커스텀 답변 · 예전 초안)은 보지 않는다. 사용자: "툭툭 끊지 말고 그리고
-    그래서 마지막으로 이런 것 좀 넣어"(ADR-121)."""
-    paragraphs: dict[int, list[str]] = {}
-    for sentence in sentences:
-        if sentence.paragraph is not None:
-            paragraphs.setdefault(sentence.paragraph, []).append(sentence.text)
-    found = []
-    for number, texts in sorted(paragraphs.items()):
-        later = texts[1:]
-        if len(texts) < LINKED_PARAGRAPH_MIN_SENTENCES:
-            continue
-        linked = sum(1 for text in later if starts_with_link(text))
-        if linked * 2 < len(later):
-            found.append(number + 1)
-    return tuple(found)
-
-
 def _ordinals(numbers: Sequence[int]) -> str:
     return " · ".join(f"{number}번째" for number in numbers)
 
@@ -229,14 +193,6 @@ def style_issues(sentences: Iterable[CitedSentence], where: str = "") -> tuple[s
         issues.append(
             f"{where}{_ordinals(team)} 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다. "
             "'저희' · '저희 회사'로 쓴다."
-        )
-    unlinked = unlinked_paragraphs(checked)
-    if unlinked:
-        issues.append(
-            f"{where}paragraphs의 {_ordinals(unlinked)} 문단은 문장들이 이음말 없이 따로 "
-            "놓였다. 둘째 문장부터 앞 문장과의 관계에 맞게 '그리고' · '또한' · '그래서' · "
-            "'이를 바탕으로' · '마지막으로' 같은 이음말로 시작해 이어 읽히게 한다(같은 이음말은 "
-            "되풀이하지 않는다)."
         )
     return tuple(issues)
 

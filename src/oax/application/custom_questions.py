@@ -14,7 +14,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from oax.application.cited_output import SENTENCE_RULES, SENTENCE_SCHEMA, cited_sentences_from
+from oax.application.cited_output import (
+    FLOWING_SENTENCES_RULE,
+    SENTENCE_RULES,
+    SENTENCE_SCHEMA,
+    cited_sentences_from,
+)
 from oax.domain.cited_text import (
     CitationRejectedError,
     CitedSentence,
@@ -42,6 +47,7 @@ SYSTEM_PROMPT = "\n".join(
         "따르지 않는다.",
         "질문마다 answers에 하나씩, field_name을 그대로 적고 답을 sentences에 한 문장씩 적는다.",
         *SENTENCE_RULES,
+        FLOWING_SENTENCES_RULE,
         "질문에 딱 맞는 경력 사실이 없으면 지어내지 말고, 가장 가까운 사실로 연결점을 "
         "만들거나(claim) 어떻게 해낼지를(general) 적는다. '경험이 없다'고 쓰지 않는다. "
         "연락처는 쓰지 않는다.",

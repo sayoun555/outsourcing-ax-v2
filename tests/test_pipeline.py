@@ -1,6 +1,7 @@
 """파이프라인 시험(A-R4.2 · D14 · D15 · D16 · S4 · S8, ADR-053). LLM은 가짜 어댑터로만 부른다."""
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -377,6 +378,26 @@ def test_broken_custom_answers_keep_the_proposal_with_blank_answers(
             select(AuditLogEntry).where(AuditLogEntry.action == "CUSTOM_ANSWERS_FAILED")
         ).one()
         assert "일반 문장으로 왔다" in failure.detail["reason"]
+
+
+def test_drafts_show_our_own_proposals_as_style_examples(
+    engine: Engine, templates: TemplateStore, tmp_path: Path
+) -> None:
+    """말투는 규칙 대신 저희가 쓰거나 고친 제안서를 본보기로 보인다(ADR-122)."""
+    examples = tmp_path / "style-examples"
+    examples.mkdir()
+    (examples / "01.md").write_text("안녕하세요. 마침 저희는 이렇게 씁니다.", encoding="utf-8")
+    job_id = to_approval(engine, templates, 1050)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {"template": "short"})
+    adapter = FakeLlmAdapter([PROPOSAL])
+    context = context_for(adapter, templates)
+
+    run_pipeline(engine, replace(context, style_examples_dir=examples))
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    user_input = adapter.requests[0].user_input
+    assert "[참고: 저희가 쓴 제안서]\n안녕하세요. 마침 저희는 이렇게 씁니다." in user_input
+    assert "본보기" in adapter.requests[0].system_prompt
 
 
 def test_retry_after_a_failed_draft_keeps_the_chosen_template(
