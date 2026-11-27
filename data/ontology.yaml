@@ -214,6 +214,15 @@ concepts:
     label: AWS
     synonyms: [Amazon Web Services, 아마존 웹 서비스]
     broader: []
+  # 2026-11-27 사용자가 클라우드 경험(AWS · 구글 클라우드 · Supabase)을 사실로 더했다(user-notes.md).
+  - id: cloud
+    label: 클라우드
+    synonyms: [cloud]
+    broader: []
+  - id: google-cloud
+    label: Google Cloud
+    synonyms: [GCP, 구글 클라우드]
+    broader: []
 
   # AI · 자동화
   - id: ai
