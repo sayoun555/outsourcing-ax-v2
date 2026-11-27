@@ -6,14 +6,15 @@
 - 알림은 따로 쌓지 않고 기록(audit_log)에서 읽는다: 처리가 DRAFTED로 옮긴 것(초안 완료), 초안
   단계에서 FAILED로 옮긴 것(초안 실패). 기록은 추가만 되므로 id가 곧 순서다.
 - 읽음은 사람마다 "마지막으로 본 기록 id" 하나다(`notification_reads`). 처음 보는 사람은 그때까지의
-  알림을 모두 읽은 것으로 본다. 운영 DB로 재 보니 하루치만 세어도 21개가 한꺼번에 떴다(초안을
-  여러 번 다시 만든 날). 목록에는 그대로 보인다.
+  알림을 모두 읽은 것으로 보고, 그 자리를 그때 저장한다(`start_reading`). 운영 DB로 재 보니 하루치만
+  세어도 21개가 한꺼번에 떴다(초안을 여러 번 다시 만든 날). 목록에는 그대로 보인다.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from oax.application.inbox import display_title
@@ -124,6 +125,26 @@ def mark_read(session: Session, reader: str, up_to_id: int, now: datetime) -> No
     elif target > row.last_seen_id:
         row.last_seen_id = target
         row.updated_at = stamp
+
+
+def start_reading(session: Session, reader: str, now: datetime) -> None:
+    """처음 보는 사람의 읽음 자리를 지금까지의 알림 끝에 만든다. 이미 있으면 그대로 둔다.
+
+    자리를 만들지 않으면 `_last_seen`이 매번 그때의 마지막 알림을 돌려줘서, 새 알림이 와도
+    늘 읽은 것이 되어 종에 숫자가 뜨지 않았다(사용자: "알림이 오면 알림에 표시가 되어야지").
+    """
+    if session.get(NotificationRead, reader) is not None:
+        return
+    # 두 탭이 동시에 처음 읽어도 한 줄만 남는다(먼저 넣은 쪽을 둔다).
+    session.execute(
+        sqlite_insert(NotificationRead)
+        .values(
+            reader=reader,
+            last_seen_id=_last_seen(session, reader),
+            updated_at=now.astimezone(UTC).replace(tzinfo=None),
+        )
+        .on_conflict_do_nothing(index_elements=[NotificationRead.reader])
+    )
 
 
 def _last_seen(session: Session, reader: str) -> int:

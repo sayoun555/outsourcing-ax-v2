@@ -12,7 +12,12 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from oax.application.inbox import STATUS_LABELS
-from oax.application.notifications import LOCAL_READER, load_notifications, mark_read
+from oax.application.notifications import (
+    LOCAL_READER,
+    load_notifications,
+    mark_read,
+    start_reading,
+)
 
 router = APIRouter()
 
@@ -28,8 +33,10 @@ def reader_of(request: Request) -> str:
 
 @router.get("/notifications")
 def notifications(request: Request) -> JSONResponse:
-    with Session(request.app.state.engine) as session:
-        loaded = load_notifications(session, reader_of(request))
+    reader = reader_of(request)
+    with Session(request.app.state.engine) as session, session.begin():
+        start_reading(session, reader, datetime.now(UTC))
+        loaded = load_notifications(session, reader)
     body: dict[str, Any] = {
         "unread": loaded.unread,
         "latest_id": loaded.latest_id,

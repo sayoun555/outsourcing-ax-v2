@@ -10,7 +10,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from oax.application.notifications import LOCAL_READER, load_notifications, mark_read
+from oax.application.notifications import (
+    LOCAL_READER,
+    load_notifications,
+    mark_read,
+    start_reading,
+)
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job
@@ -146,6 +151,24 @@ def test_a_first_visit_starts_with_nothing_unread_but_lists_the_past(engine: Eng
     assert loaded.unread == 0 and len(loaded.items) == 2
 
 
+def test_after_the_first_visit_a_new_draft_counts_as_unread(engine: Engine) -> None:
+    """처음 볼 때 읽음 자리를 저장해야 그 뒤에 온 알림이 안 읽음으로 센다(종에 숫자)."""
+    with Session(engine) as session, session.begin():
+        job = add_job(session, 1, "DRAFTED")
+        log(session, job, "DRAFT_REQUESTED", "DRAFTED", at=NOW - timedelta(days=1))
+    with Session(engine) as session, session.begin():
+        start_reading(session, "new@example.com", NOW)
+        start_reading(session, "new@example.com", NOW)  # 두 번 불러도 한 줄 · 그대로
+    with Session(engine) as session, session.begin():
+        fresh = log(session, session.get_one(Job, 1), "DRAFT_REQUESTED", "DRAFTED")
+    with Session(engine) as session, session.begin():
+        start_reading(session, "new@example.com", NOW)  # 다시 와도 자리가 앞으로 가지 않는다
+        loaded = load_notifications(session, "new@example.com")
+
+    assert loaded.unread == 1
+    assert [(i.id, i.unread) for i in loaded.items][0] == (fresh, True)
+
+
 # 웹
 
 
@@ -187,6 +210,21 @@ def test_marking_read_clears_the_count(engine: Engine, client: TestClient) -> No
         == 204
     )
     assert client.get("/notifications").json()["unread"] == 0
+
+
+def test_the_bell_counts_a_draft_that_finishes_after_the_page_first_loaded(
+    engine: Engine, client: TestClient
+) -> None:
+    with Session(engine) as session, session.begin():
+        job = add_job(session, 1, "DRAFTED")
+        log(session, job, "DRAFT_REQUESTED", "DRAFTED", at=datetime.now(UTC) - timedelta(hours=1))
+    assert client.get("/notifications").json()["unread"] == 0  # 처음 온 사람
+
+    with Session(engine) as session, session.begin():
+        log(session, session.get_one(Job, 1), "DRAFT_REQUESTED", "DRAFTED", at=datetime.now(UTC))
+
+    body = client.get("/notifications").json()
+    assert body["unread"] == 1 and body["items"][0]["unread"] is True
 
 
 @pytest.mark.parametrize("payload", [{}, {"up_to": "많이"}, [1]], ids=["missing", "text", "list"])
