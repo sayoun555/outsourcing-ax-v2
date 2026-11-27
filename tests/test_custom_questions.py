@@ -20,7 +20,9 @@ from oax.domain.cited_text import (
     CitedSentence,
     SentenceKind,
     admits_missing_experience,
+    calls_itself_a_team,
     check_citations,
+    style_issues,
 )
 from oax.domain.facts import Fact, FactGraph
 from oax.domain.listing import CustomQuestion
@@ -388,3 +390,50 @@ def test_if_the_rewritten_answer_breaks_a_rule_the_first_answer_stays() -> None:
     answers = draft_custom_answers(FakeLlmAdapter([admits, broken]), INPUT, FACTS)
 
     assert answers[0].text == "해 본 적은 없지만 만들겠습니다."
+
+
+# 자기를 "팀"이라 부르지 않는다(ADR-116): 사용자 "팀으로 지원한다 하지 말고 회사라고 해 줘"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "저희 팀은 기획부터 배포까지 맡습니다.",
+        "프론트엔드 개발자, 백엔드 개발자, 프로덕트 디자이너로 구성된 3명 팀입니다.",
+        "디자인부터 개발과 배포까지 한 팀에서 이어서 진행합니다.",
+        "저희는 3인 개발팀으로 움직입니다.",
+        "관련 경험과 저희 팀 구성",
+        "전담팀을 꾸려 진행합니다.",
+        "기획·디자인·개발을 한 팀 안에서 처리합니다.",
+    ],
+)
+def test_calling_ourselves_a_team_is_caught(text: str) -> None:
+    assert calls_itself_a_team(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "귀사 개발팀과 주 1회 회의합니다.",
+        "운영팀이 관리자 화면에서 바로 확인할 수 있습니다.",
+        "저희 회사는 4년차 개발자와 디자이너로 구성되어 있습니다.",
+        "팀장님께 검수 시나리오를 드립니다.",
+    ],
+)
+def test_other_peoples_teams_are_not_caught(text: str) -> None:
+    assert not calls_itself_a_team(text)
+
+
+def test_style_issues_name_positions_and_check_headings() -> None:
+    sentences = (
+        CitedSentence("안녕하세요.", SentenceKind.GENERAL, heading=None),
+        CitedSentence("Next.js를 권합니다.", SentenceKind.GENERAL, heading="저희 팀 구성"),
+        CitedSentence("해 본 적은 없지만 해냅니다.", SentenceKind.GENERAL),
+    )
+
+    issues = style_issues(sentences, where="질문 1 답변의 ")
+
+    assert len(issues) == 2
+    assert issues[0].startswith("질문 1 답변의 3번째 문장이 회사에 없는 경험")
+    assert issues[1].startswith("질문 1 답변의 2번째 문장(소제목 포함)이 지원자를 '팀'")
+    assert "저희 팀" not in "".join(issues)  # 글은 넣지 않는다

@@ -14,7 +14,7 @@ LLM은 글을 문장 단위 `{text, kind, fact_ids}`로 낸다. kind는 경력 �
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -145,6 +145,56 @@ def admission_positions(sentences: Iterable[CitedSentence]) -> tuple[int, ...]:
         for number, sentence in enumerate(sentences, start=1)
         if admits_missing_experience(sentence.text)
     )
+
+
+_TEAM_SELF = re.compile(
+    "|".join(
+        [
+            r"저희(?:회사)?(?:개발|디자인|전담)?팀",
+            r"\d+(?:명|인)(?:으로|이)?(?:구성된|이루어진)?(?:개발|전담)?팀",
+            r"(?:개발자|디자이너)(?:로|으로)?(?:구성된|이루어진)(?:\d+(?:명|인))?팀",
+            r"(?:한|같은|하나의)팀",
+            r"팀(?:으로|이)(?:지원|참여|진행|함께)",
+            r"팀(?:입니다|이며|이고|이라)",
+            r"팀(?:원)?구성",
+            r"전담팀",
+        ]
+    )
+)
+"""지원자를 "팀"이라고 부르는 꼴("저희 팀", "3명 팀입니다", "한 팀에서", "팀 구성"). 사용자: "팀으로
+지원한다 하지 말고 회사라고 해 줘"(ADR-116). "귀사 개발팀" · "운영팀"처럼 남을 말하는 꼴은 걸리지
+않게 앞뒤 말까지 본다."""
+
+
+def calls_itself_a_team(text: str) -> bool:
+    return _TEAM_SELF.search("".join(text.split())) is not None
+
+
+def _ordinals(numbers: Sequence[int]) -> str:
+    return " · ".join(f"{number}번째" for number in numbers)
+
+
+def style_issues(sentences: Iterable[CitedSentence], where: str = "") -> tuple[str, ...]:
+    """규칙(인용 검사)은 지켰지만 다시 쓰게 할 말투 문제(ADR-112 · ADR-116). 문장 글 대신 번호만
+    적는다(ADR-071). where는 앞에 붙는 자리 말이다(예: "질문 1 답변의 ")."""
+    checked = tuple(sentences)
+    issues = []
+    admitted = [n for n, s in enumerate(checked, 1) if admits_missing_experience(s.text)]
+    if admitted:
+        issues.append(
+            f"{where}{_ordinals(admitted)} 문장이 회사에 없는 경험을 밝혔다('해 본 사례는 "
+            "없다'처럼). 없는 것을 밝히지 말고, 가장 가까운 경력 사실로 연결점을 만들거나"
+            "(claim으로 인용) 이번에 어떻게 해낼지를 쓴다."
+        )
+    team = [
+        n for n, s in enumerate(checked, 1) if calls_itself_a_team(f"{s.heading or ''} {s.text}")
+    ]
+    if team:
+        issues.append(
+            f"{where}{_ordinals(team)} 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다. "
+            "'저희' · '저희 회사'로 쓴다."
+        )
+    return tuple(issues)
 
 
 def mentions_experience(text: str) -> bool:

@@ -373,3 +373,21 @@ def test_if_the_rewrite_fails_the_first_draft_stays(rewrite: dict[str, Any]) -> 
     draft = draft_proposal(FakeLlmAdapter([admits, rewrite]), INPUT, FACTS)
 
     assert len(draft.sentences) == 4
+
+
+def test_a_draft_that_calls_us_a_team_is_rewritten_once() -> None:
+    """자기를 "팀"이라 부른 초안(소제목 포함)은 번호만 알려 한 번 다시 쓴다(ADR-116)."""
+    team = {
+        "paragraphs": [
+            {"heading": "", "sentences": SENTENCES[:1]},
+            {"heading": "저희 팀 구성", "sentences": SENTENCES[1:]},
+        ]
+    }
+    adapter = FakeLlmAdapter([team, GOOD])
+
+    draft = draft_proposal(adapter, INPUT, FACTS)
+
+    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+    assert "2번째 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다" in note
+    assert "저희 팀 구성" not in note
+    assert draft.sentences[1].heading == "수행 경험"
