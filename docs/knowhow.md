@@ -2,7 +2,12 @@
 
 증상 → 원인 → 해결 한 줄은 `troubleshooting.md`, 선택과 이유는 `DECISIONS.md`에 둔다. 이 문서는 같은 일을 다시 할 때 따라 하는 **순서와 판단 기준**이다.
 
-## 1. AI 모델 고르기 (ADR-095 · ADR-103)
+## 1. AI 모델 고르기 (ADR-095 · ADR-103 · ADR-109)
+
+- AI는 차례로 쓴다: `OAX_LLM_PROVIDER=claude` → `OAX_LLM_FALLBACKS=["gemini","gpt"]`. 한도에 걸린 AI는 풀리는 시각까지 건너뛰고 그 뒤 자동으로 돌아온다. 지금 쉬는 AI는 `docker exec oax cat /var/lib/oax/llm-cooldowns.json`, 어느 AI가 했는지는 `llm_runs.model`로 본다.
+- 로그인(사람이 한 번, 저장소 폴더에서): Claude는 `docker compose run --rm --no-deps -w /tmp oax claude setup-token` → 토큰을 `docker.env`에 넣고 배포. Gemini는 `... oax agy`, GPT는 `... oax codex login --device-auth`.
+- Claude 토큰은 **사이트용 계정**으로 받는다(사용자 본인 계정과 한도를 나누지 않게). 승인할 때 브라우저가 어느 계정으로 로그인돼 있는지 본다.
+- 한 번에 줄을 세 AI로 바꿔 끼울 수 있게, 어댑터는 모두 같은 약속(`run` · `model_for`)과 같은 오류 종류를 쓴다. 한도 문구가 새 꼴이면 `limits.py`에 더한다(못 읽으면 15분마다 다시 시도할 뿐이다).
 
 - 단계마다 따로 정한다. 분석(요구 · 요약 · 적합도)은 공고마다 3번씩 돌고 밤새 밀린 것을 다 처리해야 한다. 그래서 빠른 모델(`OAX_GEMINI_MODEL`)을 쓴다. 초안(제안서 · 커스텀 답변 · 포트폴리오 선택)은 사람이 요청한 공고에만 돌아서 큰 모델(`OAX_GEMINI_DRAFT_MODEL`)을 쓴다.
 - 후보는 `agy models`에서 고르고, **실제 공고로 직접 돌려 본다**. 이름이나 등급으로 고르지 않는다.
