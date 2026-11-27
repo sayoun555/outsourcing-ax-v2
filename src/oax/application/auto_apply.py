@@ -16,12 +16,13 @@
 보고 다시 누르거나 직접 지원한다.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -60,8 +61,8 @@ class ApplyForm:
     """비슷한 경험이 있는가(프리모아 필수 칸). 제안서에 경력 주장(claim)이 있거나 포트폴리오를
     골랐으면 참이다."""
     portfolio_description: str = ""
-    """위시켓 "관련 포트폴리오 설명" 칸(2,000자). 포트폴리오마다 "이름: 이 공고에 맞는 이유"
-    (ADR-117). 비어 있으면 넣지 않는다."""
+    """위시켓 "관련 포트폴리오 설명" 칸(2,000자). 포트폴리오마다 "이름: 간단한 설명"(ADR-117).
+    비어 있으면 넣지 않는다."""
 
 
 class OutcomeKind(StrEnum):
@@ -170,10 +171,7 @@ def prepare_apply(
         has_related_experience=bool(numbers)
         or any(sentence.get("kind") == "claim" for sentence in proposal.sentences),
         portfolio_description=strip_non_bmp(
-            portfolio_description(
-                [by_id[portfolio_id] for portfolio_id in choice.portfolio_ids],
-                proposal.portfolio_choice or [],
-            )
+            portfolio_description([by_id[portfolio_id] for portfolio_id in choice.portfolio_ids])
         ),
     )
 
@@ -182,31 +180,29 @@ MAX_PORTFOLIO_DESCRIPTION_CHARS = 2_000
 """위시켓 "관련 포트폴리오 설명" 칸의 상한(maxlength)."""
 
 
-def portfolio_description(
-    portfolios: Sequence[Portfolio], ai_choice: Sequence[Mapping[str, Any]]
-) -> str:
-    """고른 포트폴리오마다 "이름: 이 공고에 맞는 이유". 이유는 AI가 고를 때 쓴 것(공고 화면의
-    포트폴리오 칸에 보이는 글, ADR-101)이고, 사람이 바꿔 골라 이유가 없으면 포트폴리오 설명을
-    쓴다. 웹 주소 · 연락처가 든 글은 넣지 않는다(사이트가 막는다). 상한을 넘는 항목은 뺀다."""
-    reasons = {
-        str(item.get("portfolio_id")): str(item.get("reason") or "")
-        for item in ai_choice
-        if isinstance(item, Mapping)
-    }
+_SELECTION_NOTE = re.compile(r"(공고에\s*(?:맞다|알맞다|어울린다)|때\s*쓴다)\.?$")
+"""포트폴리오 설명(summary) 가운데 AI 고르기용 메모 문장("쇼핑몰 · 카페24 공고에 맞다", "여러
+프로젝트를 한 번에 보여 줄 때 쓴다"). 클라이언트에게 보이는 칸에는 넣지 않는다."""
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def client_summary(summary: str | None) -> str:
+    """포트폴리오 설명에서 고르기용 메모 문장을 뺀 글."""
+    sentences = _SENTENCE_SPLIT.split(collapse_whitespace(summary or ""))
+    return " ".join(
+        sentence for sentence in sentences if sentence and not _SELECTION_NOTE.search(sentence)
+    )
+
+
+def portfolio_description(portfolios: Sequence[Portfolio]) -> str:
+    """고른 포트폴리오마다 "이름: 간단한 설명"(포트폴리오 목록의 설명, 고르기용 메모 문장은 뺌).
+    "이 공고에 맞다" 같은 판단은 쓰지 않는다(사용자: "부합하다 안 하다 그런 거 적지 말고
+    포트폴리오에 대한 간단한 설명만", ADR-117). 웹 주소 · 연락처가 든 설명은 넣지 않는다(사이트가
+    막는다). 2,000자를 넘는 항목은 뺀다."""
     blocks: list[str] = []
     for portfolio in portfolios:
-        candidates = (reasons.get(portfolio.id, ""), portfolio.summary or "")
-        text = next(
-            (
-                collapse_whitespace(candidate)
-                for candidate in candidates
-                if candidate.strip()
-                and not contains_url(candidate)
-                and not contains_contact(candidate)
-            ),
-            "",
-        )
-        if not text:
+        text = client_summary(portfolio.summary)
+        if not text or contains_url(text) or contains_contact(text):
             continue
         block = f"{portfolio.title}: {text}"
         if len("\n\n".join([*blocks, block])) > MAX_PORTFOLIO_DESCRIPTION_CHARS:

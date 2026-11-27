@@ -769,22 +769,30 @@ def test_a_field_the_site_still_wants_is_named_and_nothing_is_submitted(
     assert _FakeWishket.posts == []
 
 
-def test_portfolio_description_uses_the_ai_reason_then_the_summary() -> None:
+def test_portfolio_description_is_a_plain_summary_without_fit_talk() -> None:
+    """설명 칸에는 포트폴리오 설명만 쓴다. "이 공고에 맞다" 같은 판단 · 고르기용 메모 문장은 뺀다
+    (사용자: "부합하다 안 하다 그런 거 적지 말고 간단한 설명만", ADR-117)."""
     portfolios = [
-        Portfolio("booking-web", "예약 웹", None, {}, ("a",), "병원 예약 웹을 만들었다"),
-        Portfolio("ble-app", "BLE 앱", None, {}, ("a",), "BLE 앱 요약"),
-        Portfolio("link-only", "주소만", None, {}, ("a",), None),
-    ]
-    choice = [
-        {"portfolio_id": "booking-web", "reason": "예약 화면과 관리자 화면이 이 공고와 같다."},
-        {"portfolio_id": "ble-app", "reason": "자세한 건 https://example.com 참고"},
+        Portfolio(
+            "jaminkyung",
+            "자민경",
+            None,
+            {},
+            ("a",),
+            "쇼핑몰을 카페24 스킨으로 옮겼다. Cafe24 · HTML. 쇼핑몰 · 카페24 공고에 맞다.",
+        ),
+        Portfolio(
+            "bundle", "모음", None, {}, ("a",), "여러 프로젝트 모음. 한 번에 보여 줄 때 쓴다."
+        ),
+        Portfolio("linked", "주소 든 것", None, {}, ("a",), "자세한 건 https://example.com 참고"),
+        Portfolio("empty", "설명 없음", None, {}, ("a",), None),
     ]
 
-    text = portfolio_description(portfolios, choice)
+    text = portfolio_description(portfolios)
 
-    assert text == (
-        "예약 웹: 예약 화면과 관리자 화면이 이 공고와 같다.\n\n"
-        "BLE 앱: BLE 앱 요약"  # 주소가 든 이유 대신 요약. 둘 다 없으면 뺀다
+    assert (
+        text
+        == "자민경: 쇼핑몰을 카페24 스킨으로 옮겼다. Cafe24 · HTML.\n\n모음: 여러 프로젝트 모음."
     )
 
 
@@ -794,7 +802,7 @@ def test_portfolio_description_stays_within_the_site_limit() -> None:
         for number in range(4)
     ]
 
-    text = portfolio_description(portfolios, [])
+    text = portfolio_description(portfolios)
 
     assert len(text) <= MAX_PORTFOLIO_DESCRIPTION_CHARS
     assert text.count("포트폴리오 ") == 3  # 넷째는 넘쳐서 뺀다
