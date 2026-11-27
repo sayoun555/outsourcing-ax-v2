@@ -1,0 +1,133 @@
+"""상단 알림(ADR-110): 초안이 끝나거나 실패하면 알리고, 지금 만드는 초안을 보인다.
+
+사용자: "상단에 알림 넣고 초안이 완성되면 알림 오게", "그걸 누르면 초안 작성한 페이지로", "밖에서는
+초안 상태를 못보네".
+
+- 알림은 따로 쌓지 않고 기록(audit_log)에서 읽는다: 처리가 DRAFTED로 옮긴 것(초안 완료), 초안
+  단계에서 FAILED로 옮긴 것(초안 실패). 기록은 추가만 되므로 id가 곧 순서다.
+- 읽음은 사람마다 "마지막으로 본 기록 id" 하나다(`notification_reads`). 처음 보는 사람은 그때까지의
+  알림을 모두 읽은 것으로 본다. 운영 DB로 재 보니 하루치만 세어도 21개가 한꺼번에 떴다(초안을
+  여러 번 다시 만든 날). 목록에는 그대로 보인다.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import ColumnElement, func, select
+from sqlalchemy.orm import Session
+
+from oax.application.inbox import display_title
+from oax.domain.job import Actor, JobStatus
+from oax.infrastructure.db.models import AuditLogEntry, Job, NotificationRead
+
+LOCAL_READER = "local"
+"""Access 이메일이 없을 때(비밀번호 로그인 · 로컬) 함께 쓰는 읽음 자리."""
+ITEM_LIMIT = 20
+DRAFT_STATUSES = (JobStatus.DRAFT_REQUESTED, JobStatus.AUTO_DRAFT)
+
+KIND_LABELS = {"draft_done": "초안 완료", "draft_failed": "초안 실패"}
+
+
+@dataclass(frozen=True)
+class NotificationItem:
+    id: int
+    job_id: int
+    title: str
+    kind: str
+    at: datetime
+    """UTC."""
+    unread: bool
+
+    @property
+    def label(self) -> str:
+        return KIND_LABELS[self.kind]
+
+    @property
+    def url(self) -> str:
+        return f"/jobs/{self.job_id}#proposal"
+
+
+@dataclass(frozen=True)
+class DraftInProgress:
+    job_id: int
+    title: str
+    status: str
+
+
+@dataclass(frozen=True)
+class Notifications:
+    unread: int
+    latest_id: int
+    items: tuple[NotificationItem, ...]
+    drafting: tuple[DraftInProgress, ...]
+
+
+def _events() -> ColumnElement[bool]:
+    """알림이 되는 기록: 처리(pipeline)가 초안을 끝냈거나 초안 단계에서 실패한 것."""
+    done = AuditLogEntry.to_status == JobStatus.DRAFTED
+    failed = (AuditLogEntry.to_status == JobStatus.FAILED) & AuditLogEntry.from_status.in_(
+        DRAFT_STATUSES
+    )
+    return (AuditLogEntry.actor == Actor.PIPELINE) & (done | failed)
+
+
+def load_notifications(session: Session, reader: str) -> Notifications:
+    last_seen = _last_seen(session, reader)
+    rows = session.execute(
+        select(AuditLogEntry, Job)
+        .join(Job, Job.id == AuditLogEntry.job_id)
+        .where(_events(), Job.hidden_at.is_(None))
+        .order_by(AuditLogEntry.id.desc())
+        .limit(ITEM_LIMIT)
+    ).all()
+    items = tuple(
+        NotificationItem(
+            id=entry.id,
+            job_id=job.id,
+            title=display_title(job),
+            kind="draft_done" if entry.to_status == JobStatus.DRAFTED else "draft_failed",
+            at=entry.created_at.replace(tzinfo=UTC),
+            unread=entry.id > last_seen,
+        )
+        for entry, job in rows
+    )
+    unread = session.scalar(
+        select(func.count())
+        .select_from(AuditLogEntry)
+        .join(Job, Job.id == AuditLogEntry.job_id)
+        .where(_events(), Job.hidden_at.is_(None), AuditLogEntry.id > last_seen)
+    )
+    drafting = tuple(
+        DraftInProgress(job.id, display_title(job), job.status)
+        for job in session.scalars(
+            select(Job)
+            .where(Job.status.in_(DRAFT_STATUSES), Job.hidden_at.is_(None))
+            .order_by(Job.id)
+        )
+    )
+    return Notifications(
+        unread=unread or 0,
+        latest_id=items[0].id if items else 0,
+        items=items,
+        drafting=drafting,
+    )
+
+
+def mark_read(session: Session, reader: str, up_to_id: int, now: datetime) -> None:
+    """그 id까지 읽었다고 둔다. 뒤로 가지 않고, 있는 기록보다 크게 두지 않는다."""
+    newest = session.scalar(select(func.max(AuditLogEntry.id))) or 0
+    target = min(max(up_to_id, 0), newest)
+    row = session.get(NotificationRead, reader)
+    stamp = now.astimezone(UTC).replace(tzinfo=None)
+    if row is None:
+        session.add(NotificationRead(reader=reader, last_seen_id=target, updated_at=stamp))
+    elif target > row.last_seen_id:
+        row.last_seen_id = target
+        row.updated_at = stamp
+
+
+def _last_seen(session: Session, reader: str) -> int:
+    row = session.get(NotificationRead, reader)
+    if row is not None:
+        return row.last_seen_id
+    return session.scalar(select(func.max(AuditLogEntry.id)).where(_events())) or 0

@@ -247,3 +247,15 @@ class Application(Base):
     created_at: Mapped[CreatedAt]
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class NotificationRead(Base):
+    """사람마다 상단 알림을 어디까지 읽었나(ADR-110). 알림은 기록(audit_log)에서 읽으므로 따로
+    쌓지 않고, 읽은 마지막 기록 id만 둔다."""
+
+    __tablename__ = "notification_reads"
+
+    reader: Mapped[str] = mapped_column(primary_key=True)
+    """Access로 들어온 이메일. 비밀번호 로그인 · 로그인 없는 로컬은 "local" 하나다."""
+    last_seen_id: Mapped[int]
+    updated_at: Mapped[datetime]

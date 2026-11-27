@@ -17,6 +17,8 @@
   <script src="{{ asset('theme.js') }}"></script>
 </head>
 {% from "_mascot.html" import mascot %}
+{# 상단 알림(ADR-110): 숫자 · 목록은 notify.js가 /notifications를 읽어 채운다. #}
+{% macro bell(extra='') %}<button class="bell {{ extra }}" type="button" data-bell aria-haspopup="true" aria-expanded="false" aria-controls="bell-panel" aria-label="알림"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z"/></svg><span class="bell-count" data-bell-count hidden></span></button>{% endmacro %}
 {% macro theme_select() %}<select class="theme-select" data-theme-select aria-label="화면 테마">
   <option value="light">라이트</option>
   <option value="dark">다크</option>
@@ -35,6 +37,7 @@
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
     </nav>
     {{ theme_select() }}
+    {{ bell() }}
     {% if request.state.via == 'access' %}
     <span class="who" title="Cloudflare Access로 들어옴">{{ request.state.user }}</span>
     <a class="button" href="/cdn-cgi/access/logout">로그아웃</a>
@@ -50,6 +53,7 @@
     </div>
     <div class="app-bar-title">{{ self.title() | trim }}</div>
     <div class="app-bar-side end">
+      {{ bell('app-bar-btn') }}
       {% if request.state.via == 'access' %}
       <a class="app-bar-btn text" href="/cdn-cgi/access/logout" aria-label="나가기({{ request.state.user }} 로그아웃)">나가기</a>
       {% elif request.state.via == 'password' %}
@@ -57,6 +61,8 @@
       {% endif %}
     </div>
   </header>
+  <div class="bell-panel" id="bell-panel" role="dialog" aria-label="알림" hidden data-bell-panel></div>
+  <div class="toast-area" aria-live="polite" data-toast-area></div>
   <main>
     {% block content %}{% endblock %}
   </main>
@@ -71,5 +77,6 @@
   </nav>
   <script src="{{ asset('charts.js') }}" defer></script>
   <script src="{{ asset('forms.js') }}" defer></script>
+  <script src="{{ asset('notify.js') }}" defer></script>
 </body>
 </html>

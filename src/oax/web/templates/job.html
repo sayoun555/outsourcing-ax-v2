@@ -110,7 +110,7 @@
         {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select>
       <button class="button" type="submit">{% if job.status == 'DRAFTED' %}초안 다시 만들기{% else %}초안 요청{% endif %}</button>
-      {% if job.status == 'DRAFTED' %}<span class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. 결재함의 "지금 처리"를 누르면 바로 시작한다.</span>{% endif %}
+      {% if job.status == 'DRAFTED' %}<span class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. 결재함의 "지금 처리"를 누르면 바로 시작하고, 끝나면 화면 위 알림(종)으로 알린다.</span>{% endif %}
       {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
     </form>
     {% endif %}
@@ -210,9 +210,11 @@
 </div>
 
 {# 제안서는 요약 · 적합도 바로 밑(사용자 지시): 결재 때 가장 먼저 읽는다. #}
-<section class="card">
+<section class="card" id="proposal">
   {% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
   <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
+  {# 초안을 만드는 동안(ADR-110): 끝나면 위 알림(종)으로 알린다. #}
+  {% if job.status in ['DRAFT_REQUESTED', 'AUTO_DRAFT'] %}<p class="notice">새 초안을 만드는 중이다{% if detail.proposal %}. 아래는 이전 초안이다{% endif %}. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
   {% if detail.proposal %}
   {% set proposal = detail.proposal %}
   {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}

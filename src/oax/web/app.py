@@ -49,6 +49,7 @@ from oax.web.auth import (
 )
 from oax.web.auth_routes import router as auth_router
 from oax.web.inbox_routes import router as inbox_router
+from oax.web.notification_routes import router as notification_router
 from oax.web.render import SITE_LABELS, templates
 from oax.web.run_routes import RunJobs
 from oax.web.run_routes import router as run_router
@@ -126,6 +127,7 @@ def create_app(
     app.include_router(run_router)
     app.include_router(action_router)
     app.include_router(inbox_router)
+    app.include_router(notification_router)
     app.include_router(template_router)
     app.include_router(application_router)
     app.include_router(apply_router)
