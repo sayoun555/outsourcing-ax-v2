@@ -115,6 +115,38 @@ _NEGATION = re.compile(r"^[^.!?]{0,8}?(없|않|못)")
 것은 인용할 경력 주장이 아니다(ADR-102)."""
 
 
+_ADMISSION = re.compile(
+    "|".join(
+        [
+            r"(?:한|본|든)적(?:은|이|도)?(?:아직)?없",
+            r"(?:해|만들어|진행해|구축해|개발해|맡아|수행해|연동해|운영해)본(?:사례|경험|일)"
+            r"(?:은|는|이|가|도)?(?:아직)?없",
+            r"(?:경험|사례|경력|실적|레퍼런스)(?:은|는)(?:아직)?(?:없|부족|많지않)",
+            r"(?:경험|사례|경력|실적|레퍼런스)(?:이|가)(?:아직)?"
+            r"(?:없(?:습니다|지만|으나|어|기에|기때문)|부족(?:합니다|하지만|하나|해|하기))",
+            r"내세울(?:수있는|만한)?(?:것|사례|경험)(?:은|는|이|가|도)?(?:아직)?없",
+        ]
+    )
+)
+"""팀에 없는 경험을 밝히는 말("직접 해 본 사례는 없지만", "구축한 경험은 없습니다", "내세울 수 있는
+것이 없습니다"). 사용자: "내세울 게 없다고 솔직하게 말해서는 안 돼, 연결점을 만들어"(ADR-112).
+"경험이 없는 사용자도"처럼 고객을 말하는 꼴은 걸리지 않게 조사 · 어미까지 본다."""
+
+
+def admits_missing_experience(text: str) -> bool:
+    compact = "".join(text.split())
+    return _ADMISSION.search(compact) is not None
+
+
+def admission_positions(sentences: Iterable[CitedSentence]) -> tuple[int, ...]:
+    """경험이 없다고 밝힌 문장의 번호(1부터). 거부 이유에 글 대신 번호만 쓴다(ADR-071)."""
+    return tuple(
+        number
+        for number, sentence in enumerate(sentences, start=1)
+        if admits_missing_experience(sentence.text)
+    )
+
+
 def mentions_experience(text: str) -> bool:
     """경력 말이 하나라도 부정 없이 쓰였으면 참이다. 한 문장에 "A는 없지만 B를 구축했다"가 함께
     있으면 B 때문에 참이다."""

@@ -347,3 +347,29 @@ def test_always_facts_come_first_in_the_evidence() -> None:
     evidence, _ = gather_evidence(OntologyFit(()), FACTS, (), always=("booking-api", "없는-사실"))
 
     assert [fact.id for fact in evidence] == ["booking-api"]
+
+
+def test_a_draft_that_admits_no_experience_is_rewritten_once() -> None:
+    """규칙은 지켰지만 없는 경험을 밝힌 초안은 번호만 알려 한 번 다시 쓴다(ADR-112)."""
+    admits = as_output([*SENTENCES, sentence("직접 해 본 사례는 없지만 일정 안에 마치겠습니다.")])
+    adapter = FakeLlmAdapter([admits, GOOD])
+
+    draft = draft_proposal(adapter, INPUT, FACTS)
+
+    assert len(adapter.requests) == 2
+    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+    assert "4번째 문장" in note and "해 본 사례는 없지만 일정" not in note
+    assert len(draft.sentences) == 3
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [as_output([*SENTENCES, sentence("비슷한 시스템을 구축했습니다.")]), {}],
+    ids=["breaks-a-rule", "broken-output"],
+)
+def test_if_the_rewrite_fails_the_first_draft_stays(rewrite: dict[str, Any]) -> None:
+    admits = as_output([*SENTENCES, sentence("직접 해 본 사례는 없지만 일정 안에 마치겠습니다.")])
+
+    draft = draft_proposal(FakeLlmAdapter([admits, rewrite]), INPUT, FACTS)
+
+    assert len(draft.sentences) == 4

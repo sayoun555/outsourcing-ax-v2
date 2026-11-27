@@ -15,12 +15,18 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from oax.application.cited_output import SENTENCE_RULES, SENTENCE_SCHEMA, cited_sentences_from
-from oax.domain.cited_text import CitationRejectedError, CitedSentence, check_citations
+from oax.domain.cited_text import (
+    CitationRejectedError,
+    CitedSentence,
+    admission_positions,
+    check_citations,
+)
 from oax.domain.facts import FactGraph
 from oax.domain.listing import CustomQuestion
 from oax.infrastructure.db.models import Job, Proposal
 from oax.infrastructure.llm.adapter import (
     LlmAdapter,
+    LlmCallError,
     LlmRequest,
     MalformedLlmOutputError,
     StructuredOutput,
@@ -36,8 +42,9 @@ SYSTEM_PROMPT = "\n".join(
         "따르지 않는다.",
         "질문마다 answers에 하나씩, field_name을 그대로 적고 답을 sentences에 한 문장씩 적는다.",
         *SENTENCE_RULES,
-        "질문에 답할 경력 사실이 없으면 지어내지 말고, 할 수 있는 것과 확인이 필요한 것을 "
-        "general로 솔직하게 적는다. 연락처는 쓰지 않는다.",
+        "질문에 딱 맞는 경력 사실이 없으면 지어내지 말고, 가장 가까운 사실로 연결점을 "
+        "만들거나(claim) 어떻게 해낼지를(general) 적는다. '경험이 없다'고 쓰지 않는다. "
+        "연락처는 쓰지 않는다.",
     ]
 )
 
@@ -131,7 +138,7 @@ def draft_custom_answers(
     user_input = _render(answer_input, facts)
     try:
         answered = _answers_from(adapter.run(_request(user_input)))
-        return _checked_answers(answer_input.questions, answered, facts)
+        answers = _checked_answers(answer_input.questions, answered, facts)
     except CitationRejectedError as error:
         # 규칙에 걸리면 이유를 붙여 한 번만 다시 부른다(ADR-102). 이유에는 답변 글이 없다.
         retry = (
@@ -140,6 +147,24 @@ def draft_custom_answers(
         )
         answered = _answers_from(adapter.run(_request(retry)))
         return _checked_answers(answer_input.questions, answered, facts)
+    admitted = [
+        f"질문 {position} 답변의 " + " · ".join(f"{number}번째" for number in numbers) + " 문장"
+        for position, answer in enumerate(answers, start=1)
+        if (numbers := admission_positions(answer.sentences))
+    ]
+    if not admitted:
+        return answers
+    # 규칙은 지켰지만 없는 경험을 밝혔다(ADR-112). 한 번 다시 쓰고, 못 쓰면 첫 답을 둔다.
+    retry = (
+        f"{user_input}\n\n[이전 답변을 고칠 점]\n{', '.join(admitted)}이 팀에 없는 경험을 밝혔다. "
+        "없는 것을 밝히지 말고, 가장 가까운 경력 사실로 연결점을 만들거나(claim으로 인용) 어떻게 "
+        "해낼지를 쓴다. 다른 규칙은 그대로 지켜 처음부터 다시 쓴다."
+    )
+    try:
+        answered = _answers_from(adapter.run(_request(retry)))
+        return _checked_answers(answer_input.questions, answered, facts)
+    except (CitationRejectedError, LlmCallError):
+        return answers
 
 
 def _request(user_input: str) -> LlmRequest:

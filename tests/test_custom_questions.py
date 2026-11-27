@@ -19,6 +19,7 @@ from oax.domain.cited_text import (
     CitationRejectedError,
     CitedSentence,
     SentenceKind,
+    admits_missing_experience,
     check_citations,
 )
 from oax.domain.facts import Fact, FactGraph
@@ -321,3 +322,69 @@ def test_answer_with_a_phone_number_is_rejected() -> None:
         draft_custom_answers(FakeLlmAdapter([output, output]), INPUT, FACTS)
 
     assert "010" not in str(caught.value)
+
+
+# 없는 경험을 밝히지 않는다(ADR-112)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "직접 해 본 사례는 없지만, 영어 문서로 정리해 드리겠습니다.",
+        "3개 언어 사이트를 직접 만든 사례는 이번 제안에서 내세울 수 있는 것이 없습니다.",
+        "PG 결제를 연동한 경험은 없습니다.",
+        "심부름 대행 서비스를 그대로 만들어 본 적은 없으므로 규칙을 먼저 정합니다.",
+        "영어로 업무를 해 본 경험이 아직 없지만 문서로 소통합니다.",
+        "관련 실적이 부족하지만 성실히 진행합니다.",
+        "개발한 적이 없어 처음부터 설계합니다.",
+    ],
+)
+def test_saying_the_team_lacks_an_experience_is_an_admission(text: str) -> None:
+    assert admits_missing_experience(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "앱 사용 경험이 없는 회원도 쉽게 가입하도록 화면을 단순하게 만듭니다.",
+        "중복 결제 사례가 생기지 않도록 원장을 둡니다.",
+        "장애 없이 오픈하는 것을 목표로 합니다.",
+        "포인트가 두 번 지급되는 문제를 막은 경험이 있어, 이번에도 같은 원칙을 씁니다.",
+        "추가 비용 없이 3개월 동안 수정해 드립니다.",
+    ],
+)
+def test_plans_and_customer_talk_are_not_admissions(text: str) -> None:
+    assert not admits_missing_experience(text)
+
+
+def test_an_answer_that_admits_no_experience_is_rewritten_once() -> None:
+    admits = with_answers(
+        {
+            "field_name": "question_1",
+            "sentences": [
+                sentence("예약 시스템은 직접 해 본 사례는 없지만 일정 안에 만들겠습니다.")
+            ],
+        },
+        GOOD_OUTPUT["answers"][1],
+    )
+    adapter = FakeLlmAdapter([admits, GOOD_OUTPUT])
+
+    answers = draft_custom_answers(adapter, INPUT, FACTS)
+
+    assert len(adapter.requests) == 2
+    retry = adapter.requests[1].user_input
+    assert "[이전 답변을 고칠 점]" in retry and "질문 1 답변의 1번째 문장" in retry
+    assert "직접 해 본 사례는 없지만" not in retry.split("[이전 답변을 고칠 점]")[1]
+    assert answers[0].text.startswith("네, 있습니다.")
+
+
+def test_if_the_rewritten_answer_breaks_a_rule_the_first_answer_stays() -> None:
+    admits = with_answers(
+        {"field_name": "question_1", "sentences": [sentence("해 본 적은 없지만 만들겠습니다.")]},
+        GOOD_OUTPUT["answers"][1],
+    )
+    broken = with_answers(GOOD_OUTPUT["answers"][0])  # 질문 2 답이 빠졌다
+
+    answers = draft_custom_answers(FakeLlmAdapter([admits, broken]), INPUT, FACTS)
+
+    assert answers[0].text == "해 본 적은 없지만 만들겠습니다."
