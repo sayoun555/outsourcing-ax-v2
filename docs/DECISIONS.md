@@ -3582,3 +3582,39 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 마크다운 렌더러로 그대로 그리기: 빈 줄 없는 줄들이 한 문단으로 붙고 `[..]`가 링크 꼴로 읽힌다. 사이트 글은 신뢰할 수 없는 입력이라 HTML을 통과시키는 렌더러는 따로 막아야 한다. 템플릿이 글을 이스케이프하는 지금 방식이 더 좁다.
 
 **고칠 곳**: `src/oax/web/posting_view.py`, `templates/job.html`, `static/app.css`
+
+### ADR-109 AI 구독을 Claude → Gemini → GPT 차례로 쓰고, 한도에 걸린 AI는 풀릴 때까지 건너뛴다 — 2026-11-27 확정
+
+**배경**
+- 사용자: "지피티도 연동하자 안티 그래비티 토큰 다 쓰면 지피티로 넘어가고 안티그래비티 다시 토큰 돌면 자동으로 안티그래비티를 쓰고", "클로드도 만들어 일단 우선 클로드 그다음 제미나이 그다음 지피티 순으로", "클로드는 내 사이트용 계정으로 또 결제를 했거든? 그걸로 쓸 생각이야".
+- 2026-11-26에 안티그래비티의 Claude 모델(초안용, ADR-103) 한도가 바닥나 초안 두 건이 2시간 멈췄다("Third-party quota reached … Resets in 2h5m48s"). 그동안 분석용 Gemini 모델은 멀쩡했다.
+- 사이트용 Claude 계정이 따로 생겨 ADR-095의 걱정(사용자 본인의 Claude 한도를 앱이 깎음)이 없어졌다.
+
+**결정**
+- 순서는 설정 두 줄이다: `OAX_LLM_PROVIDER`(먼저 부를 AI) + `OAX_LLM_FALLBACKS`(다음 차례, JSON 목록). 운영은 `claude` + `["gemini","gpt"]`. 같은 AI를 두 번 적으면 설정을 읽을 때 거부한다.
+- `FallbackLlmAdapter`(`infrastructure/llm/fallback.py`)
+  - 차례로 부른다. 앞 AI가 `LlmUnavailableError`(한도 · 속도 제한 · 로그인 풀림 · CLI 없음)면 다음 AI를 부른다. 형식 실패 · 시간 초과 · 그 밖의 실패는 넘기지 않는다(공고 탓이라 다른 AI도 같거나, ADR-096이 따로 다룬다).
+  - 한도에 걸린 AI는 풀리는 시각까지 부르지 않는다. 시각은 오류 문구에서 읽는다(`limits.py`: agy "Resets in 2h5m48s", codex "try again at Nov 28th, 2026 9:05 AM", claude "resets 3pm (Asia/Seoul)" · "…|1764226800"). 못 읽으면 15분, 길어도 8일. 시각이 지나면 다음 호출이 다시 앞 AI부터 부른다(자동 복귀). 그래서 평소에는 첫 AI 한 번만 부르고, 한도 동안에도 매번 실패를 기다리지 않는다.
+  - 쉬는 시각은 "AI/모델"마다 따로 둔다(예: `gemini/claude-sonnet-5-5-medium`과 `gemini/gemini-3.8-flash-medium`). 초안 모델 한도가 분석까지 멈추지 않는다.
+  - 쉬는 시각은 `OAX_LLM_COOLDOWN_PATH`(Docker: 볼륨 oax_db의 `/var/lib/oax/llm-cooldowns.json`)에 남긴다. 처리 일꾼(스레드)은 잠금으로, 다른 컨테이너는 매번 파일을 다시 읽어 함께 본다. 쓰기는 한 번에 바꿔 끼운다.
+  - 모두 쉬는 중이면 `LlmUnavailableError`("모든 AI를 지금 쓸 수 없다: …까지")를 낸다. 공고는 실패로 두지 않고 처리가 멈췄다가 다음 실행에 이어진다(ADR-096).
+  - 어떤 AI가 했는지는 `llm_runs.model`에 남는다(어댑터마다 자기 모델 이름).
+- `CodexCliAdapter`(`infrastructure/llm/codex_cli.py`, GPT, ChatGPT 구독 로그인)
+  - 호출마다 새 CODEX_HOME(= HOME)에 로그인 파일 사본과 이 모듈의 `config.toml`만 둔다. 도구를 끈다: `features.shell_tool` · 앱 · 플러그인 · 브라우저 · 컴퓨터 사용 · 이미지 생성 · 다중 에이전트 · 기억 · 훅, `web_search = "disabled"`, 샌드박스 읽기 전용, 승인 never, 기록 남기지 않음. `--strict-config`로 키가 이 버전에 다 있는지 확인한다(0.172.0에서 통과).
+  - 출력에 도구 항목(명령 실행 · 파일 변경 · MCP · 웹 검색)이 나오면 결과를 버리고 실패로 둔다.
+  - 하위 프로세스에 넘기는 환경 변수는 PATH · LANG · TZ · 프록시 · 인증서 자리뿐이다. 앱의 비밀(OAX_*)과 OPENAI_API_KEY · CODEX_API_KEY는 넘기지 않는다(구독만).
+  - 작업 지시와 입력은 agy와 같은 경계 메시지(`bounded_prompt.py`)로 stdin에 보낸다. 구조화 출력은 `--output-schema`(파일)와 `--output-last-message`로 받는다.
+  - 한도 문구는 200자로 자르기 전에 시각을 읽어 `LlmUnavailableError.retry_at`에 담는다("Upgrade to Pro (주소) … try again at …"이 길다).
+  - 로그인이 새로 고쳐지면 원래 파일에 한 번에 바꿔 쓴다(agy와 같은 `write_back_token`).
+- Claude: 한도 문구가 종료 코드 0 + `is_error: true`로 와도 한도로 본다(전에는 형식 실패로 한 번 더 불렀다). 한도 표시어에 "hit your limit" · "session limit" · "weekly limit" · "401 unauthorized" 등을 더했다.
+- Docker: 이미지에 공식 GitHub 릴리스의 codex 실행 파일을 버전(0.172.0) · SHA-256으로 고정해 넣는다. 로그인은 볼륨 `codex_home`(/home/oax/.codex). 로그인: `docker compose run --rm --no-deps -w /tmp oax codex login --device-auth`(ChatGPT 보안 설정에서 기기 코드 인증을 켜야 할 수 있다).
+
+**버린 것**
+- 매 호출 앞 AI부터 다시 시도: 한도 동안 호출마다 실패를 한 번씩 기다린다(agy는 실패에도 몇 초~수십 초).
+- AI 단위로만 쉬기: 안티그래비티는 모델마다 한도가 달라 초안 한도가 분석까지 멈춘다.
+- OpenAI API 키: 사용자가 구독만 쓴다(ADR-095와 같은 뜻).
+- 시간 초과도 다음 AI로 넘기기: 공고 탓(긴 입력)일 수 있어 ADR-096대로 그 공고만 미룬다.
+
+**남는 위험**
+- 오류 문구가 바뀌면 시각을 못 읽어 15분마다 다시 시도한다(동작은 맞고 조금 더 부를 뿐이다).
+- OpenAI는 자동화에 API 키를 권한다. ChatGPT 로그인 파일을 비공개 서버에 두고 새로 고치며 쓰는 방법은 공식 문서(CI/CD 인증)에 있다.

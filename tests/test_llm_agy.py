@@ -332,7 +332,7 @@ def test_provider_setting_picks_the_adapter(tmp_path: Path, engine: Engine) -> N
 
 def test_unknown_provider_is_refused() -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, llm_provider="gpt")  # type: ignore[call-arg, arg-type]
+        Settings(_env_file=None, llm_provider="mistral")  # type: ignore[call-arg, arg-type]
 
 
 # 일시적 실패 구분(ADR-096)

@@ -4,6 +4,7 @@
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 StructuredOutput = dict[str, Any]
@@ -50,7 +51,14 @@ class MalformedLlmOutputError(LlmCallError):
 class LlmUnavailableError(LlmCallError):
     """AI를 지금 쓸 수 없다(사용 한도 · 속도 제한 · 로그인 풀림 · CLI 없음). 공고 탓이 아니다.
     파이프라인은 공고를 실패로 두지 않고 실행을 멈춘다. 다음 실행이 그 자리부터 이어서
-    한다(ADR-096)."""
+    한다(ADR-096). 여러 AI를 차례로 쓸 때는 다음 AI로 넘어간다(ADR-109).
+
+    `retry_at`은 어댑터가 긴 오류 문구에서 미리 읽어 둔 "다시 써도 되는 시각"이다(메시지는 200자로
+    잘려 시각이 빠질 수 있다). 없으면 부른 쪽이 메시지에서 읽는다."""
+
+    def __init__(self, message: str, *, retry_at: datetime | None = None) -> None:
+        super().__init__(message)
+        self.retry_at = retry_at
 
 
 class LlmTimeoutError(LlmCallError):
@@ -69,12 +77,18 @@ UNAVAILABLE_MARKERS = (
     "429",
     "usage limit",
     "limit reached",
+    "hit your limit",
+    "session limit",
+    "weekly limit",
+    "out of extra usage",
     "overloaded",
     "529",
     "503",
     "service unavailable",
     "temporarily unavailable",
     "authentication required",
+    "401 unauthorized",
+    "refresh token",
     "unauthenticated",
     "not logged in",
     "please sign in",

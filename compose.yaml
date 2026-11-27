@@ -26,6 +26,7 @@ x-oax: &oax
     OAX_SEARCH_DB_PATH: /var/lib/oax/search.db
     OAX_RUN_LOCK_PATH: /var/lib/oax/oax-run.lock
     OAX_SCHEDULER_STATUS_PATH: /var/lib/oax/scheduler-status.json
+    OAX_LLM_COOLDOWN_PATH: /var/lib/oax/llm-cooldowns.json   # AI별 한도가 풀리는 시각(ADR-109)
     N8N_FORWARD_TO: edge:5689   # 앱 → n8n 웹훅(127.0.0.1:5688)을 edge 안의 n8n으로 잇는다
   volumes:
     - ./data:/app/data
@@ -33,6 +34,7 @@ x-oax: &oax
     - ./config:/app/config
     - oax_db:/var/lib/oax
     - agy_home:/home/oax/.gemini   # Gemini(agy) 구독 로그인 · 상태(ADR-095). 세 컨테이너가 함께 쓴다
+    - codex_home:/home/oax/.codex  # GPT(Codex CLI) ChatGPT 구독 로그인(ADR-109). 안티그래비티 한도 때 대신 쓴다
   shm_size: "1gb"   # Chromium(자동 지원 · 수집)
   stop_grace_period: 20s
 
@@ -115,3 +117,4 @@ volumes:
   oax_db:
   caddy_data:
   agy_home:
+  codex_home:

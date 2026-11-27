@@ -52,7 +52,9 @@ class ClaudeReply:
 
     def structured_output(self) -> StructuredOutput:
         """구조화 출력을 돌려준다. 없으면 기본값을 채우지 않고 실패를 낸다(COMMON §1)."""
-        if self.exit_code != 0:
+        # 한도 문구는 종료 코드 0 + `is_error: true`로 오기도 한다. 형식 실패로 보면 한 번 더
+        # 부르고 다른 AI로 넘기지도 못한다(ADR-109).
+        if self.exit_code != 0 or self._cli_error_message() is not None:
             detail = self._failure_detail()
             failure = LlmUnavailableError if looks_unavailable(detail) else LlmCallError
             raise failure(f"claude가 종료 코드 {self.exit_code}로 끝났다: {detail}")

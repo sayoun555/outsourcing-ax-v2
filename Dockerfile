@@ -40,6 +40,17 @@ RUN curl -fsSL https://claude.ai/install.sh | bash
 # 폴더를 먼저 만든다.
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
  && mkdir -p /home/oax/.gemini
+# Codex CLI(GPT, ChatGPT 구독 로그인, ADR-109). 안티그래비티 한도 동안 대신 부른다. 공식 GitHub 릴리스의
+# 단일 실행 파일을 버전 · SHA-256으로 고정한다(올릴 때 둘 다 바꾼다). 로그인은 ~/.codex(볼륨 codex_home).
+ARG CODEX_VERSION=0.172.0
+ARG CODEX_SHA256=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392
+RUN curl -fsSL -o /tmp/codex.tgz \
+      "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-x86_64-unknown-linux-musl.tar.gz" \
+ && echo "${CODEX_SHA256}  /tmp/codex.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/codex.tgz -C /tmp \
+ && mkdir -p /home/oax/.local/bin /home/oax/.codex \
+ && mv /tmp/codex-x86_64-unknown-linux-musl /home/oax/.local/bin/codex \
+ && rm /tmp/codex.tgz
 
 EXPOSE 8791
 ENTRYPOINT ["/usr/bin/tini", "--", "sh", "/app/docker/entrypoint.sh"]

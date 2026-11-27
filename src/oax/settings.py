@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-LlmProvider = Literal["claude", "gemini"]
-"""AI 단계가 부르는 구독(ADR-095). claude: `claude -p`(Claude 구독), gemini: `agy -p`(Google
-구독)."""
+LlmProvider = Literal["claude", "gemini", "gpt"]
+"""AI 단계가 부르는 구독(ADR-095 · ADR-109). claude: `claude -p`(Claude 구독), gemini: `agy -p`
+(Google 구독), gpt: `codex exec`(ChatGPT 구독)."""
+GptEffort = Literal["minimal", "low", "medium", "high", "xhigh"]
+"""`codex -c model_reasoning_effort=`에 넘기는 값."""
 LlmEffort = Literal["low", "medium", "high", "xhigh", "max"]
 """`claude --effort`가 받는 값(claude 2.1.330 `--help`). 다른 값은 설정을 읽을 때 거부한다."""
 SubmitMode = Literal["auto", "manual"]
@@ -64,10 +66,20 @@ class Settings(BaseSettings):
             raise ValueError("OAX_ACCESS_TEAM_DOMAIN은 <팀>.cloudflareaccess.com 꼴이다")
         return host
 
-    @field_validator("agy_token_path")
+    @field_validator("agy_token_path", "codex_auth_path")
     @classmethod
     def _expand_home(cls, value: Path) -> Path:
         return value.expanduser()
+
+    @model_validator(mode="after")
+    def _distinct_fallbacks(self) -> "Settings":
+        chain = (self.llm_provider, *self.llm_fallbacks)
+        if len(set(chain)) != len(chain):
+            raise ValueError(
+                "OAX_LLM_FALLBACKS에 OAX_LLM_PROVIDER나 같은 AI를 두 번 적었다: "
+                + " → ".join(chain)
+            )
+        return self
 
     @field_validator("web_public_url")
     @classmethod
@@ -124,8 +136,19 @@ class Settings(BaseSettings):
     """내려받은 임베딩 모델 파일 폴더(git 무시)."""
 
     llm_provider: LlmProvider = "claude"
-    """AI 단계가 부르는 구독(ADR-095). 사용자가 직접 쓰는 Claude 구독을 앱이 나눠 쓰지 않게,
-    어떤 AI를 쓸지 정할 때까지 gemini로 둔다. 바꾸면 다음 호출부터 그쪽을 부른다."""
+    """AI 단계가 먼저 부르는 구독(ADR-095 · ADR-109). 바꾸면 다음 호출부터 그쪽을 부른다."""
+    llm_fallbacks: tuple[LlmProvider, ...] = ()
+    """앞 AI가 한도 · 로그인 문제일 때 차례로 부를 구독(ADR-109). 예: `["gemini","gpt"]`. 한도에
+    걸린 AI는 풀리는 시각까지 건너뛰고, 그 뒤 다시 앞 AI부터 부른다."""
+    llm_cooldown_path: Path = Path("data/llm-cooldowns.json")
+    """AI · 모델별로 다시 써도 되는 시각을 남기는 파일(ADR-109). Docker에서는 볼륨 oax_db."""
+    gpt_model: str = "gpt-5.5"
+    """`codex exec --model`에 넘기는 모델(ChatGPT 구독으로 쓸 수 있는 이름, ADR-109)."""
+    gpt_effort: GptEffort = "medium"
+    """GPT의 추론 정도(`model_reasoning_effort`)."""
+    codex_auth_path: Path = Path.home() / ".codex" / "auth.json"
+    """`codex login`이 남기는 로그인 파일. 호출마다 새 CODEX_HOME에 사본만 둔다(ADR-109).
+    Docker에서는 볼륨 codex_home."""
     gemini_model: str = "gemini-3.8-flash-medium"
     proposal_always_facts: tuple[str, ...] = ("team-composition",)
     """제안서 근거에 늘 넣는 사실 id(ADR-102). 없거나 검수 안 된 id는 건너뛴다."""

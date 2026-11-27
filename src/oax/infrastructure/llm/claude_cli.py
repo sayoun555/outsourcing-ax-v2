@@ -63,6 +63,10 @@ class ClaudeCliAdapter:
             # D11: 형식 실패만 1회 다시 부른다. 두 번째 실패는 그대로 부른 쪽에 알린다.
             return self._attempt(request)
 
+    def model_for(self, request: LlmRequest) -> str:
+        """모든 단계가 같은 모델이다(ADR-109의 쉬는 시각 열쇠)."""
+        return self._model
+
     def _attempt(self, request: LlmRequest) -> StructuredOutput:
         """CLI를 한 번 실행한다. 성공이든 실패든 llm_runs에 한 건 남긴다."""
         started_at = time.monotonic()
