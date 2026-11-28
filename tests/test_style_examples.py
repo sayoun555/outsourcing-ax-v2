@@ -123,6 +123,12 @@ def test_tone_rules_left_the_proposal_prompt_and_the_example_slot_took_their_pla
     assert "이음말로 시작" not in proposal.SYSTEM_PROMPT  # ADR-121을 되돌렸다
 
 
+def test_experience_is_told_briefly_without_the_tools_used() -> None:
+    """사용자: "관련 경험을 너무 자세히 말한다. 기술 스택까지 말할 필요가 있어?"(ADR-124)."""
+    assert "그때 쓴 기술 이름 · 구현 방법" in proposal.SYSTEM_PROMPT
+    assert "가장 가까운 경험 한두 가지로 짧게" in proposal.SYSTEM_PROMPT
+
+
 def test_the_posting_and_template_outrank_the_style_examples() -> None:
     """사용자: "템플릿과 공고 본문을 우선시해야 하는 거 아냐?" 본보기는 말투만, 맨 뒤에 둔다."""
     assert "우선순위: 무엇을 쓸지는 [공고 본문]" in proposal.SYSTEM_PROMPT
