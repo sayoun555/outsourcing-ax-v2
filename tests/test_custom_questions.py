@@ -339,6 +339,11 @@ def test_answer_with_a_phone_number_is_rejected() -> None:
         "영어로 업무를 해 본 경험이 아직 없지만 문서로 소통합니다.",
         "관련 실적이 부족하지만 성실히 진행합니다.",
         "개발한 적이 없어 처음부터 설계합니다.",
+        # 에둘러 밝히는 꼴. 사용자: "굳이 없는 경험은 들쑤시지 마"(ADR-127)
+        "AI로 만든 이미지·영상을 활용한 사례는 아직 내세울 포트폴리오로 말씀드리기 어렵지만, "
+        "시안을 먼저 만들겠습니다.",
+        "아직 내세울 만한 실적은 아니지만 성실히 하겠습니다.",
+        "같은 업종 경험을 보여드리기는 어렵지만 구조는 같습니다.",
     ],
 )
 def test_saying_the_team_lacks_an_experience_is_an_admission(text: str) -> None:
@@ -353,6 +358,8 @@ def test_saying_the_team_lacks_an_experience_is_an_admission(text: str) -> None:
         "장애 없이 오픈하는 것을 목표로 합니다.",
         "포인트가 두 번 지급되는 문제를 막은 경험이 있어, 이번에도 같은 원칙을 씁니다.",
         "추가 비용 없이 3개월 동안 수정해 드립니다.",
+        "정확한 금액은 지금 말씀드리기 어렵지만 기준을 먼저 드립니다.",
+        "포트폴리오는 지원 폼에 따로 붙습니다.",
     ],
 )
 def test_plans_and_customer_talk_are_not_admissions(text: str) -> None:
