@@ -17,6 +17,12 @@ from oax.application.style_examples import (
     file_examples,
     style_examples,
 )
+from oax.domain.cited_text import (
+    CitedSentence,
+    SentenceKind,
+    gives_code_to_client_repository,
+    style_issues,
+)
 from oax.domain.job import Actor
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
@@ -127,6 +133,36 @@ def test_experience_is_told_briefly_without_the_tools_used() -> None:
     """사용자: "관련 경험을 너무 자세히 말한다. 기술 스택까지 말할 필요가 있어?"(ADR-124)."""
     assert "그때 쓴 기술 이름 · 구현 방법" in proposal.SYSTEM_PROMPT
     assert "가장 가까운 경험 한두 가지로 짧게" in proposal.SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        ("전체 소스코드, DB 스키마가 발주사 저장소에 빠짐없이 인계되어야 합니다.", True),
+        ("소스코드는 발주사 소유 저장소에 두고, 매뉴얼에 적습니다.", True),
+        ("소스코드는 처음부터 발주사 저장소에 올려 진행 상황을 보시게 합니다.", True),
+        ("소스코드를 발주처 GitHub에 올려 드립니다.", True),
+        ("소스코드는 귀사의 깃허브 저장소로 옮깁니다.", True),
+        ("DB와 로그인과 파일 저장소는 Supabase를 권합니다.", False),
+        ("호스팅 · 파일 저장소 계정은 발주사 명의로 만듭니다.", False),
+        ("소스코드는 저희 git 저장소에서 관리합니다.", False),
+        ("토큰은 클라이언트 저장소에 두지 않습니다.", False),
+    ],
+)
+def test_handing_code_to_the_client_repository_is_caught(text: str, flagged: bool) -> None:
+    """사용자: "소스코드 우리 git에다 할 건데 발주사 저장소에 준다는 건 빼자"(ADR-125)."""
+    assert gives_code_to_client_repository(text) is flagged
+
+
+def test_a_draft_that_hands_code_to_the_client_is_rewritten_once() -> None:
+    sentences = (
+        CitedSentence("안녕하세요.", SentenceKind.GENERAL, ()),
+        CitedSentence("소스코드는 발주사 저장소에 넘깁니다.", SentenceKind.GENERAL, ()),
+    )
+    issues = style_issues(sentences)
+    assert len(issues) == 1 and "2번째 문장이 소스코드를 발주사 저장소에" in issues[0]
+    assert "발주사 저장소에 준다는 말은 쓰지 않는다" in proposal.SYSTEM_PROMPT
+    assert "발주사 저장소에 준다는 말은 쓰지 않는다" in custom_questions.SYSTEM_PROMPT
 
 
 def test_the_posting_and_template_outrank_the_style_examples() -> None:

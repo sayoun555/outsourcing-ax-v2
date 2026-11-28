@@ -170,6 +170,20 @@ def calls_itself_a_team(text: str) -> bool:
     return _TEAM_SELF.search("".join(text.split())) is not None
 
 
+_CLIENT_REPOSITORY = re.compile(
+    r"(?:발주사|발주처|고객사|귀사)(?:의|측|쪽)?(?:소유|명의)?(?:의)?"
+    r"(?:git|깃|github|깃허브|gitlab|깃랩)?(?:저장소|레포|리포|git|깃|github|깃허브|gitlab|깃랩)",
+    re.IGNORECASE,
+)
+"""소스코드를 발주사 저장소에 준다는 꼴("발주사 저장소에 넘긴다", "발주사 소유 저장소에 두고",
+"발주처 GitHub에 올려"). 사용자: "소스코드 우리 git에다 할 건데 발주사 저장소에 준다는 건
+빼자"(ADR-125). "파일 저장소"처럼 발주사가 앞에 없는 저장소는 걸리지 않는다."""
+
+
+def gives_code_to_client_repository(text: str) -> bool:
+    return _CLIENT_REPOSITORY.search("".join(text.split())) is not None
+
+
 def _ordinals(numbers: Sequence[int]) -> str:
     return " · ".join(f"{number}번째" for number in numbers)
 
@@ -193,6 +207,12 @@ def style_issues(sentences: Iterable[CitedSentence], where: str = "") -> tuple[s
         issues.append(
             f"{where}{_ordinals(team)} 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다. "
             "'저희' · '저희 회사'로 쓴다."
+        )
+    repository = [n for n, s in enumerate(checked, 1) if gives_code_to_client_repository(s.text)]
+    if repository:
+        issues.append(
+            f"{where}{_ordinals(repository)} 문장이 소스코드를 발주사 저장소에 준다고 했다. "
+            "소스코드는 저희 git 저장소에서 관리하니 발주사 저장소 말을 빼고 쓴다."
         )
     return tuple(issues)
 
