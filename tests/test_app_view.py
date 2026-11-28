@@ -32,9 +32,9 @@ def test_app_bar_has_back_everywhere_but_the_main_page(tmp_path: Path) -> None:
     """앱뷰의 뒤로 가기는 앱 바에만 있다. 데스크톱 머리띠에는 없다(ADR-083)."""
     c = client(tmp_path)
     pages = {
-        "/inbox": "/dashboard",
-        "/applications": "/dashboard",
-        "/templates": "/dashboard",
+        "/dashboard": "/inbox",
+        "/applications": "/inbox",
+        "/templates": "/inbox",
         "/jobs/new": "/inbox",
         "/templates/new": "/templates",
     }
@@ -43,10 +43,10 @@ def test_app_bar_has_back_everywhere_but_the_main_page(tmp_path: Path) -> None:
         assert f'<a class="app-bar-btn" href="{parent}" data-back' in html, url
         header = html[html.index('<header class="app-header">') : html.index("</header>")]
         assert "data-back" not in header, url
-    dashboard = c.get("/dashboard").text
-    assert 'data-back aria-label="뒤로"' not in dashboard
-    # 메인에서는 같은 자리에 까치(메인으로)가 있어 칸이 비지 않는다(흔들리지 않음).
-    assert '<a class="app-bar-btn" href="/" aria-label="메인(대시보드)">' in dashboard
+    inbox = c.get("/inbox").text
+    assert 'data-back aria-label="뒤로"' not in inbox
+    # 메인(결재함, ADR-129)에서는 같은 자리에 까치(메인으로)가 있어 칸이 비지 않는다(흔들리지 않음).
+    assert '<a class="app-bar-btn" href="/" aria-label="메인(결재함)">' in inbox
 
 
 def test_app_view_has_a_bottom_tab_bar_and_exit(tmp_path: Path) -> None:
@@ -88,7 +88,7 @@ def test_app_meta_tags_and_manifest(tmp_path: Path) -> None:
     assert '<meta name="apple-mobile-web-app-capable" content="yes">' in html
     assert '<link rel="manifest" href="/static/manifest.webmanifest?v=' in html
     manifest = json.loads(c.get("/static/manifest.webmanifest").text)
-    assert manifest["display"] == "standalone" and manifest["start_url"] == "/dashboard"
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "/inbox"
     for icon in manifest["icons"]:
         assert c.get(icon["src"]).status_code == 200
     assert c.get("/static/icons/apple-touch-icon.png").status_code == 200

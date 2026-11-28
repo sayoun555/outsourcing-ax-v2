@@ -134,8 +134,8 @@ def create_app(
 
     @app.get("/")
     def home() -> RedirectResponse:
-        # 메인은 대시보드다(ADR-081). 좌상단 까치도 여기로 온다.
-        return RedirectResponse("/dashboard", status_code=303)
+        # 메인은 결재함이다(ADR-129, ADR-081의 "메인은 대시보드"를 바꿈). 좌상단 까치도 여기로 온다.
+        return RedirectResponse("/inbox", status_code=303)
 
     @app.get("/dashboard")
     def dashboard(request: Request, days: int = DEFAULT_PERIOD_DAYS, site: str = "all") -> Response:

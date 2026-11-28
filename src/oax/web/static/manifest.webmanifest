@@ -3,7 +3,7 @@
   "short_name": "oax",
   "description": "외주 공고 결재 · 대시보드",
   "lang": "ko",
-  "start_url": "/dashboard",
+  "start_url": "/inbox",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f6f5f2",

@@ -282,7 +282,7 @@ def test_dashboard_renders_numbers_charts_and_table_views(engine: Engine) -> Non
     assert "위시켓" in html and "프리모아" in html
     # 마스코트(ADR-058)는 머리띠(데스크톱)와 앱 바(앱뷰, ADR-083)에 하나씩 있고, 화면에는 둘 중
     # 하나만 보인다. 화면 읽기 프로그램이 건너뛰는 장식이다.
-    assert html.count('class="mascot"') == 2
+    assert html.count('class="mascot"') == 1  # 머리띠 까치만(앱 바는 뒤로 단추, ADR-129)
     assert 'class="mascot" width="24" height="24" viewBox="0 0 24 24"' in html
     # 공고에서 온 글은 이스케이프되어 들어간다.
     assert "<script>alert(1)</script>" not in html
@@ -300,16 +300,18 @@ def test_dashboard_empty_state_and_bad_filters(engine: Engine) -> None:
     assert 'href="?days=30&amp;site=all" aria-current="true"' in response.text
 
 
-def test_home_is_the_dashboard_and_the_logo_goes_home(engine: Engine) -> None:
-    """메인은 대시보드다. 좌상단 까치를 누르면 메인으로 간다(ADR-081)."""
+def test_home_is_the_inbox_and_the_dashboard_comes_last(engine: Engine) -> None:
+    """메인은 결재함이다. 사용자: "대시보드는 부가적인 거지 결재함이 가장 먼저 나와야 해"(ADR-129).
+    좌상단 까치를 누르면 메인으로 간다."""
     client = client_for(engine)
     response = client.get("/", follow_redirects=False)
-    page = client.get("/inbox").text
+    page = client.get("/dashboard").text
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/dashboard"
+    assert response.headers["location"] == "/inbox"
     assert '<a class="app-name" href="/"' in page
-    assert page.index(">대시보드</a>") < page.index(">결재함</a>")
+    nav = page[page.index('<nav aria-label="화면">') :]
+    assert nav.index(">결재함</a>") < nav.index(">지원 이력</a>") < nav.index(">대시보드</a>")
 
 
 def test_dashboard_starts_with_todays_work(engine: Engine) -> None:

@@ -3914,3 +3914,15 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **버린 것**: `OAX_LLM_MODEL=opus`(분석까지 Opus — 사용량). Opus xhigh(시간 초과, 상한을 늘려도 초안 한 건에 수 분).
 
 **고칠 곳**: `infrastructure/llm/claude_cli.py`, `infrastructure/llm/factory.py`, `settings.py`, `.env.example`
+
+### ADR-129 메인은 결재함이다: 첫 화면 · 까치 · 홈 화면 앱이 결재함으로 가고, 대시보드는 메뉴 맨 뒤 — 2026-11-28 확정 (ADR-081의 "메인은 대시보드"를 바꿈)
+
+**배경**: 사용자: "대시보드는 부가적인 거지 결재함이 가장 먼저 나와야 해."
+
+**결정**
+- `/` → `/inbox`. 좌상단 까치 · 앱뷰 앱 바의 까치(메인 화면일 때) · 홈 화면 앱(`manifest.webmanifest` `start_url`)이 결재함으로 간다. 로그인 뒤 기본도 결재함이었다(그대로).
+- 메뉴 차례(머리띠 · 앱뷰 탭 바): 결재함 · 지원 이력 · 템플릿 · 대시보드.
+- 앱뷰 뒤로 단추: 결재함은 메인이라 없고, 대시보드 · 지원 이력 · 템플릿은 결재함으로 돌아간다.
+- n8n 하루 요약의 링크(`/api/...`의 `link`)는 시장 숫자를 보여 주는 글이라 대시보드 그대로 둔다.
+
+**고칠 곳**: `web/app.py`, `web/templates/base.html` · `inbox.html` · `dashboard.html` · `applications.html` · `templates.html`, `web/static/manifest.webmanifest`

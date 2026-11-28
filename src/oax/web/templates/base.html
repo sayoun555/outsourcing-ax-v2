@@ -29,12 +29,12 @@
   {% set back_href = self.back() | trim %}
   {# 데스크톱 웹: 머리띠(뒤로 단추 없음). 앱뷰(휴대폰 폭 · 홈 화면 앱)에서는 숨긴다. #}
   <header class="app-header">
-    <a class="app-name" href="/" aria-label="메인(대시보드)으로">{{ mascot(24) }}oax</a>
+    <a class="app-name" href="/" aria-label="메인(결재함)으로">{{ mascot(24) }}oax</a>
     <nav aria-label="화면">
-      <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
       <a href="/inbox" {% if active == 'inbox' %}aria-current="page"{% endif %}>결재함</a>
       <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
       <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
+      <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
     </nav>
     {{ theme_select() }}
     {{ bell() }}
@@ -49,7 +49,7 @@
   <header class="app-bar">
     <div class="app-bar-side">
       {% if back_href %}<a class="app-bar-btn" href="{{ back_href }}" data-back aria-label="뒤로">&#8592;</a>
-      {% else %}<a class="app-bar-btn" href="/" aria-label="메인(대시보드)">{{ mascot(24) }}</a>{% endif %}
+      {% else %}<a class="app-bar-btn" href="/" aria-label="메인(결재함)">{{ mascot(24) }}</a>{% endif %}
     </div>
     <div class="app-bar-title">{{ self.title() | trim }}</div>
     <div class="app-bar-side end">
@@ -70,10 +70,10 @@
   <footer class="app-foot">{{ theme_select() }}</footer>
   {# 앱뷰: 아래 탭 바 #}
   <nav class="tab-bar" aria-label="앱 화면">
-    <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
     <a href="/inbox" {% if active == 'inbox' %}aria-current="page"{% endif %}>결재함</a>
     <a href="/applications" {% if active == 'applications' %}aria-current="page"{% endif %}>지원 이력</a>
     <a href="/templates" {% if active == 'templates' %}aria-current="page"{% endif %}>템플릿</a>
+    <a href="/dashboard" {% if active == 'dashboard' %}aria-current="page"{% endif %}>대시보드</a>
   </nav>
   <script src="{{ asset('charts.js') }}" defer></script>
   <script src="{{ asset('forms.js') }}" defer></script>
