@@ -121,3 +121,22 @@ def test_tone_rules_left_the_proposal_prompt_and_the_example_slot_took_their_pla
     assert cited_output.FLOWING_SENTENCES_RULE in custom_questions.SYSTEM_PROMPT
     assert "[참고: 저희가 쓴 제안서]를 본보기로" in proposal.SYSTEM_PROMPT
     assert "이음말로 시작" not in proposal.SYSTEM_PROMPT  # ADR-121을 되돌렸다
+
+
+def test_the_posting_and_template_outrank_the_style_examples() -> None:
+    """사용자: "템플릿과 공고 본문을 우선시해야 하는 거 아냐?" 본보기는 말투만, 맨 뒤에 둔다."""
+    assert "우선순위: 무엇을 쓸지는 [공고 본문]" in proposal.SYSTEM_PROMPT
+    rendered = proposal._render(
+        proposal.ProposalInput(
+            title="쇼핑몰",
+            body="공고 본문입니다.",
+            summary=None,
+            requirements=(),
+            template=proposal.ProposalTemplate("기본", "템플릿 글"),
+            evidence_facts=(),
+            style_examples=("본보기 글",),
+        )
+    )
+    order = [rendered.index(f"[{name}]") for name in ("공고 본문", "템플릿", "경력 사실")]
+    assert order == sorted(order)
+    assert rendered.rindex("[참고: 저희가 쓴 제안서]") > rendered.index("[참고: 수주한 제안서]")
