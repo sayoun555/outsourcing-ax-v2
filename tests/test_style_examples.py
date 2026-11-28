@@ -165,6 +165,33 @@ def test_a_draft_that_hands_code_to_the_client_is_rewritten_once() -> None:
     assert "발주사 저장소에 준다는 말은 쓰지 않는다" in custom_questions.SYSTEM_PROMPT
 
 
+def test_spring_boot_is_recommended_and_nest_only_mentioned() -> None:
+    """사용자: "Nest.js를 너무 중용하는데 난 스프링 부트가 좋아"(ADR-126)."""
+    assert "백엔드는 Java · Spring Boot를 권하고" in proposal.SYSTEM_PROMPT
+    assert "Nest.js는 권하지 않고" in proposal.SYSTEM_PROMPT
+
+
+def _draft_of(*texts: str) -> proposal.ProposalDraft:
+    return proposal.ProposalDraft(
+        tuple(
+            CitedSentence(text, SentenceKind.GENERAL, (), paragraph=number)
+            for number, text in enumerate(texts)
+        )
+    )
+
+
+def test_the_pdf_manual_promise_is_added_when_the_draft_forgot_it() -> None:
+    """사용자: "이후 PDF로 메뉴얼을 작성해 … 해드리겠습니다가 있으면 좋겠다"(ADR-126)."""
+    forgot = proposal.with_manual_promise(_draft_of("안녕하세요.", "끝 문단입니다."))
+    assert forgot.sentences[-1].text == proposal.MANUAL_PROMISE
+    assert forgot.sentences[-1].paragraph == 1
+    assert forgot.text.endswith("끝 문단입니다. " + proposal.MANUAL_PROMISE)
+
+    placed = _draft_of("안녕하세요.", "오픈 뒤 PDF 메뉴얼로 운영을 돕겠습니다.", "끝 문단입니다.")
+    assert proposal.with_manual_promise(placed) == placed
+    assert proposal.MANUAL_PROMISE in proposal.SYSTEM_PROMPT
+
+
 def test_the_posting_and_template_outrank_the_style_examples() -> None:
     """사용자: "템플릿과 공고 본문을 우선시해야 하는 거 아냐?" 본보기는 말투만, 맨 뒤에 둔다."""
     assert "우선순위: 무엇을 쓸지는 [공고 본문]" in proposal.SYSTEM_PROMPT

@@ -58,6 +58,9 @@ MAX_EVIDENCE_FACTS = 12
 MAX_REFERENCE_PROPOSALS = 2
 MAX_BODY_CHARS_FOR_PROPOSAL = 6_000
 
+MANUAL_PROMISE = "이후 PDF로 매뉴얼을 작성해 원활한 서비스 운영을 할 수 있도록 해드리겠습니다."
+"""제안서마다 들어갈 약속(사용자가 정한 문장, ADR-126). AI가 빠뜨리면 마지막 문단 끝에 붙인다."""
+
 LOOSE_RULES = (
     "[템플릿]의 구성 · 길이를 따른다. 템플릿에 적힌 경력 내용은 옮기지 않고, "
     "[경력 사실]에 있는 것만 쓴다.",
@@ -97,10 +100,12 @@ SYSTEM_PROMPT = "\n".join(
         "방법(예: 'Spring Boot와 Supabase로' · '행 잠금 · 유니크 제약으로')은 늘어놓지 않는다"
         "(기술은 기술 선택 문단에서 말한다). 관련 경험 문단은 구성원과 이 공고에 가장 가까운 "
         "경험 한두 가지로 짧게 쓴다.",
-        "공고가 기술 스택을 정했으면 그 스택으로 쓴다. 정하지 않았으면 [경력 사실]의 주력 스택 "
-        "가운데 쓸 수 있는 것을 선택지로 함께 밝히고(예: 백엔드는 Java · Spring Boot와 Nest.js "
-        "모두 가능), 공고 성격에 맞는 쪽을 이유와 함께 권한다(결제 · 정산 · 대량 거래 · 기업 "
-        "시스템이면 Spring Boot를 먼저 검토).",
+        "공고가 기술 스택을 정했으면 그 스택으로 쓴다. 정하지 않았으면 백엔드는 Java · Spring "
+        "Boot를 권하고 그 이유를 이 공고에 맞춰 쓴다. Nest.js는 권하지 않고 '필요하면 Nest.js로도 "
+        "가능하다' 정도로 한 번만 밝힌다. 그 밖(화면 · DB 등)은 [경력 사실]의 주력 스택 가운데 "
+        "공고에 맞는 것을 이유와 함께 권한다.",
+        f"글에 '{MANUAL_PROMISE}'를 한 번 그대로 넣는다. 인계 · 산출물 · 운영을 말하는 문단의 "
+        "끝에 두고, 그런 문단이 없으면 마지막 문단의 끝에 둔다.",
         *SENTENCE_RULES,
         "[참고: 저희가 쓴 제안서] · [참고: 수주한 제안서]는 말투 참고일 뿐 인용하지 않는다.",
         *LOOSE_RULES,
@@ -235,7 +240,26 @@ def draft_proposal(
 ) -> ProposalDraft:
     """LLM을 불러 초안을 받고 검사한다. 규칙에 걸리면 이유를 붙여 한 번만 다시 부른다(ADR-102).
     호출 실패는 LlmCallError(형식은 MalformedLlmOutputError), 두 번째도 규칙 위반이면
-    CitationRejectedError다. DB를 쓰지 않는다."""
+    CitationRejectedError다. 매뉴얼 약속(ADR-126)이 빠졌으면 붙인다. DB를 쓰지 않는다."""
+    return with_manual_promise(_draft(adapter, proposal_input, facts))
+
+
+def with_manual_promise(draft: ProposalDraft) -> ProposalDraft:
+    """PDF 매뉴얼 약속이 글에 없으면 마지막 문단 끝에 붙인다(ADR-126). AI가 자리를 잡아 넣으면
+    그대로 둔다."""
+    if any(promises_manual(sentence.text) for sentence in draft.sentences):
+        return draft
+    last = draft.sentences[-1]
+    added = CitedSentence(MANUAL_PROMISE, SentenceKind.GENERAL, (), paragraph=last.paragraph)
+    return ProposalDraft((*draft.sentences, added))
+
+
+def promises_manual(text: str) -> bool:
+    compact = "".join(text.split()).upper()
+    return "PDF" in compact and ("매뉴얼" in compact or "메뉴얼" in compact)
+
+
+def _draft(adapter: LlmAdapter, proposal_input: ProposalInput, facts: FactGraph) -> ProposalDraft:
     user_input = _render(proposal_input)
     try:
         draft = _checked_draft(_sentences_from(adapter.run(_request(user_input))), facts)

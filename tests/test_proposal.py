@@ -64,7 +64,7 @@ def sentence(text: str, kind: str = "general", fact_ids: list[str] | None = None
 SENTENCES = [
     sentence("안녕하세요, 병원 예약 웹 공고를 보고 지원합니다."),
     sentence("Spring Boot로 병원 예약 API를 만들어 납품했습니다.", "claim", ["booking-api"]),
-    sentence("주 1회 진행 상황을 공유하며 60일 안에 마치겠습니다."),
+    sentence("주 1회 진행 상황을 공유하며 60일 안에 마치고, 이후 PDF 매뉴얼로 운영을 돕겠습니다."),
 ]
 
 
