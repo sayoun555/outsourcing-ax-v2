@@ -193,6 +193,24 @@ def run_summaries(engine: Engine) -> list[tuple[str, str, float | None, bool]]:
 # 명령 · stdin · 실행 폴더
 
 
+def test_draft_purposes_can_use_another_model_and_the_record_says_which(
+    engine: Engine, fake_claude: FakeClaude
+) -> None:
+    """초안 단계만 다른 모델(ADR-128). 명령의 --model과 llm_runs에 실제로 쓴 모델이 남는다."""
+    adapter = ClaudeCliAdapter(
+        MODEL, EFFORT, LlmRunLog(engine), purpose_models={"proposal_draft": "opus"}
+    )
+    fake_claude.will_reply(SCORE_REPLY, SCORE_REPLY)
+
+    adapter.run(REQUEST)
+    adapter.run(replace(REQUEST, purpose="proposal_draft"))
+
+    argvs = [call["argv"] for call in fake_claude.calls()]
+    assert [argv[argv.index("--model") + 1] for argv in argvs] == [MODEL, "opus"]
+    assert [argv[argv.index("--effort") + 1] for argv in argvs] == [EFFORT, EFFORT]
+    assert [run.model for run in recorded_runs(engine)] == [MODEL, "opus"]
+
+
 def test_cli_is_called_with_every_isolation_option(
     adapter: ClaudeCliAdapter, fake_claude: FakeClaude
 ) -> None:

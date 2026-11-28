@@ -15,6 +15,7 @@ import os
 import subprocess
 import tempfile
 import time
+from collections.abc import Mapping
 
 from oax.infrastructure.db.models import LlmRun
 from oax.infrastructure.llm.adapter import (
@@ -50,8 +51,10 @@ class ClaudeCliAdapter:
         run_log: LlmRunLog,
         *,
         timeout_seconds: float = CALL_TIMEOUT_SECONDS,
+        purpose_models: Mapping[str, str] | None = None,
     ) -> None:
         self._model = model
+        self._purpose_models = dict(purpose_models or {})
         self._effort = effort
         self._run_log = run_log
         self._timeout_seconds = timeout_seconds
@@ -64,8 +67,9 @@ class ClaudeCliAdapter:
             return self._attempt(request)
 
     def model_for(self, request: LlmRequest) -> str:
-        """모든 단계가 같은 모델이다(ADR-109의 쉬는 시각 열쇠)."""
-        return self._model
+        """이 요청에 쓸 모델. 초안 단계만 다른 모델을 둘 수 있다(ADR-128). 쉬는 시각도 모델마다
+        따로다(ADR-109)."""
+        return self._purpose_models.get(request.purpose, self._model)
 
     def _attempt(self, request: LlmRequest) -> StructuredOutput:
         """CLI를 한 번 실행한다. 성공이든 실패든 llm_runs에 한 건 남긴다."""
@@ -128,7 +132,7 @@ class ClaudeCliAdapter:
             "--system-prompt",
             request.system_prompt,
             "--model",
-            self._model,
+            self.model_for(request),
             "--effort",
             self._effort,
         ]
@@ -147,7 +151,7 @@ class ClaudeCliAdapter:
         self._run_log.record(
             LlmRun(
                 purpose=request.purpose,
-                model=self._model,
+                model=self.model_for(request),
                 estimated_cost_usd=estimated_cost_usd,
                 latency_ms=round((time.monotonic() - started_at) * 1000),
                 is_successful=is_successful,

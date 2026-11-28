@@ -330,6 +330,20 @@ def test_provider_setting_picks_the_adapter(tmp_path: Path, engine: Engine) -> N
     assert llm_model_key(gemini) == "gemini/gemini-3.8-flash-medium"
 
 
+def test_only_draft_purposes_use_the_claude_draft_model(engine: Engine) -> None:
+    """사용자: "초안만 오퍼스 미디움으로 바꿔 줘"(ADR-128). 분석은 기본 모델 그대로다."""
+    log = LlmRunLog(engine)
+    settings = Settings(_env_file=None, llm_draft_model="opus")  # type: ignore[call-arg]
+    adapter = create_llm_adapter(settings, log)
+
+    assert isinstance(adapter, ClaudeCliAdapter)
+    for purpose in ("proposal_draft", "custom_answers", "portfolio_choice"):
+        assert adapter.model_for(LlmRequest(purpose, "s", "u", SCHEMA)) == "opus"
+    assert adapter.model_for(REQUEST) == "sonnet"
+    unset = create_llm_adapter(Settings(_env_file=None), log)  # type: ignore[call-arg]
+    assert unset.model_for(LlmRequest("proposal_draft", "s", "u", SCHEMA)) == "sonnet"  # type: ignore[attr-defined]
+
+
 def test_unknown_provider_is_refused() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, llm_provider="mistral")  # type: ignore[call-arg, arg-type]

@@ -15,7 +15,8 @@ from oax.settings import LlmProvider, Settings
 
 DRAFT_PURPOSES = ("proposal_draft", "custom_answers", "portfolio_choice")
 """초안 단계의 호출 목적(제안서 · 커스텀 질문 답변 · 포트폴리오 AI 선택). 이 셋만
-`OAX_GEMINI_DRAFT_MODEL`을 쓴다(ADR-103). 분석(요구 · 요약 · 적합도)은 기본 모델이다."""
+`OAX_GEMINI_DRAFT_MODEL` · `OAX_LLM_DRAFT_MODEL`을 쓴다(ADR-103 · ADR-128). 분석(요구 · 요약 ·
+적합도)은 기본 모델이다."""
 
 
 def create_llm_adapter(settings: Settings, run_log: LlmRunLog) -> LlmAdapter:
@@ -40,7 +41,12 @@ def _single_adapter(provider: LlmProvider, settings: Settings, run_log: LlmRunLo
         return CodexCliAdapter(
             settings.gpt_model, settings.gpt_effort, settings.codex_auth_path, run_log
         )
-    return ClaudeCliAdapter(settings.llm_model, settings.llm_effort, run_log)
+    claude_drafts = (
+        dict.fromkeys(DRAFT_PURPOSES, settings.llm_draft_model) if settings.llm_draft_model else {}
+    )
+    return ClaudeCliAdapter(
+        settings.llm_model, settings.llm_effort, run_log, purpose_models=claude_drafts
+    )
 
 
 def llm_model_key(settings: Settings) -> str:

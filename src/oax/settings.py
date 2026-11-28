@@ -164,6 +164,9 @@ class Settings(BaseSettings):
 
     llm_model: str = "sonnet"
     """`claude --model`에 넘기는 모델(별칭이나 전체 이름). 평가로 고르기 전의 첫 값이다(D11)."""
+    llm_draft_model: str | None = None
+    """초안 단계(제안서 · 커스텀 답변 · 포트폴리오 선택)만 쓸 claude 모델(ADR-128). 비우면
+    llm_model. 추론 정도는 llm_effort 그대로다."""
     llm_effort: LlmEffort = "medium"
     """`claude --effort`에 넘기는 값. 평가로 고르기 전의 첫 값이다(D11)."""
 

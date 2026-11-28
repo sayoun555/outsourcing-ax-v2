@@ -3899,3 +3899,18 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **버린 것**: 매뉴얼 약속을 말투 검사로 다시 쓰게 하기 — 한 문장 때문에 AI를 한 번 더 부른다. 늘 글 끝에 붙이기 — 관련 경험 문단 뒤에 붙어 어색하다(AI가 자리를 잡게 하고, 빠질 때만 붙인다).
 
 **고칠 곳**: `application/proposal.py`(지시문 · `MANUAL_PROMISE` · `with_manual_promise`), `tests/test_proposal.py`(본보기 문장), `data/style-examples/01-공고26-대표님-수정본.md`(git 밖)
+
+### ADR-128 초안 단계만 Claude Opus(medium)로 쓴다(OAX_LLM_DRAFT_MODEL) — 2026-11-28 확정
+
+**배경**
+- 사용자: "지금 소네트잖아. 지금이랑 소네트 엑스트라 하이, 오퍼스 미디움, 오퍼스 엑스트라 하이 중 어떤 게 더 사람답게 글 써 줘?" → 비교 뒤 "초안만 오퍼스 미디움으로 바꿔 줘".
+- 비교(공고 7, 같은 지시문, 저장 안 함): Sonnet medium 2,024자 · 틀에 맞춘 말투. Sonnet xhigh 2,922자 · 3분 · 보고서처럼 길다. **Opus medium 2,525자 · 1분 · 발주처 쪽에서 이유를 붙여 말한다**("한쪽만 고쳐도 다른 쪽이 흐트러지지 않게", "디자인을 먼저 보신다고 하셔서 …"). Opus xhigh는 호출 한 번이 180초를 넘겨 시간 초과. 사람다운 글에는 effort보다 모델 차이가 컸다.
+- `OAX_LLM_MODEL`은 공고마다 도는 분석(요구 · 요약 · 적합도)에도 쓰여, 통째로 Opus로 바꾸면 구독 사용량이 빨리 준다.
+
+**결정**
+- `OAX_LLM_DRAFT_MODEL`(비우면 `OAX_LLM_MODEL`)을 초안 단계의 세 목적(proposal_draft · custom_answers · portfolio_choice)에만 쓴다. Gemini의 `OAX_GEMINI_DRAFT_MODEL`(ADR-103)과 같은 길: `ClaudeCliAdapter(purpose_models=…)`가 목적으로 모델을 고르고, `--model`과 `llm_runs.model`에 실제로 쓴 모델이 남는다. 쉬는 시각도 모델마다 따로다(ADR-109): Opus가 한도에 걸려도 분석의 Sonnet은 계속 돈다.
+- effort는 `OAX_LLM_EFFORT`(medium) 그대로. 이 PC `.env`: `OAX_LLM_DRAFT_MODEL=opus`.
+
+**버린 것**: `OAX_LLM_MODEL=opus`(분석까지 Opus — 사용량). Opus xhigh(시간 초과, 상한을 늘려도 초안 한 건에 수 분).
+
+**고칠 곳**: `infrastructure/llm/claude_cli.py`, `infrastructure/llm/factory.py`, `settings.py`, `.env.example`
