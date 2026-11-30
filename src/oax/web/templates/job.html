@@ -2,353 +2,355 @@
 {% block back %}/inbox{% endblock %}
 {% block title %}{{ detail.title }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="crumb"><a href="/inbox">결재함</a></p>
-    <h1>{{ detail.title }}</h1>
-    <div class="page-meta">
+{# v1 지원 화면의 배치(ADR-130): 왼쪽은 공고, 오른쪽은 지원 폼. 넓은 화면에서는 두 칸이 따로 스크롤하고,
+   지원 · 보류 · 거절 단추는 오른쪽 위에 떠 있다. 색 · 모양은 지금 것 그대로. #}
+{% set meta = job.source_meta or {} %}
+{% set can_request = job.status in ['NEEDS_APPROVAL', 'POLICY_REJECTED', 'PENDING', 'DRAFTED'] %}
+{% set can_decide = job.status in ['NEEDS_APPROVAL', 'DRAFTED', 'PENDING'] %}
+{% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
+<div class="apply-layout{% if can_decide %} with-float{% endif %}">
+
+<div class="apply-col apply-left">
+  <a class="back-pill" href="/inbox">← 결재함</a>
+  {% for note in knowledge.notes %}<p class="notice">{{ note }}</p>{% endfor %}
+  <section class="card posting-card">
+    <div class="badges">
       <span class="tag">{{ site_labels.get(job.site, job.site) }}</span>
       <span class="tag">{{ status_labels.get(job.status, job.status) }}</span>
+      {% if meta.category %}<span class="tag">{{ meta.category }}</span>{% endif %}
       {% if detail.policy and detail.policy.urgent %}<span class="tag strong">급함</span>{% endif %}
-      {% if job.deadline %}<span>마감 {{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
-      {% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }} 원문 ↗</a>{% endif %}
+      {% if detail.ontology_score is not none %}<span class="tag">적합도 {{ detail.ontology_score | round | int }}</span>{% endif %}
+      {% if job.deadline %}<span class="badge-note">{{ job.deadline.isoformat() }} 마감{% if (job.deadline - today).days >= 0 %} · D-{{ (job.deadline - today).days }}{% endif %}</span>{% endif %}
       {% if job.hidden_at %}<span class="tag">삭제됨</span>{% endif %}
       {% if job.purged_at %}<span class="tag">본문 · 첨부 정리됨</span>{% endif %}
     </div>
-  </div>
-  {% if not job.hidden_at %}
-  <form method="post" action="/jobs/{{ job.id }}/hide" onsubmit="return confirm('공고를 목록에서 지운다. 60일 뒤 본문 · 첨부도 정리된다.')">
-    <input type="hidden" name="version" value="{{ job.version }}">
-    <button class="button" type="submit">삭제</button>
-  </form>
-  {% endif %}
-</div>
+    <h1 class="posting-title">{{ detail.title }}</h1>
+    <div class="ai-box">
+      {% if job.summary %}<p>{{ job.summary }}</p>{% endif %}
+      <div class="ai-box-meta">
+        <span>근거 경로 {% if detail.ontology_score is not none %}{{ detail.ontology_score | round | int }}{% elif detail.has_ontology_result %}점수 없음{% else %}-{% endif %}</span>
+        <span>v1식 {% if detail.v1_score is not none %}{{ detail.v1_score | round | int }}{% else %}-{% endif %}</span>
+        {% if detail.policy %}{% for reason in detail.policy.reasons %}<span class="tag">{{ reason_labels.get(reason, reason) }}</span>{% endfor %}{% endif %}
+      </div>
+    </div>
+    <div class="button-row posting-links">
+      {% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }} 원문 ↗</a>{% endif %}
+      {% if not job.hidden_at %}
+      <form method="post" action="/jobs/{{ job.id }}/hide" onsubmit="return confirm('공고를 목록에서 지운다. 60일 뒤 본문 · 첨부도 정리된다.')">
+        <input type="hidden" name="version" value="{{ job.version }}">
+        <button class="button" type="submit">삭제</button>
+      </form>
+      {% endif %}
+    </div>
 
-<div class="stack">
-{% for note in knowledge.notes %}<p class="notice">{{ note }}</p>{% endfor %}
-
-{# 사이트가 보인 정보를 먼저 둔다. 아래 AI 결과(요약 · 적합도 · 제안서)는 이것을 읽고 만든 것이다. #}
-{% set meta = job.source_meta or {} %}
-<section class="card">
-  <header class="card-head"><h2>사이트 정보</h2>
-    {% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }}에서 보기 ↗</a>{% endif %}
-  </header>
-  {% if meta %}
-  <dl class="meta">
-    {% if meta.price_text %}<dt>예산</dt><dd>{{ meta.price_text }}</dd>{% endif %}
-    {% if meta.period_text %}<dt>기간</dt><dd>{{ meta.period_text }}</dd>{% endif %}
-    {% if job.deadline %}<dt>마감</dt><dd>{{ job.deadline.isoformat() }}{% if (job.deadline - today).days >= 0 %} (D-{{ (job.deadline - today).days }}){% endif %}</dd>{% endif %}
-    {% if meta.category %}<dt>분야</dt><dd>{{ meta.category }}</dd>{% endif %}
-    {% if meta.skills %}<dt>기술</dt><dd>{{ meta.skills | join(", ") }}</dd>{% endif %}
-    {# 목록에서 읽은 예산 · 기간과 같은 상세의 "예상 금액 · 예상 기간"은 한 번만 보인다. #}
-    {% set shown = (["예상 금액"] if meta.price_text else []) + (["예상 기간"] if meta.period_text else []) %}
-    {% for row in meta.conditions or [] %}{% if row.label not in shown %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endif %}{% endfor %}
+    {# 사이트가 보인 정보: 클라이언트 · 조건 · 금액 · 기간 · 기술. 아래 AI 결과는 이것을 읽고 만든 것이다. #}
+    {% if meta %}
     {% set client = meta.client_info or {} %}
     {% if client %}
-    {% set parts = [] %}
-    {% if client.rating is defined %}{% set _ = parts.append("평점 %s(%s)" | format(client.rating, client.review_count)) %}{% endif %}
-    {% if client.projects_registered is defined %}{% set _ = parts.append("등록 %s건" | format(client.projects_registered)) %}{% endif %}
-    {% if client.contract_rate_percent is defined %}{% set _ = parts.append("계약률 %s%%" | format(client.contract_rate_percent)) %}{% endif %}
-    {% if client.completed_amount_10k_won is defined %}{% set _ = parts.append("누적 완료 %s만 원" | format(client.completed_amount_10k_won)) %}{% endif %}
-    {% if client.verified %}{% set _ = parts.append("인증") %}{% endif %}
-    <dt>의뢰인</dt><dd>{{ parts | join(" · ") }}</dd>
+    <div class="info-box">
+      <h2>클라이언트</h2>
+      <div class="mini-stats">
+        {% if client.rating is defined %}<div><span>평점</span><strong>{{ client.rating }}{% if client.review_count is defined %} ({{ client.review_count }}){% endif %}</strong></div>{% endif %}
+        {% if client.projects_registered is defined %}<div><span>등록</span><strong>{{ client.projects_registered }}건</strong></div>{% endif %}
+        {% if client.contract_rate_percent is defined %}<div><span>계약률</span><strong>{{ client.contract_rate_percent }}%</strong></div>{% endif %}
+        {% if client.completed_amount_10k_won is defined %}<div><span>누적 완료</span><strong>{{ client.completed_amount_10k_won }}만 원</strong></div>{% endif %}
+        {% if client.verified %}<div><span>인증</span><strong>완료</strong></div>{% endif %}
+      </div>
+    </div>
     {% endif %}
-  </dl>
-  {% set questions = meta.custom_questions or [] %}
-  {% if questions %}
-  <h3 class="subhead">클라이언트 질문 {{ questions | length }}개</h3>
-  <ol class="question-list">
-    {% for question in questions %}<li>{{ question.label }}{% if question.required %} <span class="tag">필수</span>{% endif %}{% if question.max_chars %} <span class="muted">{{ question.max_chars }}자 이내</span>{% endif %}</li>{% endfor %}
-  </ol>
-  {% endif %}
-  {% else %}
-  <p class="muted">손으로 등록한 공고라 사이트 정보가 없다.</p>
-  {% endif %}
-</section>
-
-<section class="card">
-  <header class="card-head"><h2>공고 본문</h2>{% if job.body %}<span class="card-meta">{{ job.body | length }}자</span>{% endif %}</header>
-  {% if job.purged_at %}<p class="muted">마감 · 거절 · 삭제 뒤 60일이 지나 본문을 정리했다.</p>
-  {% elif job.body %}
-  {# 저장은 원문 그대로, 보기만 양식 표시([제목] · - 항목 · 1. 번호)를 읽어 나눈다(ADR-108) #}
-  <div class="posting">
-    {% for block in posting_blocks(job.body) %}
-    {% if block.kind == 'heading' %}<h3>{{ block.text }}</h3>
-    {% elif block.kind == 'subheading' %}<h4>{{ block.text }}</h4>
-    {% elif block.kind == 'list' %}<ul>{% for level, text in block.items %}<li{% if level == 2 %} class="sub"{% endif %}>{{ text }}</li>{% endfor %}</ul>
-    {% elif block.kind == 'numbered' %}<p class="numbered">{{ block.text }}</p>
-    {% else %}<p>{{ block.text }}</p>{% endif %}
-    {% endfor %}
-  </div>
-  {% else %}<p class="muted">없음</p>{% endif %}
-</section>
-
-{% if job.status == 'FAILED' %}
-<section class="card">
-  <header class="card-head"><h2>실패</h2><span class="card-meta">{{ job.failure_attempts }}번째 · {{ status_labels.get(job.failure_stage, job.failure_stage) }} 단계</span></header>
-  <div class="stack">
-    <p class="notice warn">{{ job.failure_reason }}</p>
-    <form method="post" action="/jobs/{{ job.id }}/retry" class="button-row">
-      <input type="hidden" name="version" value="{{ job.version }}">
-      <button class="button primary" type="submit">다시 시도</button>
-    </form>
-  </div>
-</section>
-{% endif %}
-
-{% set can_request = job.status in ['NEEDS_APPROVAL', 'POLICY_REJECTED', 'PENDING', 'DRAFTED'] %}
-{% set can_decide = job.status in ['NEEDS_APPROVAL', 'DRAFTED', 'PENDING'] %}
-{% if can_request or can_decide %}
-<section class="card">
-  <header class="card-head"><h2>결재</h2></header>
-  <div class="form">
-    {% if can_request %}
-    <form class="button-row" method="post" action="/jobs/{{ job.id }}/draft-request">
-      <input type="hidden" name="version" value="{{ job.version }}">
-      {% if template_names %}
-      <select name="template" aria-label="템플릿">
-        {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
-      </select>
-      <button class="button" type="submit">{% if job.status == 'DRAFTED' %}초안 다시 만들기{% else %}초안 요청{% endif %}</button>
-      {% if job.status == 'DRAFTED' %}<span class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. 결재함의 "지금 처리"를 누르면 바로 시작하고, 끝나면 화면 위 알림(종)으로 알린다.</span>{% endif %}
-      {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
-    </form>
+    {# 목록에서 읽은 예산 · 기간과 같은 상세의 "예상 금액 · 예상 기간"은 한 번만 보인다. #}
+    {% set shown = (["예상 금액"] if meta.price_text else []) + (["예상 기간"] if meta.period_text else []) %}
+    {% set conditions = (meta.conditions or []) | rejectattr('label', 'in', shown) | list %}
+    {% if conditions %}
+    <div class="info-box">
+      <h2>프로젝트 조건</h2>
+      <dl class="cond-grid">{% for row in conditions %}<div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>{% endfor %}</dl>
+    </div>
     {% endif %}
+    <div class="price-row">
+      <div><span>예상 금액</span><strong class="price">{{ meta.price_text or '-' }}</strong></div>
+      <div><span>예상 기간</span><strong>{{ meta.period_text or '-' }}</strong></div>
+    </div>
+    {% if meta.skills %}
+    <h2 class="bar-head">요구 기술</h2>
+    <div class="chips">{% for skill in meta.skills %}<span class="tag">{{ skill }}</span>{% endfor %}</div>
+    {% endif %}
+    {% set questions = meta.custom_questions or [] %}
+    {% if questions %}
+    <h2 class="bar-head">클라이언트 질문 {{ questions | length }}개</h2>
+    <ol class="question-list">
+      {% for question in questions %}<li>{{ question.label }}{% if question.required %} <span class="tag">필수</span>{% endif %}{% if question.max_chars %} <span class="muted">{{ question.max_chars }}자 이내</span>{% endif %}</li>{% endfor %}
+    </ol>
+    {% endif %}
+    {% else %}
+    <p class="muted">손으로 등록한 공고라 사이트 정보가 없다.</p>
+    {% endif %}
+
+    <h2 class="bar-head">프로젝트 내용{% if job.body %} <span class="card-meta">{{ job.body | length }}자</span>{% endif %}</h2>
+    {% if job.purged_at %}<p class="muted">마감 · 거절 · 삭제 뒤 60일이 지나 본문을 정리했다.</p>
+    {% elif job.body %}
+    {# 저장은 원문 그대로, 보기만 양식 표시([제목] · - 항목 · 1. 번호)를 읽어 나눈다(ADR-108) #}
+    <div class="posting">
+      {% for block in posting_blocks(job.body) %}
+      {% if block.kind == 'heading' %}<h3>{{ block.text }}</h3>
+      {% elif block.kind == 'subheading' %}<h4>{{ block.text }}</h4>
+      {% elif block.kind == 'list' %}<ul>{% for level, text in block.items %}<li{% if level == 2 %} class="sub"{% endif %}>{{ text }}</li>{% endfor %}</ul>
+      {% elif block.kind == 'numbered' %}<p class="numbered">{{ block.text }}</p>
+      {% else %}<p>{{ block.text }}</p>{% endif %}
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">없음</p>{% endif %}
+  </section>
+
+  {% if detail.attachments %}
+  <section class="card">
+    <header class="card-head"><h2>첨부</h2><span class="card-meta">{{ detail.attachments | length }}개</span></header>
+    <ul class="list">{% for name, error in detail.attachments %}<li>{{ name }}{% if error %}<p class="sub">{{ error }}</p>{% endif %}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {# 요구 · 근거 경로 · 기록은 맨 아래에 접어 둔다(사용자, ADR-089 · ADR-108) #}
+  <section class="card fold">
+    <details>
+    <summary>요구 {{ detail.requirements | length }}개</summary>
+    {% if detail.requirements %}
+    <table class="table">
+      <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
+      <tbody>
+      {% for req in detail.requirements %}
+        <tr>
+          <td>{{ kind_labels.get(req.kind, req.kind) }}</td>
+          <td>{{ req.value }}</td>
+          <td><details><summary>{{ req.where }}</summary><p class="quote">{{ req.quote }}</p></details></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">없음</p>{% endif %}
+    </details>
+  </section>
+
+  <section class="card fold">
+    <details>
+    <summary>근거 경로 {{ detail.ontology_paths | length }}개</summary>
+    {% if detail.ontology_paths %}
+    <ol class="list">
+      {% for path in detail.ontology_paths %}
+      {% set fact = knowledge.fact(path.fact_id) %}
+      <li>
+        <div class="path">
+          <strong>{{ path.requirement_term }}</strong>
+          <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
+          <span class="arrow">→</span> <span class="tag mono fact-chip">{{ path.fact_id }}</span>
+          <span class="tag">{{ path.kind }} {{ path.weight }}</span>
+        </div>
+        {% if fact %}<p class="sub">{{ fact.text }}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<p class="muted">없음</p>{% endif %}
+    </details>
+  </section>
+
+  <section class="card timeline">
+    <details>
+      <summary>기록 {{ detail.timeline | length }}개</summary>
+      <ol>
+        {% for entry in detail.timeline %}
+        <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.user_email or entry.actor }}</span></li>
+        {% endfor %}
+      </ol>
+    </details>
+  </section>
+</div>
+
+<div class="apply-col apply-right">
+  {% if can_decide %}
+  {# v1처럼 오른쪽 위에 떠 있는 결정 단추(휴대폰은 화면 아래 줄) #}
+  <div class="float-actions">
+    <button form="decision-form" class="button primary" type="submit" name="decision" value="APPLY">지원</button>
+    {% if job.status != 'PENDING' %}<button form="decision-form" class="button" type="submit" name="decision" value="PENDING">보류</button>{% endif %}
+    <button form="decision-form" class="button danger" type="submit" name="decision" value="REJECT">거절</button>
+  </div>
+  {% endif %}
+
+  {% if job.status == 'FAILED' %}
+  <section class="card">
+    <header class="card-head"><h2>실패</h2><span class="card-meta">{{ job.failure_attempts }}번째 · {{ status_labels.get(job.failure_stage, job.failure_stage) }} 단계</span></header>
+    <div class="stack">
+      <p class="notice warn">{{ job.failure_reason }}</p>
+      <form method="post" action="/jobs/{{ job.id }}/retry" class="button-row">
+        <input type="hidden" name="version" value="{{ job.version }}">
+        <button class="button primary" type="submit">다시 시도</button>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if job.status == 'APPLY' %}
+  <section class="card" id="apply">
+    <header class="card-head"><h2>지원 기록</h2></header>
+    {% if detail.application %}
+    {% set application = detail.application %}
+    {# 사용자: "결국 이거 제출 됐다는 소리야 안 됐다는 소리야" — 제출됐는지를 먼저 한 줄로 쓴다. #}
+    <p class="notice">{{ site_labels.get(job.site, job.site) }}에 제출됨 · {{ application.submitted_at | local_time }} · {{ modes.get(application.submit_mode, application.submit_mode) }}</p>
+    <form class="form" method="post" action="/applications/{{ application.id }}/result">
+      <input type="hidden" name="version" value="{{ application.version }}">
+      <p class="muted">클라이언트 결과: 답이 오면(미팅 · 수주 · 탈락 · 응답 없음) 골라서 저장한다. 그때까지는 "결과 대기"다.</p>
+      <div class="button-row">
+        <select name="result" aria-label="결과">
+          {% for key, label in results.items() %}<option value="{{ key }}" {% if key == application.result %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <button class="button" type="submit">결과 저장</button>
+      </div>
+      <label class="field">메모 <textarea name="memo" rows="2">{{ application.memo or '' }}</textarea></label>
+    </form>
+    {% else %}
+    <div class="stack">
+      {% if applying %}<p class="notice">자동 지원 진행 중{% if apply_mode == 'manual' %} — 열린 브라우저 창에서 제출 버튼을 누른다{% endif %}. 끝나면 새로고침한다.</p>{% endif %}
+      {% if apply_note %}<p class="notice warn">{{ apply_note }}</p>{% endif %}
+      {% if last_attempt and last_attempt.outcome in ['failed', 'not_submitted'] %}
+      <p class="notice warn">마지막 자동 지원: {{ last_attempt.reason }}{% if last_attempt.screenshot %} · 화면 {{ last_attempt.screenshot }}{% endif %}</p>
+      {% endif %}
+      <div class="button-row">
+        {% if apply_enabled and not applying %}
+        <form class="button-row" method="post" action="/jobs/{{ job.id }}/auto-apply">
+          {% if last_attempt and last_attempt.outcome == 'failed' and last_attempt.submit_clicked %}
+          <label class="check"><input type="checkbox" name="confirmed_not_submitted" value="true"> 사이트에서 지원 안 됨 확인</label>
+          {% endif %}
+          <button class="button primary" type="submit">자동 지원({{ '끝까지 자동' if apply_mode == 'auto' else '채우고 직접 제출' }})</button>
+        </form>
+        {% endif %}
+        {% if not applying %}
+        <form method="post" action="/jobs/{{ job.id }}/application">
+          <button class="button" type="submit">사이트에서 직접 지원했음</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card apply-form-card">
     {% if can_decide %}
-    <form class="form" method="post" action="/jobs/{{ job.id }}/decision" data-decision-form>
+    {# 결재 폼은 비어 있는 틀이고, 칸들은 form="decision-form"으로 이 폼에 붙는다(금액 · 포트폴리오 · 단추가
+       제안서 위아래에 나뉘어 있어서). 자동 지원은 여기서 고른 것을 낸다(ADR-101 · ADR-130). #}
+    <form id="decision-form" method="post" action="/jobs/{{ job.id }}/decision" data-decision-form>
       <input type="hidden" name="version" value="{{ job.version }}">
       {% if detail.proposal %}
       <input type="hidden" name="proposal_id" value="{{ detail.proposal.id }}">
       <input type="hidden" name="proposal_version" value="{{ detail.proposal.version }}">
       {% endif %}
-      {# 목록 전체를 보이고, 추천된 것(AI가 고른 것 · 사람이 고른 것 · 기술 기준)은 먼저 · 골라 둔다.
-         자동 지원은 여기서 고른 것을 내고, "고른 포트폴리오로 초안"은 이것으로 제안서를 다시 쓴다(ADR-101 · ADR-130). #}
-      {% if portfolio_options %}
-      {% set suggested_label = '직접 고름' if chosen_by_person else ('AI 추천' if ai_choice is not none else '기술 기준') %}
-      <fieldset><legend>포트폴리오</legend>
-        <input type="hidden" name="portfolio_by" value="person">
-        {% for option in portfolio_options %}<label class="check"><input type="checkbox" name="portfolio" value="{{ option.portfolio.id }}" {% if option.suggested %}checked{% endif %}> {{ option.portfolio.title }}{% if option.suggested %} <span class="tag">{{ suggested_label }}</span>{% endif %}{% if not option.number %} <span class="muted">(이 사이트 번호 없음)</span>{% endif %}</label>{% endfor %}
-        {% if can_request %}
-        <div class="button-row">
-          <button class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">고른 포트폴리오로 초안 {% if job.status == 'DRAFTED' %}다시 만들기{% else %}만들기{% endif %}</button>
-          <span class="muted">체크한 포트폴리오를 바탕으로 제안서를 쓴다(AI가 다시 고르지 않는다).</span>
-        </div>
-        {% endif %}
-      </fieldset>
-      {% endif %}
-      <div class="button-row">
-        <label class="field">지원 금액(원) <input type="text" name="bid_price" inputmode="numeric" value="{{ '{:,}'.format(bid_defaults.price) if bid_defaults.price else '' }}"></label>
-        <label class="field">기간(일) <input type="text" name="bid_period" inputmode="numeric" value="{{ bid_defaults.period or '' }}"></label>
-      </div>
-      {% if detail.proposal %}
-      <label class="check"><input type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
-      {% endif %}
-      <div class="button-row">
-        <button class="button primary" type="submit" name="decision" value="APPLY">지원</button>
-        <button class="button" type="submit" name="decision" value="REJECT">거절</button>
-        {% if job.status != 'PENDING' %}<button class="button" type="submit" name="decision" value="PENDING">보류</button>{% endif %}
-      </div>
+      <input type="hidden" name="portfolio_by" value="person">
     </form>
-    {% endif %}
-  </div>
-</section>
-{% endif %}
-
-{% if job.status == 'APPLY' %}
-<section class="card" id="apply">
-  <header class="card-head"><h2>지원 기록</h2></header>
-  {% if detail.application %}
-  {% set application = detail.application %}
-  {# 사용자: "결국 이거 제출 됐다는 소리야 안 됐다는 소리야" — 제출됐는지를 먼저 한 줄로 쓴다. #}
-  <p class="notice">{{ site_labels.get(job.site, job.site) }}에 제출됨 · {{ application.submitted_at | local_time }} · {{ modes.get(application.submit_mode, application.submit_mode) }}</p>
-  <form class="form" method="post" action="/applications/{{ application.id }}/result">
-    <input type="hidden" name="version" value="{{ application.version }}">
-    <p class="muted">클라이언트 결과: 답이 오면(미팅 · 수주 · 탈락 · 응답 없음) 골라서 저장한다. 그때까지는 "결과 대기"다.</p>
-    <div class="button-row">
-      <select name="result" aria-label="결과">
-        {% for key, label in results.items() %}<option value="{{ key }}" {% if key == application.result %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-      <button class="button" type="submit">결과 저장</button>
+    <div class="two-fields">
+      <label class="field">지원 금액(원) <input form="decision-form" type="text" name="bid_price" inputmode="numeric" value="{{ '{:,}'.format(bid_defaults.price) if bid_defaults.price else '' }}"></label>
+      <label class="field">진행 기간(일) <input form="decision-form" type="text" name="bid_period" inputmode="numeric" placeholder="예: 60" value="{{ bid_defaults.period or '' }}"></label>
     </div>
-    <label class="field">메모 <textarea name="memo" rows="2">{{ application.memo or '' }}</textarea></label>
-  </form>
-  {% else %}
-  <div class="stack">
-    {% if applying %}<p class="notice">자동 지원 진행 중{% if apply_mode == 'manual' %} — 열린 브라우저 창에서 제출 버튼을 누른다{% endif %}. 끝나면 새로고침한다.</p>{% endif %}
-    {% if apply_note %}<p class="notice warn">{{ apply_note }}</p>{% endif %}
-    {% if last_attempt and last_attempt.outcome in ['failed', 'not_submitted'] %}
-    <p class="notice warn">마지막 자동 지원: {{ last_attempt.reason }}{% if last_attempt.screenshot %} · 화면 {{ last_attempt.screenshot }}{% endif %}</p>
     {% endif %}
-    <div class="button-row">
-      {% if apply_enabled and not applying %}
-      <form class="button-row" method="post" action="/jobs/{{ job.id }}/auto-apply">
-        {% if last_attempt and last_attempt.outcome == 'failed' and last_attempt.submit_clicked %}
-        <label class="check"><input type="checkbox" name="confirmed_not_submitted" value="true"> 사이트에서 지원 안 됨 확인</label>
+
+    {# 제안서(제출할 글)와 추가 질문 답. 결재 때 가장 먼저 읽는다(사용자 지시). #}
+    <div id="proposal" class="proposal-block">
+      <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
+      {% if can_request %}
+      <form class="button-row draft-request" method="post" action="/jobs/{{ job.id }}/draft-request">
+        <input type="hidden" name="version" value="{{ job.version }}">
+        {% if template_names %}
+        <select name="template" aria-label="템플릿">
+          {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <button class="button" type="submit">{% if job.status == 'DRAFTED' %}초안 다시 만들기{% else %}초안 요청{% endif %}</button>
+        {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
+      </form>
+      {% if job.status == 'DRAFTED' %}<p class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. AI가 포트폴리오도 다시 고른다. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
+      {% endif %}
+      {# 초안을 만드는 동안(ADR-110): 끝나면 위 알림(종)으로 알린다. #}
+      {% if job.status in ['DRAFT_REQUESTED', 'AUTO_DRAFT'] %}<p class="notice">새 초안을 만드는 중이다{% if detail.proposal %}. 아래는 이전 초안이다{% endif %}. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
+      {% if detail.proposal %}
+      {% set proposal = detail.proposal %}
+      {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
+      {% set body = body_text(proposal.sentences) %}
+      <form method="post" action="/jobs/{{ job.id }}/proposal" data-proposal-form>
+        <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
+        <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
+        {% for answer in proposal.custom_answers or [] %}
+        {% set answer_text = answer.sentences | map(attribute='text') | join(' ') %}
+        <div class="para-edit">
+          <p class="question">{{ answer.label }}{% if answer.required %} <span class="tag">필수</span>{% endif %}</p>
+          <textarea name="answer__{{ answer.field_name }}" rows="{{ [3, (answer_text | length) // 60 + 2] | max }}" aria-label="{{ answer.label }}"{% if not answer.sentences %} placeholder="AI가 규칙에 맞는 답을 쓰지 못해 비워 두었다. 직접 쓴다"{% endif %}>{{ answer_text }}</textarea>
+        </div>
+        {% endfor %}
+        <p class="question">자기소개 및 제안 내용</p>
+        <textarea class="proposal-body" name="body" rows="{{ [14, (body | length) // 50 + paras | length * 3] | max }}" aria-label="제안서">{{ body }}</textarea>
+        <p class="muted">사이트에 내는 글 그대로다. 문단은 빈 줄로 나누고, 문단 첫 줄을 짧게(마침표 없이) 쓰면 소제목이 된다. 소제목 앞 번호(1. 2. …)는 저장할 때 차례대로 다시 붙는다.</p>
+        {% set cited = proposal.sentences | selectattr('kind', 'equalto', 'claim') | list %}
+        {% if cited %}
+        <details class="cited">
+          <summary>경력 문장의 근거 {{ cited | length }}개</summary>
+          <ul class="list">{% for sentence in cited %}<li>{{ sentence.text }}{% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<p class="sub">← {{ fact.text if fact else fact_id }}</p>{% endfor %}</li>{% endfor %}</ul>
+        </details>
         {% endif %}
-        <button class="button primary" type="submit">자동 지원({{ '끝까지 자동' if apply_mode == 'auto' else '채우고 직접 제출' }})</button>
+        <div class="button-row"><button class="button" type="submit">저장</button></div>
       </form>
-      {% endif %}
-      {% if not applying %}
-      <form method="post" action="/jobs/{{ job.id }}/application">
-        <button class="button" type="submit">사이트에서 직접 지원했음</button>
-      </form>
-      {% endif %}
-    </div>
-  </div>
-  {% endif %}
-</section>
-{% endif %}
-
-<div class="grid-2">
-  <section class="card">
-    <header class="card-head"><h2>요약</h2></header>
-    {% if job.summary %}<p>{{ job.summary }}</p>{% else %}<p class="muted">없음</p>{% endif %}
-  </section>
-  <section class="card">
-    <header class="card-head"><h2>적합도</h2></header>
-    <div class="stack">
-    <div class="score-pair">
-      <div class="stat"><span class="stat-label">근거 경로</span>
-        <span class="stat-value">{% if detail.ontology_score is not none %}{{ detail.ontology_score | round | int }}{% elif detail.has_ontology_result %}점수 없음{% else %}-{% endif %}</span></div>
-      <div class="stat"><span class="stat-label">v1식</span>
-        <span class="stat-value">{% if detail.v1_score is not none %}{{ detail.v1_score | round | int }}{% else %}-{% endif %}</span></div>
-    </div>
-    {% if detail.policy %}
-    <div class="chips">{% for reason in detail.policy.reasons %}<span class="tag">{{ reason_labels.get(reason, reason) }}</span>{% endfor %}</div>
-    {% endif %}
-    </div>
-  </section>
-</div>
-
-{# 제안서는 요약 · 적합도 바로 밑(사용자 지시): 결재 때 가장 먼저 읽는다. #}
-<section class="card" id="proposal">
-  {% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
-  <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
-  {# 초안을 만드는 동안(ADR-110): 끝나면 위 알림(종)으로 알린다. #}
-  {% if job.status in ['DRAFT_REQUESTED', 'AUTO_DRAFT'] %}<p class="notice">새 초안을 만드는 중이다{% if detail.proposal %}. 아래는 이전 초안이다{% endif %}. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
-  {% if detail.proposal %}
-  {% set proposal = detail.proposal %}
-  {% if job.status not in ['APPLY', 'REJECT', 'OVER'] %}
-  {% set body = body_text(proposal.sentences) %}
-  <p class="muted">사이트에 내는 글 그대로다. 문단은 빈 줄로 나누고, 문단 첫 줄을 짧게(마침표 없이) 쓰면 소제목이 된다. 소제목 앞 번호(1. 2. …)는 저장할 때 차례대로 다시 붙는다.</p>
-  <form method="post" action="/jobs/{{ job.id }}/proposal" data-proposal-form>
-    <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
-    <input type="hidden" name="proposal_version" value="{{ proposal.version }}">
-    <textarea class="proposal-body" name="body" rows="{{ [14, (body | length) // 50 + paras | length * 3] | max }}" aria-label="제안서">{{ body }}</textarea>
-    {% set cited = proposal.sentences | selectattr('kind', 'equalto', 'claim') | list %}
-    {% if cited %}
-    <details class="cited">
-      <summary>경력 문장의 근거 {{ cited | length }}개</summary>
-      <ul class="list">{% for sentence in cited %}<li>{{ sentence.text }}{% for fact_id in sentence.fact_ids %}{% set fact = knowledge.fact(fact_id) %}<p class="sub">← {{ fact.text if fact else fact_id }}</p>{% endfor %}</li>{% endfor %}</ul>
-    </details>
-    {% endif %}
-    {% for answer in proposal.custom_answers or [] %}
-    {% set answer_text = answer.sentences | map(attribute='text') | join(' ') %}
-    <div class="para-edit">
-      <p class="question">{{ answer.label }}{% if answer.required %} <span class="tag">필수</span>{% endif %}</p>
-      <textarea name="answer__{{ answer.field_name }}" rows="{{ [3, (answer_text | length) // 60 + 2] | max }}" aria-label="{{ answer.label }}"{% if not answer.sentences %} placeholder="AI가 규칙에 맞는 답을 쓰지 못해 비워 두었다. 직접 쓴다"{% endif %}>{{ answer_text }}</textarea>
-    </div>
-    {% endfor %}
-    <div class="button-row"><button class="button" type="submit">저장</button></div>
-  </form>
-  {% else %}
-  <div class="proposal-text">
-    {% for para in paras %}
-    {% if para.heading %}<h3>{{ para.numbered_heading }}</h3>{% endif %}
-    <p>{{ para.text }}</p>
-    {% endfor %}
-  </div>
-  {% endif %}
-  {% else %}<p class="muted">아직 없음</p>{% endif %}
-</section>
-
-<section class="card">
-  {% set shown = ai_choice if ai_choice is not none else picks %}
-  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if chosen_by_person %}<span class="tag">직접 고름</span>{% elif ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
-  {% if ai_choice %}
-  <ol class="list">
-    {% for chosen in ai_choice %}
-    <li><div class="path"><strong>{{ chosen.portfolio.title }}</strong>
-      {% set number = chosen.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
-      {% if chosen.portfolio.link %}<a href="{{ chosen.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
-      <p class="sub">{{ chosen.reason }}</p>
-    </li>
-    {% endfor %}
-  </ol>
-  {% elif ai_choice is not none %}<p class="muted">AI가 이 공고에 맞는 포트폴리오를 고르지 않았다.</p>
-  {% elif picks %}
-  <p class="muted">기술 사실이 이어지는 정도로만 고른 후보다(공고 분야는 보지 않는다). 초안을 만들면 AI가 공고와 포트폴리오 설명을 보고 다시 고른다.</p>
-  <ol class="list">
-    {% for pick in picks %}
-    <li><div class="path"><strong>{{ pick.portfolio.title }}</strong> <span class="tag">{{ pick.score }}</span>
-      {% set number = pick.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
-      {% if pick.portfolio.link %}<a href="{{ pick.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
-    </li>
-    {% endfor %}
-  </ol>
-  {% else %}<p class="muted">없음</p>{% endif %}
-</section>
-
-{% if detail.attachments %}
-<section class="card">
-  <header class="card-head"><h2>첨부</h2><span class="card-meta">{{ detail.attachments | length }}개</span></header>
-  <ul class="list">{% for name, error in detail.attachments %}<li>{{ name }}{% if error %}<p class="sub">{{ error }}</p>{% endif %}</li>{% endfor %}</ul>
-</section>
-{% endif %}
-
-<section class="card timeline">
-  <details>
-    <summary>기록 {{ detail.timeline | length }}개</summary>
-    <ol>
-      {% for entry in detail.timeline %}
-      <li><span class="muted">{{ entry.created_at.strftime('%m-%d %H:%M') }}</span> {{ entry.action }}{% if entry.to_status %} · {{ status_labels.get(entry.from_status, entry.from_status or '') }} → {{ status_labels.get(entry.to_status, entry.to_status) }}{% endif %} <span class="muted">{{ entry.user_email or entry.actor }}</span></li>
-      {% endfor %}
-    </ol>
-  </details>
-</section>
-
-{# 요구 · 근거 경로는 맨 아래(사용자, ADR-089 덧붙임): 결재에 필요한 정보가 먼저 보이게.
-   기록처럼 접어 둔다(사용자, ADR-108) #}
-<section class="card fold">
-  <details>
-  <summary>요구 {{ detail.requirements | length }}개</summary>
-  {% if detail.requirements %}
-  <table class="table">
-    <thead><tr><th scope="col">종류</th><th scope="col">값</th><th scope="col">근거</th></tr></thead>
-    <tbody>
-    {% for req in detail.requirements %}
-      <tr>
-        <td>{{ kind_labels.get(req.kind, req.kind) }}</td>
-        <td>{{ req.value }}</td>
-        <td><details><summary>{{ req.where }}</summary><p class="quote">{{ req.quote }}</p></details></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}<p class="muted">없음</p>{% endif %}
-  </details>
-</section>
-
-<section class="card fold">
-  <details>
-  <summary>근거 경로 {{ detail.ontology_paths | length }}개</summary>
-  {% if detail.ontology_paths %}
-  <ol class="list">
-    {% for path in detail.ontology_paths %}
-    {% set fact = knowledge.fact(path.fact_id) %}
-    <li>
-      <div class="path">
-        <strong>{{ path.requirement_term }}</strong>
-        <span class="arrow">→</span> {{ path.concepts | join(" → ") }}
-        <span class="arrow">→</span> <span class="tag mono fact-chip">{{ path.fact_id }}</span>
-        <span class="tag">{{ path.kind }} {{ path.weight }}</span>
+      {% else %}
+      <div class="proposal-text">
+        {% for para in paras %}
+        {% if para.heading %}<h3>{{ para.numbered_heading }}</h3>{% endif %}
+        <p>{{ para.text }}</p>
+        {% endfor %}
       </div>
-      {% if fact %}<p class="sub">{{ fact.text }}</p>{% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% else %}<p class="muted">없음</p>{% endif %}
-  </details>
-</section>
+      {% endif %}
+      {% else %}<p class="muted">아직 없음</p>{% endif %}
+    </div>
+
+    {# 포트폴리오: 목록 전체를 보이고 추천된 것(AI · 사람 · 기술 기준)은 먼저 · 골라 둔다. "고른 포트폴리오로
+       초안"은 이것으로 제안서를 다시 쓴다(ADR-130). #}
+    {% set suggested_label = '직접 고름' if chosen_by_person else ('AI 추천' if ai_choice is not none else '기술 기준') %}
+    <div class="portfolio-block">
+      <header class="card-head"><h2>포트폴리오 선택</h2>{% if ai_choice is not none or picks %}<span class="card-meta"><span class="tag">{{ suggested_label }}</span></span>{% endif %}</header>
+      {% if can_decide and portfolio_options %}
+      <div class="portfolio-grid">
+        {% for option in portfolio_options %}
+        <label class="portfolio-tile"><input form="decision-form" type="checkbox" name="portfolio" value="{{ option.portfolio.id }}" {% if option.suggested %}checked{% endif %}>
+          <span class="portfolio-name">{{ option.portfolio.title }}</span>
+          {% if option.suggested %}<span class="tag">{{ suggested_label }}</span>{% endif %}
+          {% if not option.number %}<span class="muted">(이 사이트 번호 없음)</span>{% endif %}
+        </label>
+        {% endfor %}
+      </div>
+      {% if can_request %}
+      <div class="button-row">
+        <button form="decision-form" class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">고른 포트폴리오로 초안 {% if job.status == 'DRAFTED' %}다시 만들기{% else %}만들기{% endif %}</button>
+        <span class="muted">체크한 포트폴리오를 바탕으로 제안서를 쓴다(AI가 다시 고르지 않는다).</span>
+      </div>
+      {% endif %}
+      {% elif not can_decide %}
+      {% set shown = ai_choice if ai_choice is not none else picks %}
+      {% if shown %}<ul class="list">{% for item in shown %}<li>{{ item.portfolio.title }}</li>{% endfor %}</ul>{% else %}<p class="muted">없음</p>{% endif %}
+      {% else %}<p class="muted">포트폴리오 목록이 없다(data/portfolios.yaml).</p>{% endif %}
+      {% if ai_choice %}
+      <details class="cited">
+        <summary>{% if chosen_by_person %}고른 포트폴리오{% else %}AI가 고른 이유{% endif %} {{ ai_choice | length }}개</summary>
+        <ol class="list">
+          {% for chosen in ai_choice %}
+          <li><div class="path"><strong>{{ chosen.portfolio.title }}</strong>
+            {% set number = chosen.site_number(job.site) %}{% if number %}<span class="tag">번호 {{ number }}</span>{% endif %}
+            {% if chosen.portfolio.link %}<a href="{{ chosen.portfolio.link }}" target="_blank" rel="noreferrer noopener">링크</a>{% endif %}</div>
+            <p class="sub">{{ chosen.reason }}</p>
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% elif ai_choice is not none %}<p class="muted">AI가 이 공고에 맞는 포트폴리오를 고르지 않았다.</p>
+      {% elif picks %}<p class="muted">기술 사실이 이어지는 정도로만 고른 후보다. 초안을 만들면 AI가 공고와 포트폴리오 설명을 보고 다시 고른다.</p>{% endif %}
+    </div>
+
+    {% if can_decide and detail.proposal %}
+    <label class="check"><input form="decision-form" type="checkbox" name="ai_reviewed" value="true"> AI 초안을 직접 검토 · 수정함</label>
+    {% endif %}
+  </section>
 </div>
+</div>
+
 {% endblock %}

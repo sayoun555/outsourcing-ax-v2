@@ -68,3 +68,8 @@ document.addEventListener("change", (event) => {
   }, { rootMargin: "200px" });
   observer.observe(more);
 })();
+
+// 넓은 화면에서는 접는 칸(data-open-wide)을 펼쳐 둔다. 휴대폰은 접힌 채로 둔다(결재함 필터, ADR-130).
+document.querySelectorAll("[data-open-wide]").forEach((element) => {
+  if (window.matchMedia("(min-width: 901px)").matches) element.open = true;
+});

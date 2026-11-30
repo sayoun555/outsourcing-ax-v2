@@ -251,7 +251,7 @@ def test_detail_shows_requirements_evidence_paths_scores_and_proposal(
     assert "자동 초안 꺼짐" in html
     assert "예약 API를 납품했습니다." in html and 'class="tag mono fact-chip"' in html
     assert "비슷한 경험이 있나요?" in html
-    assert "1,500만원" in html and "평점 4.8(12) · 인증" in html
+    assert "1,500만원" in html and "4.8 (12)" in html and "<span>인증</span>" in html
     assert "D-7" in html
     # 요구 · 근거 경로는 기록처럼 접혀 있다(ADR-108)
     assert "<summary>요구 1개</summary>" in html and "<summary>근거 경로 1개</summary>" in html
@@ -329,10 +329,19 @@ def test_job_page_shows_site_info_and_full_body_before_ai_results(
     page = client(engine, settings).get(f"/jobs/{job_id}").text
 
     assert 'href="https://www.wishket.com/project/159858/"' in page
-    assert "위시켓에서 보기" in page
+    assert "위시켓 원문" in page
     assert body.splitlines()[-1].strip() in page  # 본문을 자르지 않는다
     assert "GTFS 경험이 있나요?" in page and "500자 이내" in page
-    assert page.index("사이트 정보") < page.index("공고 본문") < page.index("적합도")
+    # v1 지원 화면 배치(ADR-130): 왼쪽 칸에 제목 · AI 요약 · 금액 · 기간 · 본문, 오른쪽 칸에 제안서.
+    order = [
+        'class="posting-title"',
+        'class="ai-box"',
+        "예상 금액",
+        "프로젝트 내용",
+        "<h2>제안서</h2>",
+    ]
+    positions = [page.index(mark) for mark in order]
+    assert positions == sorted(positions)
     assert "<h3>배경</h3>" in page  # 양식 표시를 제목으로 보인다(ADR-108)
 
 
@@ -352,6 +361,12 @@ def test_inbox_row_links_to_the_original_listing(engine: Engine, settings: Setti
 
 
 # 추천 포트폴리오: AI 선택(ADR-101)
+
+
+def portfolio_block(page: str) -> str:
+    """오른쪽 지원 폼의 "포트폴리오 선택" 칸(v1 배치, ADR-130)."""
+    block = page[page.index("<h2>포트폴리오 선택</h2>") :]
+    return block[: block.index("</section>")]
 
 
 def test_job_page_shows_the_ai_choice_with_reasons_and_offers_it_in_the_decision_form(
@@ -375,15 +390,13 @@ def test_job_page_shows_the_ai_choice_with_reasons_and_offers_it_in_the_decision
 
     page = client(engine, settings).get(f"/jobs/{job_id}").text
 
-    card = page[page.index("<h2>추천 포트폴리오</h2>") :]
-    assert "AI 선택" in card[: card.index("</header>")]
-    assert "브랜드 화면을 &lt;디자인&gt;한 경험이 맞는다." in card  # 모델 글은 이스케이프
-    assert "번호 222" in card
+    block = portfolio_block(page)
+    assert "AI 추천" in block[: block.index("</header>")]
+    assert "브랜드 화면을 &lt;디자인&gt;한 경험이 맞는다." in block  # 모델 글은 이스케이프
+    assert "번호 222" in block
     assert "지운 포트폴리오" not in page  # 목록에 없는 포트폴리오는 보이지도 고르지도 않는다
     # 결재 폼은 AI가 고른 차례대로 고른다(자동 지원이 이 값을 낸다).
-    form = page[page.index("data-decision-form") :]
-    form = form[: form.index("</form>")]
-    assert form.index('value="design-site"') < form.index('value="booking-web"')
+    assert block.index('value="design-site"') < block.index('value="booking-web"')
 
 
 def test_the_decision_form_offers_every_portfolio_with_the_ai_choice_checked_first(
@@ -406,14 +419,17 @@ def test_the_decision_form_offers_every_portfolio_with_the_ai_choice_checked_fir
 
     page = client(engine, settings).get(f"/jobs/{job_id}").text
 
-    form = page[page.index("data-decision-form") :]
-    form = form[: form.index("</form>")]
-    assert form.index('value="design-site"') < form.index('value="booking-web"')
-    assert 'value="design-site" checked' in form
-    assert 'value="booking-web" >' in form and 'value="free-only" >' in form  # 고르지 않은 채
-    assert "이 사이트 번호 없음" in form  # 위시켓 공고에 프리모아 번호만 있는 것
-    assert 'name="portfolio_by" value="person"' in form
-    assert f'formaction="/jobs/{job_id}/draft-request"' in form
+    block = portfolio_block(page)
+    assert block.index('value="design-site"') < block.index('value="booking-web"')
+    # 칸들은 form="decision-form"으로 결재 폼에 붙는다(v1 배치, ADR-130).
+    assert (
+        'form="decision-form" type="checkbox" name="portfolio" value="design-site" checked' in block
+    )
+    assert 'value="booking-web" >' in block and 'value="free-only" >' in block  # 고르지 않은 채
+    assert "이 사이트 번호 없음" in block  # 위시켓 공고에 프리모아 번호만 있는 것
+    decision = page[page.index('<form id="decision-form"') :]
+    assert 'name="portfolio_by" value="person"' in decision[: decision.index("</form>")]
+    assert f'formaction="/jobs/{job_id}/draft-request"' in block
 
 
 def test_job_page_without_ai_choice_keeps_the_rule_based_list(
@@ -427,10 +443,9 @@ def test_job_page_without_ai_choice_keeps_the_rule_based_list(
 
     page = client(engine, settings).get(f"/jobs/{job_id}").text
 
-    card = page[page.index("<h2>추천 포트폴리오</h2>") :]
-    card = card[: card.index("</section>")]
-    assert "AI 선택" not in card
-    assert "병원 예약 웹" in card and "번호 111" in card
+    block = portfolio_block(page)
+    assert "AI 추천" not in block and "기술 기준" in block
+    assert 'value="booking-web" checked' in block and "병원 예약 웹" in block
 
 
 # 지원 중(ADR-118): 사용자 "결재함에 지원중 칸도 만들어야 할 듯"

@@ -547,3 +547,74 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
   .job-card { flex-direction: column; gap: 8px; }
   .job-card-side { align-items: flex-start; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 8px; }
 }
+.filter-more > summary { margin-top: 14px; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+@media (min-width: 901px) { .filter-more > summary { display: none; } }
+@media (max-width: 900px) {
+  .state-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .state-chips .chip { flex: none; }
+  .filter-card { padding: 12px 14px; }
+}
+
+/* 공고 화면: v1 지원 화면의 배치(ADR-130). 왼쪽 공고 · 오른쪽 지원 폼, 넓은 화면은 칸마다 따로 스크롤. */
+.apply-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.apply-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (min-width: 1101px) {
+  .apply-layout { height: calc(100vh - 56px - 48px); }
+  .apply-col { height: 100%; overflow-y: auto; scrollbar-width: thin; padding: 0 4px 24px 0; }
+}
+.back-pill { align-self: flex-start; padding: 4px 12px; font-size: 13px; color: var(--text-secondary); text-decoration: none; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-1); }
+.back-pill:hover { color: var(--text-primary); border-color: var(--axis); }
+.posting-card { display: flex; flex-direction: column; gap: 14px; }
+.posting-card .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.badge-note { font-size: 13px; color: var(--text-secondary); }
+.posting-title { font-size: 20px; line-height: 1.4; }
+.ai-box { padding: 12px 14px; background: var(--page); border-radius: var(--radius-md, 12px); font-size: 14px; }
+.ai-box p { margin: 0 0 8px; }
+.ai-box-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--accent-strong); font-weight: 600; }
+.posting-links { margin-top: -4px; }
+.info-box { padding: 12px 14px; border: 1px solid var(--rule); border-radius: var(--radius-md, 12px); }
+.info-box h2 { font-size: 14px; margin-bottom: 8px; }
+.mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.mini-stats div, .cond-grid div { display: flex; flex-direction: column; gap: 2px; }
+.mini-stats span, .cond-grid dt { font-size: 12px; color: var(--text-muted); }
+.mini-stats strong { font-size: 15px; }
+.cond-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.cond-grid dd { margin: 0; font-size: 14px; }
+.price-row { display: flex; gap: 32px; padding: 10px 0; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.price-row div { display: flex; flex-direction: column; gap: 2px; }
+.price-row span { font-size: 12px; color: var(--text-muted); }
+.price-row strong { font-size: 16px; }
+.price-row .price { color: var(--accent-strong); }
+.bar-head { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 6px 0 0; }
+.bar-head::before { content: ""; width: 4px; height: 16px; border-radius: 2px; background: var(--accent-strong); }
+.apply-form-card { display: flex; flex-direction: column; gap: 20px; }
+.two-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.two-fields input { width: 100%; }
+.proposal-block .card-head, .portfolio-block .card-head { margin-bottom: 8px; }
+.draft-request { margin-bottom: 8px; }
+.portfolio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.portfolio-tile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--radius-md, 12px); font-size: 13px; cursor: pointer; background: var(--surface-1); }
+.portfolio-tile:has(input:checked) { border-color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent-strong); }
+.portfolio-name { font-weight: 700; }
+.button.danger { color: var(--accent-strong); border-color: var(--accent-strong); }
+/* 결정 단추: 아주 넓으면 v1처럼 화면 오른쪽 위에 떠 있고, 그보다 좁으면 오른쪽 칸 위에 붙어 따라온다. */
+.float-actions { display: flex; gap: 8px; z-index: 5; }
+@media (min-width: 1440px) {
+  .float-actions { position: fixed; top: 80px; right: 16px; flex-direction: column; width: 96px; }
+  .float-actions .button { width: 100%; }
+}
+@media (min-width: 1101px) and (max-width: 1439px) {
+  .float-actions { position: sticky; top: 0; padding: 8px 0; background: var(--page); justify-content: flex-end; }
+}
+@media (max-width: 1100px) {
+  .apply-layout { grid-template-columns: minmax(0, 1fr); }
+  .float-actions { position: sticky; bottom: 0; order: 99; padding: 10px 0; background: var(--page); }
+  .float-actions .button { flex: 1; }
+}
+@media (max-width: 720px), (display-mode: standalone) {
+  .float-actions { position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); padding: 8px 12px; border-top: 1px solid var(--rule); }
+  .apply-layout.with-float { padding-bottom: 64px; }
+  .two-fields, .cond-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.apply-form-card .muted, .apply-form-card p.muted { font-size: 13px; line-height: 1.6; }
+@media (max-width: 720px), (display-mode: standalone) { .back-pill { display: none; } } /* 앱 바에 뒤로 단추가 있다 */

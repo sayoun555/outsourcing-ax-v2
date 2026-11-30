@@ -13,8 +13,11 @@
     <section class="card filter-card">
       <header class="filter-head"><h2>필터</h2>{% if f.active or f.sort %}<a href="?tab={{ listing.tab }}">초기화</a>{% endif %}</header>
       <div class="filter-group"><h3>상태</h3>
-        <div class="chips">{% for key, (label, members) in tabs.items() %}<a class="chip" href="?{{ f.query(tab=key) }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>{% endfor %}</div>
+        <div class="chips state-chips">{% for key, (label, members) in tabs.items() %}<a class="chip" href="?{{ f.query(tab=key) }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>{% endfor %}</div>
       </div>
+      {# 넓은 화면은 늘 펼친다(forms.js). 휴대폰은 접어 두어 카드 목록이 첫 화면에 보이게 한다. #}
+      <details class="filter-more" data-open-wide>
+      <summary>필터 · 정렬{% if f.active or f.sort %} · 적용 중{% endif %}</summary>
       <div class="filter-group"><h3>플랫폼</h3>
         <div class="chips">
           <a class="chip" href="?{{ f.query(tab=listing.tab, site='all') }}" {% if f.site == 'all' %}aria-current="true"{% endif %}>전체</a>
@@ -44,6 +47,7 @@
         </div>
       </div>
       {% endif %}
+      </details>
     </section>
   </aside>
 
