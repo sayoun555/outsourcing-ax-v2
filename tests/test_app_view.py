@@ -71,7 +71,7 @@ def test_inbox_cells_do_not_reuse_other_class_names() -> None:
     """`.meta`는 정의 목록(격자)용이다. 결재함 칸에 같은 이름을 쓰면 데스크톱 표가 깨진다."""
     template = (STATIC.parent / "templates" / "inbox.html").read_text(encoding="utf-8")
     assert 'class="meta"' not in template and "num meta" not in template
-    assert "cell-meta" in template
+    assert "job-card-meta" in template  # 카드 목록(v1 배치, ADR-130)
 
 
 def test_back_uses_history_inside_the_site_only() -> None:

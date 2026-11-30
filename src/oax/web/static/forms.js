@@ -40,3 +40,31 @@ document.addEventListener("change", (event) => {
   if (select.form.requestSubmit) select.form.requestSubmit();
   else select.form.submit();
 });
+
+// 결재함 카드 목록: 아래 "더 보기"가 보이면 다음 쪽을 불러와 이어 붙인다(v1처럼, ADR-130).
+// 자바스크립트가 없으면 "더 보기"는 그냥 다음 쪽 링크다.
+(() => {
+  const list = document.querySelector("[data-job-cards]");
+  let more = document.querySelector("[data-more]");
+  if (!list || !more || !("IntersectionObserver" in window)) return;
+  let loading = false;
+  const observer = new IntersectionObserver(async (entries) => {
+    if (!entries.some((entry) => entry.isIntersecting) || loading || !more) return;
+    loading = true;
+    try {
+      const response = await fetch(more.href, { headers: { "X-Requested-With": "fetch" } });
+      if (!response.ok) throw new Error(String(response.status));
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      page.querySelectorAll("[data-job-card]").forEach((card) => list.appendChild(document.importNode(card, true)));
+      const next = page.querySelector("[data-more]");
+      const end = page.querySelector(".list-end");
+      if (next) { more.href = next.href; more.textContent = next.textContent; }
+      else { observer.disconnect(); more.replaceWith(end ? document.importNode(end, true) : document.createElement("span")); more = null; }
+    } catch (error) {
+      observer.disconnect(); // 실패하면 링크를 눌러 다음 쪽으로 간다
+    } finally {
+      loading = false;
+    }
+  }, { rootMargin: "200px" });
+  observer.observe(more);
+})();

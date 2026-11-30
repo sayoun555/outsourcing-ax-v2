@@ -24,6 +24,7 @@ from oax.application.decisions import (
     retry_job,
 )
 from oax.application.intake import register_job
+from oax.application.pipeline_steps import requested_template
 from oax.application.templates import TemplateStore
 from oax.domain.job import JobStatus, Site
 from oax.domain.registration import (
@@ -70,15 +71,25 @@ def draft_request(
     request: Request,
     job_id: int,
     version: Annotated[int, Form()],
-    template: Annotated[str, Form()],
+    template: Annotated[str | None, Form()] = None,
+    portfolio: Annotated[list[str] | None, Form()] = None,
+    portfolio_by: Annotated[str | None, Form()] = None,
 ) -> Response:
+    """초안 요청 · 다시 만들기. 결재 폼의 "고른 포트폴리오로 초안" 단추는 템플릿 없이 오고
+    (지난번 템플릿을 쓴다) 고른 포트폴리오를 함께 보낸다(portfolio_by=person, ADR-130)."""
     settings: Settings = request.app.state.settings
     store = TemplateStore(settings.templates_dir)
+    chosen = (portfolio or []) if portfolio_by == "person" else None
     return _act(
         request,
         job_id,
         lambda session: request_draft(
-            session, job_id, version=version, template=template, templates=store
+            session,
+            job_id,
+            version=version,
+            template=template or requested_template(session, job_id, settings.default_template),
+            templates=store,
+            portfolio_ids=chosen,
         ),
     )
 

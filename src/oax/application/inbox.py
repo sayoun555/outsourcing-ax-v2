@@ -147,6 +147,10 @@ class InboxRow:
     """우리가 공고를 넣은 날(한국 시각). 최근 등록순이 이 순서다."""
     apply_state: str | None = None
     """지원 상태(APPLY 공고만): "제출 전" · "지원 실패" · "제출됨 · 결과 대기" · 결과 이름."""
+    period_text: str | None = None
+    """사이트에 적힌 기간 글 그대로(카드에 보인다, ADR-130)."""
+    skills: tuple[str, ...] = ()
+    """사이트가 붙인 기술(카드에 넷까지 보인다, ADR-130)."""
     """사이트 원문 주소(수집한 공고). 결재함에서 바로 연다."""
 
 
@@ -244,6 +248,7 @@ class InboxPage:
     """거르기 전 이 탭의 공고 수."""
     categories: tuple[str, ...] = ()
     """이 탭에 있는 분야(거르기 선택지)."""
+    page_size: int = PAGE_SIZE
 
 
 def load_inbox(
@@ -301,6 +306,8 @@ def load_inbox(
             price_text=_text(_meta(job).get("price_text")),
             registered_on=_local_date(job.created_at),
             apply_state=apply_states.get(job.id),
+            period_text=_text(_meta(job).get("period_text")),
+            skills=_skills(job),
         )
         for job in jobs
     )
@@ -346,6 +353,13 @@ def _local_date(moment: datetime | None) -> date | None:
 
 def _meta(job: Job) -> Mapping[str, Any]:
     return job.source_meta if isinstance(job.source_meta, dict) else {}
+
+
+def _skills(job: Job) -> tuple[str, ...]:
+    values = _meta(job).get("skills")
+    if not isinstance(values, list):
+        return ()
+    return tuple(value.strip() for value in values if isinstance(value, str) and value.strip())
 
 
 def _category(job: Job) -> str | None:

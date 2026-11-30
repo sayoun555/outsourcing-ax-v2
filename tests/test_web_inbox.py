@@ -125,7 +125,7 @@ def test_tabs_show_counts_rows_deadlines_and_urgent_flags(
     assert "쇼핑몰" in drafted and "예약 웹" not in drafted
     assert "D-2" in approval and "급함" in approval
     assert "요약 글" in approval
-    assert ">80<" in approval and ">65<" in approval
+    assert "적합도 80" in approval  # 카드 배지(v1 배치, ADR-130)
     assert "claude 호출 시간 초과" in failed
     assert "공고 본문 3" in failed  # 제목 없는 공고는 본문 첫 줄
 
@@ -140,17 +140,19 @@ def test_pages_of_twenty_and_out_of_range_page_is_clamped(
     first = client(engine, settings).get("/inbox").text
     last = client(engine, settings).get("/inbox?page=999").text
 
-    assert first.count('class="job-link"') == PAGE_SIZE
-    assert "1 / 2" in first
-    assert last.count('class="job-link"') == 5
-    assert "2 / 2" in last
+    card = '<article class="job-card"'
+    assert first.count(card) == PAGE_SIZE
+    # 내리면 이어 불러오는 다음 쪽(ADR-130)
+    assert f"더 보기 ({PAGE_SIZE} / {PAGE_SIZE + 5})" in first
+    assert last.count(card) == 5
+    assert f"총 {PAGE_SIZE + 5}건" in last and "data-more" not in last
 
 
 def test_empty_tab_and_unknown_tab(engine: Engine, settings: Settings) -> None:
     response = client(engine, settings).get("/inbox?tab=nope")
 
     assert response.status_code == 200
-    assert "이 탭에 공고가 없다" in response.text
+    assert "이 상태에 공고가 없다" in response.text
 
 
 # 상세
@@ -382,6 +384,36 @@ def test_job_page_shows_the_ai_choice_with_reasons_and_offers_it_in_the_decision
     form = page[page.index("data-decision-form") :]
     form = form[: form.index("</form>")]
     assert form.index('value="design-site"') < form.index('value="booking-web"')
+
+
+def test_the_decision_form_offers_every_portfolio_with_the_ai_choice_checked_first(
+    engine: Engine, settings: Settings
+) -> None:
+    """사용자: "AI가 우선 추천하되 사람도 포트폴리오 고르게 해 줘, 지금은 AI 추천만 건들 수
+    있어"(ADR-130). 목록 전체를 보이고 AI가 고른 것은 먼저 · 골라 둔다."""
+    catalog = PortfolioCatalog(
+        (
+            Portfolio("booking-web", "병원 예약 웹", None, {Site.WISHKET: "111"}, ("booking-api",)),
+            Portfolio("design-site", "디자인 포트폴리오", None, {Site.WISHKET: "222"}, ("x",)),
+            Portfolio("free-only", "프리모아 전용", None, {Site.FREEMOA: "9"}, ("x",)),
+        )
+    )
+    settings.portfolios_path.write_text(portfolios_yaml_text(catalog), encoding="utf-8")
+    job_id = seed_detail(engine)
+    with Session(engine) as session, session.begin():
+        proposal = session.scalars(select(Proposal)).one()
+        proposal.portfolio_choice = [{"portfolio_id": "design-site", "reason": "맞는다."}]
+
+    page = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    form = page[page.index("data-decision-form") :]
+    form = form[: form.index("</form>")]
+    assert form.index('value="design-site"') < form.index('value="booking-web"')
+    assert 'value="design-site" checked' in form
+    assert 'value="booking-web" >' in form and 'value="free-only" >' in form  # 고르지 않은 채
+    assert "이 사이트 번호 없음" in form  # 위시켓 공고에 프리모아 번호만 있는 것
+    assert 'name="portfolio_by" value="person"' in form
+    assert f'formaction="/jobs/{job_id}/draft-request"' in form
 
 
 def test_job_page_without_ai_choice_keeps_the_rule_based_list(

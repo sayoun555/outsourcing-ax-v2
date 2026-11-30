@@ -2,111 +2,103 @@
 {% block title %}결재함{% endblock %}
 {% block content %}
 {% set f = listing.filters %}
-<div class="page-head">
-  <h1>결재함</h1>
-  <div class="button-row">
-    {% for site in collect_sites %}
-    <form method="post" action="/collect"><input type="hidden" name="site" value="{{ site }}">
-      <button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>{{ site_labels[site] }} 지금 수집</button></form>
-    {% endfor %}
-    <form method="post" action="/process"><button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>지금 처리</button></form>
-    <a class="button primary" href="/jobs/new">공고 등록</a>
+{# v1 프로젝트 리스트의 배치(ADR-130): 왼쪽 검색 · 필터, 오른쪽 카드 목록(아래로 내리면 이어서 불러온다). #}
+<div class="list-layout">
+  <aside class="filter-side" aria-label="거르기">
+    <form class="side-search" method="get" action="/inbox" role="search">
+      <input type="hidden" name="tab" value="{{ listing.tab }}">
+      {% for name in ['site', 'price', 'period', 'category', 'sort'] %}{% set value = f | attr(name) %}{% if value not in ['', 'all'] %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+      <input type="text" name="q" value="{{ f.q }}" placeholder="공고 검색 (제목 · 본문 · 기술)" maxlength="100" aria-label="검색">
+    </form>
+    <section class="card filter-card">
+      <header class="filter-head"><h2>필터</h2>{% if f.active or f.sort %}<a href="?tab={{ listing.tab }}">초기화</a>{% endif %}</header>
+      <div class="filter-group"><h3>상태</h3>
+        <div class="chips">{% for key, (label, members) in tabs.items() %}<a class="chip" href="?{{ f.query(tab=key) }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>{% endfor %}</div>
+      </div>
+      <div class="filter-group"><h3>플랫폼</h3>
+        <div class="chips">
+          <a class="chip" href="?{{ f.query(tab=listing.tab, site='all') }}" {% if f.site == 'all' %}aria-current="true"{% endif %}>전체</a>
+          {% for key in ['wishket', 'freemoa'] %}<a class="chip" href="?{{ f.query(tab=listing.tab, site=key) }}" {% if f.site == key %}aria-current="true"{% endif %}>{{ site_labels[key] }}</a>{% endfor %}
+        </div>
+      </div>
+      <div class="filter-group"><h3>정렬</h3>
+        <div class="chips">{% for key, label in sorts.items() %}<a class="chip" href="?{{ f.query(tab=listing.tab, sort=key) }}" {% if listing.sort == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
+      </div>
+      <div class="filter-group"><h3>금액</h3>
+        <div class="chips">
+          <a class="chip" href="?{{ f.query(tab=listing.tab, price='all') }}" {% if f.price == 'all' %}aria-current="true"{% endif %}>전체</a>
+          {% for key, (label, low, high) in price_ranges.items() %}<a class="chip" href="?{{ f.query(tab=listing.tab, price=key) }}" {% if f.price == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+        </div>
+      </div>
+      <div class="filter-group"><h3>기간</h3>
+        <div class="chips">
+          <a class="chip" href="?{{ f.query(tab=listing.tab, period='all') }}" {% if f.period == 'all' %}aria-current="true"{% endif %}>전체</a>
+          {% for key, (label, low, high) in period_ranges.items() %}<a class="chip" href="?{{ f.query(tab=listing.tab, period=key) }}" {% if f.period == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+        </div>
+      </div>
+      {% if listing.categories %}
+      <div class="filter-group"><h3>분야</h3>
+        <div class="chips">
+          <a class="chip" href="?{{ f.query(tab=listing.tab, category='all') }}" {% if f.category == 'all' %}aria-current="true"{% endif %}>전체</a>
+          {% for name in listing.categories %}<a class="chip" href="?{{ f.query(tab=listing.tab, category=name) }}" {% if f.category == name %}aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </section>
+  </aside>
+
+  <div class="list-main">
+    <div class="list-head">
+      <h1>결재함 <span class="list-count">{{ listing.total }}건{% if f.active %} / {{ listing.tab_total }}건{% endif %}</span></h1>
+      <div class="button-row">
+        {% for site in collect_sites %}
+        <form method="post" action="/collect"><input type="hidden" name="site" value="{{ site }}">
+          <button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>{{ site_labels[site] }} 지금 수집</button></form>
+        {% endfor %}
+        <form method="post" action="/process"><button class="button" type="submit" {% if run_jobs.running %}disabled{% endif %}>지금 처리</button></form>
+        <a class="button primary" href="/jobs/new">공고 등록</a>
+      </div>
+    </div>
+    {% if run_jobs.running %}<p class="notice">{{ run_jobs.running }} 진행 중. 끝나면 새로고침한다.</p>
+    {% elif run_jobs.last %}<p class="notice">{{ run_jobs.last }}</p>{% endif %}
+    {% if not collect_sites %}<p class="muted">수집이 꺼져 있어 "지금 수집" 단추가 없다(.env의 OAX_COLLECT_ENABLED).</p>{% endif %}
+
+    {% if not listing.rows %}
+    <div class="list-empty">
+      <p>{% if f.active %}거르기에 맞는 공고가 없다.{% else %}이 상태에 공고가 없다.{% endif %}</p>
+      {% if f.active %}<a href="?tab={{ listing.tab }}">필터 초기화</a>{% endif %}
+    </div>
+    {% else %}
+    <div class="job-cards" data-job-cards>
+      {% for row in listing.rows %}
+      <article class="job-card" data-job-card>
+        <div class="job-card-main">
+          <div class="badges">
+            <span class="tag">{{ site_labels.get(row.site, row.site) }}</span>
+            <span class="tag">{% if row.id in applying_now %}자동 지원 중{% elif row.apply_state %}{{ row.apply_state }}{% else %}{{ status_labels.get(row.status, row.status) }}{% endif %}</span>
+            {% if row.urgent %}<span class="tag strong">급함</span>{% endif %}
+            {% if row.days_left is not none %}<span class="tag">{% if row.days_left >= 0 %}마감 D-{{ row.days_left }}{% else %}마감 지남{% endif %}</span>{% endif %}
+            {% if row.ontology_score is not none %}<span class="tag">적합도 {{ row.ontology_score | round | int }}</span>{% endif %}
+          </div>
+          <a class="job-card-title" href="/jobs/{{ row.id }}">{{ row.title }}</a>
+          {% if row.failure_reason %}<p class="job-card-note warn">{{ row.failure_reason }}</p>
+          {% elif row.summary %}<p class="job-card-note">{{ row.summary }}</p>{% endif %}
+          {% if row.skills %}<div class="chips job-card-skills">{% for skill in row.skills[:4] %}<span class="tag">{{ skill }}</span>{% endfor %}{% if row.skills | length > 4 %}<span class="muted">+{{ row.skills | length - 4 }}</span>{% endif %}</div>{% endif %}
+        </div>
+        <div class="job-card-side">
+          <strong class="job-card-price">{% if row.budget_won is not none %}{{ row.budget_won | won }}{% elif row.price_text %}{{ row.price_text }}{% else %}금액 미정{% endif %}</strong>
+          <span class="job-card-meta">{% if row.period_text %}{{ row.period_text }} · {% endif %}{% if row.registered_on %}{{ row.registered_on.strftime('%m.%d') }} 등록{% endif %}</span>
+          {% if row.url %}<a class="row-link" href="{{ row.url }}" target="_blank" rel="noreferrer noopener">원문 ↗</a>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% if listing.page < listing.page_count %}
+    <a class="list-more" href="?{{ f.query(tab=listing.tab, page=listing.page + 1) }}" data-more>더 보기 ({{ listing.page * listing.page_size }} / {{ listing.total }})</a>
+    {% else %}
+    <p class="list-end muted">총 {{ listing.total }}건</p>
+    {% endif %}
+    {% endif %}
   </div>
 </div>
-{% if run_jobs.running %}<p class="notice">{{ run_jobs.running }} 진행 중. 끝나면 새로고침한다.</p>
-{% elif run_jobs.last %}<p class="notice">{{ run_jobs.last }}</p>{% endif %}
-{% if not collect_sites %}<p class="muted">수집이 꺼져 있어 "지금 수집" 단추가 없다(.env의 OAX_COLLECT_ENABLED).</p>{% endif %}
-
-<nav class="toolbar" aria-label="탭">
-  <div class="seg">
-    {% for key, (label, members) in tabs.items() %}
-    <a href="?{{ f.query(tab=key) }}" {% if key == listing.tab %}aria-current="true"{% endif %}>{{ label }} {{ listing.tab_counts[key] }}</a>
-    {% endfor %}
-  </div>
-</nav>
-
-<form class="toolbar filters" method="get" action="/inbox" role="search" aria-label="거르기" data-auto-submit>
-  <input type="hidden" name="tab" value="{{ listing.tab }}">
-  <label class="field">사이트
-    <select name="site">
-      <option value="all" {% if f.site == 'all' %}selected{% endif %}>전체</option>
-      {% for key in ['wishket', 'freemoa'] %}<option value="{{ key }}" {% if f.site == key %}selected{% endif %}>{{ site_labels[key] }}</option>{% endfor %}
-    </select></label>
-  <label class="field">금액
-    <select name="price">
-      <option value="all">전체</option>
-      {% for key, (label, low, high) in price_ranges.items() %}<option value="{{ key }}" {% if f.price == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-  <label class="field">기간
-    <select name="period">
-      <option value="all">전체</option>
-      {% for key, (label, low, high) in period_ranges.items() %}<option value="{{ key }}" {% if f.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-  <label class="field">분야
-    <select name="category">
-      <option value="all">전체</option>
-      {% for name in listing.categories %}<option value="{{ name }}" {% if f.category == name %}selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select></label>
-  <label class="field">검색
-    <input type="text" name="q" value="{{ f.q }}" placeholder="제목 · 본문 · 기술" maxlength="100"></label>
-  <label class="field">정렬
-    <select name="sort">
-      {% for key, label in sorts.items() %}<option value="{{ key }}" {% if listing.sort == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-  <div class="button-row">
-    <button class="button" type="submit">거르기</button>
-    {% if f.active or f.sort %}<a class="button" href="?tab={{ listing.tab }}">초기화</a>{% endif %}
-  </div>
-</form>
-{% if f.active %}<p class="muted">{{ listing.tab_total }}건 중 {{ listing.total }}건</p>{% endif %}
-
-{% if not listing.rows %}
-<section class="card"><p class="muted">{% if f.active %}거르기에 맞는 공고가 없다.{% else %}이 탭에 공고가 없다.{% endif %}</p></section>
-{% else %}
-<section class="card flush">
-  <table class="table list-table">
-    {% set by = listing.sort %}
-    <thead>
-      <tr>
-        <th scope="col">공고</th>
-        <th scope="col">상태</th>
-        <th scope="col" class="num{% if by == 'price' %} sorted{% endif %}" {% if by == 'price' %}aria-sort="descending"{% endif %}>금액</th>
-        <th scope="col" class="num{% if by == 'deadline' %} sorted{% endif %}" {% if by == 'deadline' %}aria-sort="ascending"{% endif %}>마감</th>
-        <th scope="col" class="num{% if by == 'score' %} sorted{% endif %}" {% if by == 'score' %}aria-sort="descending"{% endif %}>적합도</th>
-        <th scope="col" class="num">v1 점수</th>
-        <th scope="col" class="num{% if by == 'latest' %} sorted{% endif %}" {% if by == 'latest' %}aria-sort="descending"{% endif %}>등록</th>
-      </tr>
-    </thead>
-    <tbody>
-    {% for row in listing.rows %}
-      <tr>
-        <td>
-          <div class="row-title">
-            <a class="job-link" href="/jobs/{{ row.id }}">{{ row.title }}</a>
-            <span class="tag">{{ site_labels.get(row.site, row.site) }}</span>
-            {% if row.url %}<a class="row-link" href="{{ row.url }}" target="_blank" rel="noreferrer noopener">원문 ↗</a>{% endif %}
-            {% if row.urgent %}<span class="tag strong">급함</span>{% endif %}
-          </div>
-          {% if row.summary %}<p class="row-note">{{ row.summary }}</p>{% endif %}
-          {% if row.failure_reason %}<p class="row-note">{{ row.failure_reason }}</p>{% endif %}
-        </td>
-        <td class="cell-meta" data-label="상태">{% if row.id in applying_now %}자동 지원 중{% elif row.apply_state %}{{ row.apply_state }}{% else %}{{ status_labels.get(row.status, row.status) }}{% endif %}</td>
-        <td class="num cell-meta{% if by == 'price' %} sorted{% endif %}" data-label="금액">{% if row.budget_won is not none %}{{ row.budget_won | won }}{% elif row.price_text %}{{ row.price_text }}{% else %}-{% endif %}</td>
-        <td class="num cell-meta{% if by == 'deadline' %} sorted{% endif %}" data-label="마감">{% if row.days_left is not none %}{% if row.days_left >= 0 %}D-{{ row.days_left }}{% else %}지남{% endif %}{% else %}-{% endif %}</td>
-        <td class="num cell-meta{% if by == 'score' %} sorted{% endif %}" data-label="적합도">{% if row.ontology_score is not none %}{{ row.ontology_score | round | int }}{% else %}-{% endif %}</td>
-        <td class="num cell-meta" data-label="v1">{% if row.v1_score is not none %}{{ row.v1_score | round | int }}{% else %}-{% endif %}</td>
-        <td class="num cell-meta{% if by == 'latest' %} sorted{% endif %}" data-label="등록">{% if row.registered_on %}{{ row.registered_on.strftime('%m.%d') }}{% else %}-{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% if listing.page_count > 1 %}
-<nav class="pager" aria-label="페이지">
-  {% if listing.page > 1 %}<a class="button" href="?{{ f.query(tab=listing.tab, page=listing.page - 1) }}">이전</a>{% endif %}
-  <span>{{ listing.page }} / {{ listing.page_count }}</span>
-  {% if listing.page < listing.page_count %}<a class="button" href="?{{ f.query(tab=listing.tab, page=listing.page + 1) }}">다음</a>{% endif %}
-</nav>
-{% endif %}
-{% endif %}
 {% endblock %}

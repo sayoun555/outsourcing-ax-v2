@@ -121,11 +121,19 @@
       <input type="hidden" name="proposal_id" value="{{ detail.proposal.id }}">
       <input type="hidden" name="proposal_version" value="{{ detail.proposal.version }}">
       {% endif %}
-      {# AI가 고른 것이 있으면 그 차례대로 고른다. 자동 지원은 여기서 고른 것을 낸다(ADR-101). #}
-      {% set offered = ai_choice if ai_choice is not none else picks %}
-      {% if offered %}
-      <fieldset><legend>포트폴리오{% if ai_choice is not none %} · AI 선택{% endif %}</legend>
-        {% for item in offered %}<label class="check"><input type="checkbox" name="portfolio" value="{{ item.portfolio.id }}" checked> {{ item.portfolio.title }}</label>{% endfor %}
+      {# 목록 전체를 보이고, 추천된 것(AI가 고른 것 · 사람이 고른 것 · 기술 기준)은 먼저 · 골라 둔다.
+         자동 지원은 여기서 고른 것을 내고, "고른 포트폴리오로 초안"은 이것으로 제안서를 다시 쓴다(ADR-101 · ADR-130). #}
+      {% if portfolio_options %}
+      {% set suggested_label = '직접 고름' if chosen_by_person else ('AI 추천' if ai_choice is not none else '기술 기준') %}
+      <fieldset><legend>포트폴리오</legend>
+        <input type="hidden" name="portfolio_by" value="person">
+        {% for option in portfolio_options %}<label class="check"><input type="checkbox" name="portfolio" value="{{ option.portfolio.id }}" {% if option.suggested %}checked{% endif %}> {{ option.portfolio.title }}{% if option.suggested %} <span class="tag">{{ suggested_label }}</span>{% endif %}{% if not option.number %} <span class="muted">(이 사이트 번호 없음)</span>{% endif %}</label>{% endfor %}
+        {% if can_request %}
+        <div class="button-row">
+          <button class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">고른 포트폴리오로 초안 {% if job.status == 'DRAFTED' %}다시 만들기{% else %}만들기{% endif %}</button>
+          <span class="muted">체크한 포트폴리오를 바탕으로 제안서를 쓴다(AI가 다시 고르지 않는다).</span>
+        </div>
+        {% endif %}
       </fieldset>
       {% endif %}
       <div class="button-row">
@@ -256,7 +264,7 @@
 
 <section class="card">
   {% set shown = ai_choice if ai_choice is not none else picks %}
-  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
+  <header class="card-head"><h2>추천 포트폴리오</h2><span class="card-meta">{% if chosen_by_person %}<span class="tag">직접 고름</span>{% elif ai_choice is not none %}<span class="tag">AI 선택</span>{% elif picks %}<span class="tag">기술 기준</span>{% endif %} {{ shown | length }}개</span></header>
   {% if ai_choice %}
   <ol class="list">
     {% for chosen in ai_choice %}

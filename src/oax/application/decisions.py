@@ -93,15 +93,26 @@ def _move(
 
 
 def request_draft(
-    session: Session, job_id: int, *, version: int, template: str, templates: TemplateStore
+    session: Session,
+    job_id: int,
+    *,
+    version: int,
+    template: str,
+    templates: TemplateStore,
+    portfolio_ids: Sequence[str] | None = None,
 ) -> None:
-    """초안을 요청한다. 고른 템플릿은 있어야 하고, 파이프라인이 감사 로그에서 읽어 쓴다."""
+    """초안을 요청한다. 고른 템플릿은 있어야 하고, 파이프라인이 감사 로그에서 읽어 쓴다.
+    portfolio_ids가 있으면 사람이 고른 포트폴리오로 쓴다(AI가 고르지 않는다, ADR-130). 빈 목록은
+    "붙이지 않는다"이고, None은 "AI가 고른다"이다."""
     job = _job_at(session, job_id, version)
     try:
         templates.read(template)
     except TemplateError as error:
         raise ActionRefusedError(str(error)) from error
-    _move(session, job, JobStatus.DRAFT_REQUESTED, DRAFT_REQUEST_ACTION, {"template": template})
+    detail: dict[str, object] = {"template": template}
+    if portfolio_ids is not None:
+        detail["portfolio_ids"] = list(dict.fromkeys(portfolio_ids))
+    _move(session, job, JobStatus.DRAFT_REQUESTED, DRAFT_REQUEST_ACTION, detail)
 
 
 def decide(

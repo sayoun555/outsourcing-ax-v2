@@ -128,6 +128,32 @@ def test_draft_request_records_the_chosen_template(engine: Engine, client: TestC
     assert entry.detail == {"template": "short"}
 
 
+def test_redraft_with_chosen_portfolios_keeps_the_last_template(
+    engine: Engine, client: TestClient
+) -> None:
+    """결재 폼의 "고른 포트폴리오로 초안" 단추(ADR-130): 템플릿 없이 오면 지난번 템플릿을 쓰고,
+    고른 포트폴리오를 요청에 남긴다(빈 목록은 "붙이지 않는다"). 그냥 초안 요청은 AI가 고른다."""
+    job_id = add_job(engine, "NEEDS_APPROVAL")
+    client.post(
+        f"/jobs/{job_id}/draft-request", data={"version": 1, "template": "short"}, headers=ORIGIN
+    )
+    with Session(engine) as session, session.begin():
+        job = session.get_one(Job, job_id)
+        job.status = "DRAFTED"
+        job.version = 3
+
+    chosen = client.post(
+        f"/jobs/{job_id}/draft-request",
+        data={"version": 3, "portfolio_by": "person", "portfolio": ["design-site", "booking-web"]},
+        headers=ORIGIN,
+    )
+
+    assert chosen.status_code == 303
+    first, second = audit(engine, job_id)
+    assert first.detail == {"template": "short"}
+    assert second.detail == {"template": "short", "portfolio_ids": ["design-site", "booking-web"]}
+
+
 def test_unknown_template_is_refused(engine: Engine, client: TestClient) -> None:
     job_id = add_job(engine, "NEEDS_APPROVAL")
 

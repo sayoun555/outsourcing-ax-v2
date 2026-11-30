@@ -508,3 +508,42 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
   .bell-panel { top: calc(58px + env(safe-area-inset-top)); left: 8px; right: 8px; width: auto; }
   .toast-area { top: calc(60px + env(safe-area-inset-top)); }
 }
+
+/* 결재함: v1 프로젝트 리스트의 배치(ADR-130). 왼쪽 검색 · 필터(붙어 따라옴), 오른쪽 카드 목록. 색 · 모양은 지금 것 그대로. */
+.list-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
+.filter-side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 32px); }
+.side-search input[type="text"] { width: 100%; height: 40px; }
+.filter-card { padding: 16px; overflow-y: auto; }
+.filter-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.filter-head a { font-size: 13px; color: var(--text-secondary); }
+.filter-group + .filter-group { margin-top: 14px; }
+.filter-group h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.chip { display: inline-block; padding: 3px 9px; border: 1px solid var(--rule); border-radius: var(--radius-sm, 8px); font-size: 12px; line-height: 18px; color: var(--text-secondary); text-decoration: none; background: var(--surface-1); }
+.chip:hover { border-color: var(--axis); color: var(--text-primary); }
+.chip[aria-current] { background: var(--accent-strong); border-color: var(--accent-strong); color: #ffffff; font-weight: 700; }
+.list-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.list-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.list-count { font-size: 14px; font-weight: 500; color: var(--text-muted); margin-left: 6px; }
+.job-cards { display: flex; flex-direction: column; gap: 10px; }
+.job-card { position: relative; display: flex; gap: 16px; justify-content: space-between; padding: 14px 16px; background: var(--surface-1); border: 1px solid var(--rule); border-radius: var(--radius-lg, 16px); }
+.job-card:hover { border-color: var(--axis); }
+.job-card-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.job-card .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.job-card-title { font-size: 16px; font-weight: 700; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-card-title::after { content: ""; position: absolute; inset: 0; } /* 카드 어디를 눌러도 공고로 간다 */
+.job-card-note { margin: 0; font-size: 13px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.job-card-note.warn { color: var(--accent-strong); }
+.job-card-skills .tag { font-size: 11px; }
+.job-card-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.job-card-price { font-size: 15px; font-weight: 800; color: var(--accent-strong); white-space: nowrap; }
+.job-card-meta { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.job-card-side .row-link { position: relative; z-index: 1; } /* 카드 덮개 위에서 원문 링크를 누를 수 있게 */
+.list-more { display: block; padding: 12px; text-align: center; font-size: 13px; color: var(--text-secondary); text-decoration: none; border: 1px dashed var(--rule); border-radius: var(--radius-md, 12px); }
+.list-end { text-align: center; font-size: 13px; }
+.list-empty { padding: 32px 16px; text-align: center; border: 1px dashed var(--rule); border-radius: var(--radius-lg, 16px); color: var(--text-secondary); }
+@media (max-width: 900px) {
+  .list-layout { grid-template-columns: minmax(0, 1fr); }
+  .filter-side { position: static; max-height: none; }
+  .job-card { flex-direction: column; gap: 8px; }
+  .job-card-side { align-items: flex-start; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+}

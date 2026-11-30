@@ -33,6 +33,7 @@ from oax.application.portfolio_choice import (
     ChoiceRequirement,
     ChosenPortfolio,
     choose_portfolios,
+    person_choice,
     record_choice_audit,
 )
 from oax.application.portfolio_pick import load_fit_requirements
@@ -412,6 +413,19 @@ def _draft_calls(job: Job, context: PipelineContext) -> int:
 def requested_template(session: Session, job_id: int, default: str) -> str:
     """사람이 초안을 요청하며 고른 템플릿(감사 로그 detail.template). 없으면 기본 템플릿이다.
     다시 시도(RETRY)도 DRAFT_REQUESTED로 가지만 템플릿을 적지 않아, 요청 기록만 본다(ADR-071)."""
+    chosen = _last_draft_request(session, job_id).get("template")
+    return chosen if isinstance(chosen, str) and chosen else default
+
+
+def requested_portfolio_ids(session: Session, job_id: int) -> tuple[str, ...] | None:
+    """사람이 초안을 요청하며 고른 포트폴리오 id(ADR-130). 고르지 않았으면 None(AI가 고른다)."""
+    chosen = _last_draft_request(session, job_id).get("portfolio_ids")
+    if not isinstance(chosen, list):
+        return None
+    return tuple(item for item in chosen if isinstance(item, str))
+
+
+def _last_draft_request(session: Session, job_id: int) -> dict[str, object]:
     entry = session.scalars(
         select(AuditLogEntry)
         .where(
@@ -421,8 +435,7 @@ def requested_template(session: Session, job_id: int, default: str) -> str:
         .order_by(AuditLogEntry.id.desc())
         .limit(1)
     ).first()
-    chosen = (entry.detail or {}).get("template") if entry is not None else None
-    return chosen if isinstance(chosen, str) and chosen else default
+    return dict(entry.detail or {}) if entry is not None else {}
 
 
 def _draft_work(
@@ -437,6 +450,7 @@ def _draft_work(
         fit_requirements = load_fit_requirements(session, job_id)
         title, body, summary, questions = job.title, job.body, job.summary, questions_of(job)
         examples = style_examples(session, context.style_examples_dir, exclude_job_id=job_id)
+        person_ids = requested_portfolio_ids(session, job_id)
     template = context.templates.read(template_name)
     requirements = tuple(ProposalRequirement(row.kind, row.value) for row in rows)
     fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, context.facts)
@@ -444,7 +458,11 @@ def _draft_work(
     choice_input = ChoiceInput(
         title, body, tuple(ChoiceRequirement(r.kind, r.value) for r in requirements)
     )
-    chosen, choice_failure = _choose(budget, context, choice_input, rule_picks)
+    if person_ids is not None:
+        # 사람이 결재 화면에서 고른 포트폴리오로 쓴다. AI는 고르지 않는다(ADR-130).
+        chosen, choice_failure = person_choice(person_ids, context.catalog), None
+    else:
+        chosen, choice_failure = _choose(budget, context, choice_input, rule_picks)
     if chosen is not None:
         portfolios = tuple(c.portfolio for c in chosen)
     else:
@@ -491,6 +509,7 @@ def _draft_work(
                 chosen=chosen,
                 failure=choice_failure,
                 fallback=portfolios,
+                by_person=person_ids is not None,
             )
         return JobStatus.DRAFTED
 

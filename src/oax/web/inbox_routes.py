@@ -27,9 +27,10 @@ from oax.application.portfolio_pick import recommend_portfolios
 from oax.application.templates import TemplateStore
 from oax.domain.budget import budget_ceiling_won
 from oax.domain.facts import Fact, FactGraph, InvalidFactsError, parse_facts_yaml
+from oax.domain.job import Site
 from oax.domain.market import period_days
 from oax.domain.ontology import InvalidOntologyError, Ontology, parse_ontology_yaml
-from oax.domain.portfolio import InvalidPortfolioError, PortfolioCatalog
+from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
 from oax.infrastructure.db.models import AuditLogEntry
 from oax.settings import Settings
 from oax.web.render import templates
@@ -76,6 +77,31 @@ def last_apply_attempt(timeline: Sequence[AuditLogEntry]) -> dict[str, object] |
         if entry.action == APPLY_ATTEMPT_ACTION:
             return dict(entry.detail or {})
     return None
+
+
+@dataclass(frozen=True)
+class PortfolioOption:
+    """결재 폼의 포트폴리오 칸 하나(ADR-130). 목록 전체를 보이고, 추천된 것(AI · 사람 · 기술
+    기준)은 먼저 · 골라 둔 채로 둔다. number는 이 공고 사이트의 지원 폼 번호다(없으면 자동 지원이
+    못 붙인다)."""
+
+    portfolio: Portfolio
+    suggested: bool
+    number: str | None
+
+
+def portfolio_options(
+    catalog: PortfolioCatalog | None, offered: Sequence[Portfolio], site: Site
+) -> tuple[PortfolioOption, ...]:
+    """추천된 것(추천 차례) 뒤에 나머지 목록(목록 차례)."""
+    if catalog is None:
+        return ()
+    offered_ids = [portfolio.id for portfolio in offered]
+    rest = [portfolio for portfolio in catalog.portfolios if portfolio.id not in offered_ids]
+    return tuple(
+        PortfolioOption(portfolio, portfolio.id in offered_ids, portfolio.site_numbers.get(site))
+        for portfolio in (*offered, *rest)
+    )
 
 
 def bid_defaults(meta: dict[str, object] | None) -> dict[str, int | None]:
@@ -157,6 +183,8 @@ def job_detail(request: Request, job_id: int) -> Response:
         ai_choice = None
         if knowledge.catalog is not None:
             ai_choice = stored_choice(detail.proposal, knowledge.catalog)
+        offered = ai_choice if ai_choice is not None else picks
+        by_person = bool(ai_choice) and all(chosen.by_person for chosen in ai_choice or ())
         response = templates.TemplateResponse(
             request,
             "job.html",
@@ -167,6 +195,10 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "knowledge": knowledge,
                 "picks": picks,
                 "ai_choice": ai_choice,
+                "chosen_by_person": by_person,
+                "portfolio_options": portfolio_options(
+                    knowledge.catalog, [item.portfolio for item in offered], detail.job.site
+                ),
                 "today": request.app.state.today(),
                 "status_labels": STATUS_LABELS,
                 "reason_labels": REASON_LABELS,

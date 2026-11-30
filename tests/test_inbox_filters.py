@@ -1,5 +1,6 @@
 """결재함 거르기 · 정렬과 "지금 수집 · 처리" 단추(v1 결재함과 같은 것, ADR-081)."""
 
+import re
 from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
@@ -172,10 +173,12 @@ def test_filter_bar_keeps_choices_across_tabs_and_pages(engine: Engine, tmp_path
 
     page = client(engine, tmp_path).get("/inbox?price=100to500&sort=latest").text
 
-    assert 'name="price"' in page and 'value="100to500" selected' in page
+    # 왼쪽 필터 칩(v1 배치, ADR-130): 고른 칩이 표시되고, 상태 · 다음 쪽으로 가도 거르기를 지킨다.
+    chosen = 'href="?price=100to500&amp;sort=latest&amp;tab=approval" aria-current="true">'
+    assert chosen + "100~500만 원" in page
     assert "?price=100to500&amp;sort=latest&amp;tab=failed" in page
     assert "price=100to500&amp;sort=latest&amp;tab=approval&amp;page=2" in page
-    assert "30건 중 30건" in page
+    assert "30건 / 30건" in page
 
 
 def test_collect_button_runs_the_same_collection_in_the_background(
@@ -239,14 +242,15 @@ def test_rows_show_price_and_registration_and_mark_the_sorted_column(
     by_latest = client(engine, tmp_path).get("/inbox?sort=latest").text
 
     assert "1,500만 원" in by_price and "협의 후 결정" in by_price
-    assert 'aria-sort="descending">금액</th>' in by_price
-    assert 'aria-sort="descending">등록</th>' in by_latest
-    assert 'data-label="등록">' in by_latest and 'data-label="등록">-' not in by_latest
+    # 정렬 기준은 왼쪽 정렬 칩에 표시한다(v1 배치, ADR-130). 카드마다 등록일이 있다.
+    assert 'aria-current="true">금액 높은순' in by_price
+    assert 'aria-current="true">최근 등록순' in by_latest
+    assert re.search(r"\d\d\.\d\d 등록", by_latest)
 
 
 def test_choosing_a_filter_or_sort_applies_it_right_away(engine: Engine, tmp_path: Path) -> None:
+    """필터 · 정렬은 누르면 바로 적용되는 칩 링크다(v1 배치, ADR-130). "거르기" 단추가 없다."""
     page = client(engine, tmp_path).get("/inbox").text
-    script = (Path(__file__).parents[1] / "src/oax/web/static/forms.js").read_text(encoding="utf-8")
 
-    assert "data-auto-submit" in page
-    assert "form[data-auto-submit] select" in script and "requestSubmit" in script
+    assert 'class="chip" href="?sort=price&amp;tab=approval"' in page
+    assert ">거르기</button>" not in page

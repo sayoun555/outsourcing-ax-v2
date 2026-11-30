@@ -615,6 +615,31 @@ def test_draft_attaches_the_portfolios_the_ai_chose(
     ]
 
 
+def test_a_redraft_with_portfolios_a_person_chose_uses_them_without_asking_the_ai(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """사용자: "사람도 포트폴리오 고르게 해 줘 ... 그걸 바탕으로 제안서 하게 하고"(ADR-130)."""
+    job_id = to_approval(engine, templates, 1405)
+    detail = {"portfolio_ids": ["booking-web", "ghost", "design-site"]}
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, detail)
+    adapter = FakeLlmAdapter([PROPOSAL])
+    context = context_for(adapter, templates, facts=CHOICE_FACTS, catalog=CATALOG)
+
+    report = run_pipeline(engine, context)
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED
+    assert [r.purpose for r in adapter.requests] == ["proposal_draft"]  # AI가 고르지 않는다
+    assert report.llm_calls == 1
+    section = portfolio_section(adapter.requests[0].user_input)
+    assert section == "- 병원 예약 웹\n- 디자인 포트폴리오"  # 고른 차례, 목록에 없는 것은 뺀다
+    with Session(engine) as session:
+        choice = session.scalars(select(Proposal)).one().portfolio_choice
+    assert [item["portfolio_id"] for item in choice or []] == ["booking-web", "design-site"]
+    assert all(item.get("by") == "person" for item in choice or [])
+    (audit,) = choice_audits(engine, job_id)
+    assert audit is not None and audit["by"] == "person"
+
+
 @pytest.mark.parametrize(
     "failure",
     [

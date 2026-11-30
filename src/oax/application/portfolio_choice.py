@@ -83,17 +83,36 @@ class ChoiceInput:
 
 @dataclass(frozen=True)
 class ChosenPortfolio:
-    """AI가 고른 포트폴리오 하나와 그 이유. 이유는 모델이 쓴 글이다(화면에만 보인다)."""
+    """AI가 고른 포트폴리오 하나와 그 이유. 이유는 모델이 쓴 글이다(화면에만 보인다). 사람이 결재
+    화면에서 골라 초안을 다시 만들게 했으면 by_person이다(ADR-130)."""
 
     portfolio: Portfolio
     reason: str
+    by_person: bool = False
 
     def site_number(self, site: Site) -> str | None:
         """이 사이트의 지원 폼에서 고를 번호. 없으면 자동 지원이 고르지 못한다."""
         return self.portfolio.site_numbers.get(site)
 
     def as_json(self) -> dict[str, str]:
-        return {"portfolio_id": self.portfolio.id, "reason": self.reason}
+        item = {"portfolio_id": self.portfolio.id, "reason": self.reason}
+        return item | ({"by": "person"} if self.by_person else {})
+
+
+PERSON_CHOICE_REASON = "사람이 직접 골랐다."
+"""사람이 고른 포트폴리오의 이유 칸(ADR-130). 화면의 추천 카드에 보인다."""
+
+
+def person_choice(
+    portfolio_ids: Sequence[str], catalog: PortfolioCatalog
+) -> tuple[ChosenPortfolio, ...]:
+    """사람이 결재 화면에서 고른 포트폴리오(고른 차례대로). 목록에 없는 id는 뺀다(ADR-130)."""
+    by_id = {portfolio.id: portfolio for portfolio in catalog.portfolios}
+    return tuple(
+        ChosenPortfolio(by_id[portfolio_id], PERSON_CHOICE_REASON, by_person=True)
+        for portfolio_id in dict.fromkeys(portfolio_ids)
+        if portfolio_id in by_id
+    )
 
 
 def choice_candidates(
@@ -235,12 +254,15 @@ def record_choice_audit(
     chosen: Sequence[ChosenPortfolio] | None,
     failure: str | None,
     fallback: Sequence[Portfolio],
+    by_person: bool = False,
 ) -> None:
     """초안 단계의 포트폴리오 선택을 감사 로그 한 건으로 남긴다. 이유 글은 두지 않고 id만 둔다.
-    chosen이 None이면 AI 선택이 실패해 규칙 추천(fallback)을 썼다. failure는 코드가 만든 이유다."""
+    chosen이 None이면 AI 선택이 실패해 규칙 추천(fallback)을 썼다. failure는 코드가 만든 이유다.
+    by_person이면 AI를 부르지 않고 사람이 고른 것을 썼다(ADR-130)."""
     detail: dict[str, object] = {"proposal_id": proposal_id}
     if chosen is not None:
         detail |= {"ok": True, "portfolio_ids": [c.portfolio.id for c in chosen]}
+        detail |= {"by": "person"} if by_person else {}
     else:
         detail |= {
             "ok": False,
@@ -268,7 +290,9 @@ def stored_choice(
         return None
     by_id = {portfolio.id: portfolio for portfolio in catalog.portfolios}
     return tuple(
-        ChosenPortfolio(by_id[item["portfolio_id"]], str(item["reason"]))
+        ChosenPortfolio(
+            by_id[item["portfolio_id"]], str(item["reason"]), by_person=item.get("by") == "person"
+        )
         for item in proposal.portfolio_choice
         if _is_choice_item(item) and item["portfolio_id"] in by_id
     )
