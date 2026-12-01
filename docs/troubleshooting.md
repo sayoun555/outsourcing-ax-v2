@@ -108,4 +108,4 @@
 | `.gitattributes`를 넣고 `git checkout -- 파일`을 해도 CRLF 그대로 | git은 내용이 바뀌지 않은 파일로 보고 다시 쓰지 않는다 | (고친 것 없는) 파일을 지운 뒤 `git checkout -- 파일`로 다시 받는다 |
 | 시험이 8분 34초로 파이프라인에서 가장 느렸다 | Windows 폴더를 컨테이너에 꽂으면 파일 읽기가 느리고, 실제 크로미움 시험들이 타임아웃을 한 줄로 기다렸다 | 소스를 컨테이너 안으로 복사하고 `pytest -n 8 --dist worksteal`(pytest-xdist). 10개로 85초 실측 |
 | Jenkins를 켜자마자 빌드 #1이 "Unable to find Jenkinsfile"로 실패 | 지난 빌드가 없으면 확인(poll)이 곧바로 빌드를 시작하는데, 그때 main에는 아직 Jenkinsfile이 없었다 | 문제없다. Jenkinsfile을 푸시한 뒤의 빌드부터 정상 |
-| Jenkins 기록에서 ps1이 찍은 한글이 깨졌다 | PowerShell 5.1이 콘솔 코드 페이지(949)로 썼고 Jenkins는 UTF-8로 읽는다. 스크립트 안에서 `[Console]::OutputEncoding`을 바꿔도 호스트 출력에는 늦다 | `bat` 줄에서 `chcp 65001 >nul && powershell ...`으로 띄운다 |
+| Jenkins 기록을 받아 보니 ps1이 찍은 한글이 깨져 보였다 | 기록은 UTF-8로 멀쩡했다. PowerShell로 받아 Git Bash 파이프로 넘길 때 코드 페이지 949로 바뀌었다(시험 작업으로 확인) | Jenkins 웹 화면이나 PowerShell 창에서 바로 본다. `bat`의 `chcp 65001 >nul && powershell ...`은 그대로 둔다(콘솔 코드 페이지가 949인 곳에서도 Write-Host가 UTF-8로 쓴다) |
