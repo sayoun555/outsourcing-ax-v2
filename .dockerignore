@@ -13,3 +13,13 @@ eval/runs/
 **/__pycache__
 .pytest_cache
 .ruff_cache
+# 이미지에 필요 없고 자주 바뀌는 것(ADR-134): 이것만 고치면 소스 층도 다시 돌지 않는다.
+docs/
+tests/
+PLAN.md
+CLAUDE.md
+README.md
+Jenkinsfile
+.gitattributes
+.deploy-probe-stop
+ci/

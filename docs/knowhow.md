@@ -62,6 +62,8 @@
 
 ## 5. 이 PC(Windows)에서 배포
 
+- **평소에는 main에 푸시만 한다**(ADR-134). Jenkins(`ci/jenkins/README.md`)가 시험 → 빌드 → 배포하고, 돌던 일이 끝나길 알아서 기다린다. 아래는 손으로 배포할 때다.
+- Jenkins가 실패(✗)하면 이 PC의 http://127.0.0.1:8080 → `oax-deploy` → Console Output에서 어느 단계인지 본다. Test면 고쳐서 다시 푸시, Sync면 운영 폴더 정리 뒤 "Build Now", Deploy의 "한가해지지 않아"면 나중에 "Build Now".
 - PowerShell 도구에서 그대로 `& .\scripts\deploy.ps1`을 부른다. **`*>&1`이나 `2>&1`을 붙이지 않는다**: PowerShell 5.1 + `$ErrorActionPreference = "Stop"`에서 docker가 stderr에 쓰는 진행 줄이 NativeCommandError가 되어 빌드 첫 줄에서 멈춘다.
 - Git Bash에서 `powershell.exe -File scripts/deploy.ps1`로 부르면 배포는 되지만 **콘솔 창이 화면에 뜬다**(스크립트의 `Start-Job` 등 자식 PowerShell도 각자 창을 띄운다). 사용자 화면을 가리므로 쓰지 않는다.
 - 배포 전에 스케줄러가 쉬는지 본다: `docker exec oax cat /var/lib/oax/scheduler-status.json`(마지막 수집 · 처리 시각).

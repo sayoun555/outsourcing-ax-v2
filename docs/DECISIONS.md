@@ -4130,3 +4130,32 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - **경로 0개 거절 규칙을 없애기**: 저희와 상관없는 공고(게임 · 번역 등)까지 결재함에 들어온다.
 
 **고칠 곳**: `src/oax/domain/policy.py`, `application/pipeline_steps.py`(제목 · 요구 값을 넘김), `application/inbox.py`(이유 이름), `tests/test_policy.py`
+
+### ADR-134 main에 푸시하면 이 PC의 Jenkins가 시험 · 빌드 · 무중단 배포한다 · 빌드는 층 순서로 7분 27초 → 3초 — 2026-12-02 확정
+
+**배경**
+- 사용자: "GIT 푸시하면 배포되게 CI/CD 하자. 맥북 컴퓨터와 배포용 서버로 하는데 젠키스를 쓰면 뭔가 과해 보이는데 그래도 젠키스를 쓸까? 젠키스를 쓰려면 빌드 속도 최적화를 해야 해." 이어서 "젠키스 경험 있으면 나쁘지 않지 않나?" → "그냥 하자, 젠키스로 배포해. 항상 문서화하는 것도 잊지 말고."
+- 그때까지 배포는 사람이 이 PC에서 `scripts/deploy.ps1`을 돌렸고, 돌리기 전에 AI 초안 · 크로미움이 돌지 않는지 손으로 봤다(배포가 돌던 일을 끊는다).
+- 빌드가 느렸다: 코드만 고쳐도 **447초**(실측). `COPY . .`가 크로미움(`playwright install --with-deps`) · claude · agy · codex 설치보다 앞이라 매번 다시 받았고(115 · 66 · 23 · 23초), 큰 층을 다시 내보내고 푸는 데 173초, `uv:latest`가 새로 나오면 의존성(36초)까지 다시 돌았다.
+
+**결정**
+- **Jenkins(LTS 2.580.3)를 이 PC에 둔다.** Java 21 JRE(Temurin zip)와 war를 `%USERPROFILE%\jenkins`에 두고, 작업 스케줄러 작업 "oax Jenkins"가 Windows 로그인 때 띄운다. 127.0.0.1:8080에서만 듣고, 힙 512MB(떠 있을 때 약 400MB). 설치 · 설정은 코드로 남긴다: `ci/jenkins/install.ps1`(받은 파일 SHA-256 확인, 다시 돌려도 됨) · `ci/jenkins/init.groovy`(관리자 계정 · 실행기 1개 · 에이전트 포트 닫음 · `oax-deploy` 작업).
+- **단계는 저장소의 `Jenkinsfile`**: Test(지금 이미지 안에 이 커밋 소스를 복사해 pytest 일꾼 8개 · ruff) → Build(`docker build -t oax:local 작업폴더`) → Sync(운영 폴더를 이 커밋으로 빨리 감기, `ci/sync-live.ps1`) → Deploy(`scripts/deploy.ps1 -SkipBuild`). 앞 단계가 실패하면 지금 컨테이너는 그대로다.
+- **트리거는 1분마다 확인(pollSCM)**. GitHub 웹훅은 Jenkins를 인터넷에 열어야 해서(터널 · Access 뒤에 두어도 공격면이 는다) 쓰지 않는다. 푸시에서 시작까지 1분 안이면 충분하다.
+- **결과는 GitHub 커밋 상태 `jenkins/deploy`**(`ci/github-status.ps1`, 이 PC의 `gh` 로그인). 맥북 · 휴대폰에서 커밋 옆 ✓ · ✗로 본다. Jenkins 화면은 이 PC에서만 연다.
+- **배포가 돌던 일을 기다린다**(`deploy.ps1` 3단계, 손으로 돌려도 같다). 따로 띄운 잠금 컨테이너 `oax-deploy-hold`(`docker/deploy_hold.py`)가 앱과 같은 잠금 셋(`oax-run.lock` 수집 · 처리 · 지금 실행, `oax-apply.lock` 자동 지원, `oax-browser.lock` 브라우저)을 한꺼번에 쥘 때까지 2초마다 다시 해 보고, 쥔 뒤에도 세 컨테이너에 크로미움 · claude · agy · codex 프로세스가 없을 때(`docker top`) 바꿔 끼운다. 바꿔 끼우는 동안 잠금을 쥐고 있어 새 일이 시작되지 않고, 끝나면 놓는다(새 스케줄러가 다음 틱에 잇는다). 90분 안에 한가해지지 않으면 아무것도 바꾸지 않고 실패로 끝난다. 잠금 컨테이너는 바꿔 끼우는 컨테이너 밖에 있어야 잠금이 끝까지 남는다.
+- **이미지는 Jenkins 작업 폴더(커밋 그대로)에서 만든다.** 운영 폴더(`%USERPROFILE%\projects\outsourcing-ax-v2`)는 이 PC에서 개발도 하는 곳이라, 거기서 고치던 파일이 섞여 배포되지 않게 한다. 운영 폴더는 compose.yaml · config · Caddyfile · scripts를 읽는 곳이라 빨리 감기만 한다. 갈라졌거나 고치던 파일과 겹치면 멈춘다.
+- **빌드 속도(Dockerfile 층 순서)**: 시스템 패키지 → uv(판 고정 0.13.10) → AI CLI 셋 → 파이썬 의존성(`uv.lock`, BuildKit 캐시 마운트) → 크로미움 → 소스(`COPY --chown`) → 프로젝트 설치. `.dockerignore`에 docs · tests · ci · Jenkinsfile · 맨 위 md를 더해 문서만 고치면 소스 층도 돌지 않는다. 실측: 코드만 고친 빌드 **447초 → 3초**. `uv.lock` · Dockerfile을 고치면 예전처럼 몇 분 걸린다.
+- **시험 속도**: 빌드를 줄이자 시험(1842개)이 가장 느린 단계가 됐다(Windows 폴더를 꽂아 한 줄로 **514초**). 느린 시험 상위 12개가 약 200초로, 실제 크로미움을 띄우는 수집 · 지원 시험의 타임아웃 기다림이다. (1) 소스를 컨테이너 안으로 복사해 돌린다(335초), (2) `pytest-xdist`(개발 의존성) 일꾼으로 나눈다: 6개 176초, 10개 + worksteal **85초**. 운영 컨테이너와 CPU 12개를 함께 쓰므로 8개로 둔다. 의존성 캐시 · 가상 환경은 Docker 볼륨(`oax-ci-uv-cache` · `oax-ci-venv`).
+- **줄바꿈**: `.gitattributes`(`* text=auto eol=lf`, PDF · HWP · 그림은 binary). Jenkins가 새로 받는 작업 폴더에서 `docker/entrypoint.sh`가 CRLF가 되면 컨테이너가 뜨지 않고, 시험 PDF가 깨진다. 이 PC 작업 폴더의 CRLF 파일 192개를 LF로 다시 받았다. 원래 실패하던 시험 2개(`test_attach_parse` PDF · `test_isolation_script_runs_the_probe`)가 이제 통과해 Test 단계가 전부 초록이어야 통과한다.
+- Windows에서 지킬 것: `bat` 줄에는 영어만(cmd가 한글을 깨뜨린다), 한글은 `ci/*.ps1`(UTF-8 BOM) 안. Jenkins `powershell` 단계 대신 `bat`에서 `powershell -File`을 부른다(PowerShell 5.1이 docker의 stderr 진행 줄을 오류로 바꿔 `Stop`에서 멈춘다, knowhow 5절). 출력이 파일로 갈 때만 `[Console]::OutputEncoding`을 UTF-8로.
+
+**버린 것**
+- GitHub Actions + 이 PC에 셀프 호스티드 러너: 더 가볍고 공개 포트도 필요 없어 처음에 권했다. 사용자가 Jenkins 경험(국내 SI · 금융 · 대기업에서 아직 많이 쓴다)을 골랐다. 파이프라인 구조는 같아서 나중에 옮기기 쉽다.
+- Jenkins를 윈도 서비스(MSI)로: 서비스 계정(LocalSystem)은 사용자의 Docker Desktop · `gh` · git 자격 증명을 못 쓴다. 사용자 계정으로 돌리려면 Windows 비밀번호를 서비스에 넣어야 한다. 로그인 때 뜨는 작업이면 Docker Desktop과 같은 조건(로그인해 있는 동안)이다.
+- Jenkins를 Docker 컨테이너로: 배포가 Windows 쪽 PowerShell · compose 경로(.env · data · 운영 폴더)를 쓰는데, 컨테이너 안에서는 경로가 달라져 compose 볼륨이 어긋난다.
+- 리눅스로 OS를 바꾸기: 메모리 약 2GB를 더 얻지만 재설치 · 데이터 이전 · AI 로그인 다시 · 몇 시간 중단 · 이 PC를 평소 컴퓨터로 못 쓴다. 사용자가 "그냥 하자"(지금 OS 그대로).
+- 배포 전에 사람이 한가한지 보기: 자동 배포에는 볼 사람이 없다. 프로세스 확인만으로는 확인과 바꿔 끼우기 사이에 새 일이 시작될 수 있어 잠금을 쥔다.
+- Deploy 단계에서 운영 폴더로 빌드: 개발 중인 파일이 섞인다.
+
+**고칠 곳**: `Dockerfile`, `.dockerignore`, `.gitattributes`, `Jenkinsfile`, `ci/`(github-status · sync-live · jenkins/install · init.groovy · README), `docker/deploy_hold.py`, `scripts/deploy.ps1`, `pyproject.toml` · `uv.lock`(pytest-xdist), `CLAUDE.md`, `docs/deploy.md` · `knowhow.md` · `troubleshooting.md`

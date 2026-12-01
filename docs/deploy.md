@@ -148,9 +148,11 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
   - 모델 목록: `docker compose exec oax agy models`. 바꾸려면 `.env`의 `OAX_GEMINI_MODEL`을 고치고 배포한다.
   - Claude로 돌아가려면 `OAX_LLM_PROVIDER=claude`(토큰은 `docker.env`).
 - 터널은 HTTP/2로 잇는다. Docker Desktop 안에서는 QUIC(UDP 7844)이 나가지 못한다.
-- **고친 코드 올리기(무중단)**: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`
-  - 빌드 → 그린 교체 · 건강 대기 → 블루 교체 · 건강 대기 → 스케줄러 교체. 끝에 바꿔 끼우는 동안 실패한 요청 수를 보인다(실측 0).
+- **고친 코드 올리기 = main에 푸시**(2026-12-02, ADR-134): 이 PC의 Jenkins가 1분 안에 알아채고 시험 → 빌드 → 무중단 배포까지 한다. 결과는 GitHub 커밋 옆 ✓ · ✗(`jenkins/deploy`). 설치 · 보기 · 다시 돌리기는 `ci/jenkins/README.md`.
+  - 손으로 올릴 때(Jenkins 없이): `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`
+  - 빌드 → 돌던 일이 끝나길 기다림 → 그린 교체 · 건강 대기 → 블루 교체 · 건강 대기 → 스케줄러 교체. 끝에 바꿔 끼우는 동안 실패한 요청 수를 보인다(실측 0).
+  - 돌던 AI 초안 · 크롤링 · 자동 지원이 끝나길 스크립트가 기다린다(최대 90분). 잠금 컨테이너 `oax-deploy-hold`가 앱의 실행 잠금 셋을 쥐어 바꿔 끼우는 동안 새 일이 시작되지 않는다. 사람이 미리 확인하지 않아도 된다.
+  - 코드만 고치면 빌드는 몇 초다(Dockerfile 층 순서, ADR-134). `uv.lock` · Dockerfile을 고치면 크로미움 · CLI까지 다시 받아 몇 분 걸린다.
   - Caddyfile을 고쳤을 때만 앞단을 다시 만든다(몇 초 끊긴다): `docker compose --profile tunnel up -d --force-recreate edge n8n tunnel`
-  - 자동 지원이 도는 중에는 배포하지 않는다(브라우저가 끊긴다).
 - 절전 · 최대 절전은 끈다. Docker Desktop은 Windows에 로그인해야 켜지므로, 재부팅에 대비해 자동 로그인을 켠다.
 - 문제가 생기면 먼저 `docs/troubleshooting.md`를 본다(겪은 증상 · 원인 · 해결, 시험 돌리는 법).

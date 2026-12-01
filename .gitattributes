@@ -1,0 +1,14 @@
+# 줄바꿈(ADR-134): 저장소와 작업 폴더 모두 LF. Windows(core.autocrlf=true) 체크아웃이 sh 스크립트를
+# CRLF로 바꿔 컨테이너에서 깨지고(set -e\r), 시험 PDF를 글로 보고 바이트를 바꾸던 것을 막는다.
+* text=auto eol=lf
+*.pdf binary
+*.hwp binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.docx binary
+*.xlsx binary
