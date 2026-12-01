@@ -4148,7 +4148,7 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - **빌드 속도(Dockerfile 층 순서)**: 시스템 패키지 → uv(판 고정 0.13.10) → AI CLI 셋 → 파이썬 의존성(`uv.lock`, BuildKit 캐시 마운트) → 크로미움 → 소스(`COPY --chown`) → 프로젝트 설치. `.dockerignore`에 docs · tests · ci · Jenkinsfile · 맨 위 md를 더해 문서만 고치면 소스 층도 돌지 않는다. 실측: 코드만 고친 빌드 **447초 → 3초**. `uv.lock` · Dockerfile을 고치면 예전처럼 몇 분 걸린다.
 - **시험 속도**: 빌드를 줄이자 시험(1842개)이 가장 느린 단계가 됐다(Windows 폴더를 꽂아 한 줄로 **514초**). 느린 시험 상위 12개가 약 200초로, 실제 크로미움을 띄우는 수집 · 지원 시험의 타임아웃 기다림이다. (1) 소스를 컨테이너 안으로 복사해 돌린다(335초), (2) `pytest-xdist`(개발 의존성) 일꾼으로 나눈다: 6개 176초, 10개 + worksteal **85초**. 운영 컨테이너와 CPU 12개를 함께 쓰므로 8개로 둔다. 의존성 캐시 · 가상 환경은 Docker 볼륨(`oax-ci-uv-cache` · `oax-ci-venv`).
 - **줄바꿈**: `.gitattributes`(`* text=auto eol=lf`, PDF · HWP · 그림은 binary). Jenkins가 새로 받는 작업 폴더에서 `docker/entrypoint.sh`가 CRLF가 되면 컨테이너가 뜨지 않고, 시험 PDF가 깨진다. 이 PC 작업 폴더의 CRLF 파일 192개를 LF로 다시 받았다. 원래 실패하던 시험 2개(`test_attach_parse` PDF · `test_isolation_script_runs_the_probe`)가 이제 통과해 Test 단계가 전부 초록이어야 통과한다.
-- Windows에서 지킬 것: `bat` 줄에는 영어만(cmd가 한글을 깨뜨린다), 한글은 `ci/*.ps1`(UTF-8 BOM) 안. Jenkins `powershell` 단계 대신 `bat`에서 `powershell -File`을 부른다(PowerShell 5.1이 docker의 stderr 진행 줄을 오류로 바꿔 `Stop`에서 멈춘다, knowhow 5절). 출력이 파일로 갈 때만 `[Console]::OutputEncoding`을 UTF-8로.
+- Windows에서 지킬 것: `bat` 줄에는 영어만(cmd가 한글을 깨뜨린다), 한글은 `ci/*.ps1`(UTF-8 BOM) 안. Jenkins `powershell` 단계 대신 `bat`에서 `powershell -File`을 부른다(PowerShell 5.1이 docker의 stderr 진행 줄을 오류로 바꿔 `Stop`에서 멈춘다, knowhow 5절). PowerShell은 `chcp 65001 >nul && powershell ...`으로 띄운다(Jenkins는 기록을 UTF-8로 읽는데 PowerShell 5.1은 코드 페이지 949로 쓴다. 첫 빌드에서 한글이 깨져 고쳤다).
 
 **버린 것**
 - GitHub Actions + 이 PC에 셀프 호스티드 러너: 더 가볍고 공개 포트도 필요 없어 처음에 권했다. 사용자가 Jenkins 경험(국내 SI · 금융 · 대기업에서 아직 많이 쓴다)을 골랐다. 파이프라인 구조는 같아서 나중에 옮기기 쉽다.

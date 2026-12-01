@@ -48,6 +48,6 @@ powershell -ExecutionPolicy Bypass -File ci\jenkins\install.ps1
 
 - 배포는 돌던 AI 초안 · 크롤링 · 자동 지원이 끝나길 **최대 90분** 기다린다. 그래도 바쁘면 아무것도 바꾸지 않고 실패(✗)로 끝난다 → 나중에 "Build Now".
 - 이 PC의 운영 폴더(`%USERPROFILE%\projects\outsourcing-ax-v2`)에서 고치던 파일이 들어오는 커밋과 겹치거나, 푸시하지 않은 커밋이 갈라져 있으면 Sync에서 멈춘다. 정리하고 "Build Now". 이미지는 Jenkins 작업 폴더(커밋 그대로)에서 만들어서, 운영 폴더에서 고치던 파일이 섞여 배포되지는 않는다.
-- 첫 빌드 전에는 Jenkins가 저장소를 확인(poll)하지 않는다(파이프라인 작업은 첫 빌드가 기준을 만든다). 새로 설치했으면 "Build Now"를 한 번 누른다.
+- 새로 설치하면 Jenkins가 곧바로 한 번 돌린다(지난 빌드가 없어 바뀐 것으로 본다). 그때 저장소에 `Jenkinsfile`이 아직 없으면 그 빌드는 "Unable to find Jenkinsfile"로 실패한다. 문제없다(2026-12-02 #1이 그랬다).
 - `bat` 줄에는 영어만 쓴다. 한글 안내는 `ci/*.ps1`(UTF-8 BOM) 안에 둔다(cmd가 한글을 깨뜨린다).
 - `powershell` 단계 대신 `bat`에서 `powershell -File`을 부른다. PowerShell 5.1이 docker의 stderr 진행 줄을 오류로 바꿔 `$ErrorActionPreference = "Stop"`에서 멈추는 것을 피한다.

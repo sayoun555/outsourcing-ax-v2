@@ -44,7 +44,7 @@ if (jenkins.getItem(jobName) == null) {
   def job = jenkins.createProject(WorkflowJob, jobName)
   job.definition = flow
   job.description = "main 푸시 → 시험 → 빌드 → 무중단 배포(ADR-134). 단계는 저장소의 Jenkinsfile"
-  // Jenkinsfile의 triggers와 같다. 첫 빌드 전에도 1분마다 보게 작업에도 둔다.
+  // Jenkinsfile의 triggers와 같다. Jenkinsfile을 한 번 읽기 전에도 1분마다 보게 작업에도 둔다.
   job.addProperty(new PipelineTriggersJobProperty([new SCMTrigger("* * * * *")]))
   job.save()
 }

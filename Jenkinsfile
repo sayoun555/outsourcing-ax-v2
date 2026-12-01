@@ -22,7 +22,7 @@ pipeline {
   stages {
     stage('Notify') {
       steps {
-        bat 'powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State pending'
+        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State pending'
       }
     }
     stage('Test') {
@@ -47,22 +47,22 @@ pipeline {
     stage('Sync live folder') {
       // compose.yaml · config · Caddyfile이 이 커밋과 같아지도록 운영 폴더를 빨리 감기한다.
       steps {
-        bat 'powershell -NoProfile -ExecutionPolicy Bypass -File ci\\sync-live.ps1 -LiveDir "%LIVE_DIR%" -Commit %GIT_COMMIT%'
+        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\sync-live.ps1 -LiveDir "%LIVE_DIR%" -Commit %GIT_COMMIT%'
       }
     }
     stage('Deploy') {
       // 돌던 AI 초안 · 크롤링 · 지원이 끝나길 기다렸다가 그린 → 블루 → 스케줄러 순으로 바꿔 끼운다.
       steps {
-        bat 'powershell -NoProfile -ExecutionPolicy Bypass -File "%LIVE_DIR%\\scripts\\deploy.ps1" -SkipBuild'
+        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File "%LIVE_DIR%\\scripts\\deploy.ps1" -SkipBuild'
       }
     }
   }
   post {
     success {
-      bat 'powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State success'
+      bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State success'
     }
     unsuccessful {
-      bat 'powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State failure'
+      bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\github-status.ps1 -State failure'
     }
   }
 }

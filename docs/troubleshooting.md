@@ -107,4 +107,5 @@
 | 코드 한 줄만 고쳐도 이미지 빌드가 7분 27초 | Dockerfile에서 `COPY . .`가 크로미움 · claude · agy · codex 설치보다 앞이라 매번 다시 받고, 큰 층을 다시 내보냈다. `uv:latest`도 새 판이 나올 때마다 의존성 층을 깼다 | 덜 바뀌는 것부터 층을 쌓고(소스는 맨 끝), uv 판을 고정하고, docs · tests를 `.dockerignore`에 넣었다. 코드만 고친 빌드 3초 |
 | `.gitattributes`를 넣고 `git checkout -- 파일`을 해도 CRLF 그대로 | git은 내용이 바뀌지 않은 파일로 보고 다시 쓰지 않는다 | (고친 것 없는) 파일을 지운 뒤 `git checkout -- 파일`로 다시 받는다 |
 | 시험이 8분 34초로 파이프라인에서 가장 느렸다 | Windows 폴더를 컨테이너에 꽂으면 파일 읽기가 느리고, 실제 크로미움 시험들이 타임아웃을 한 줄로 기다렸다 | 소스를 컨테이너 안으로 복사하고 `pytest -n 8 --dist worksteal`(pytest-xdist). 10개로 85초 실측 |
-| 파이프라인 작업을 만들었는데 푸시해도 빌드가 시작되지 않는다 | 파이프라인 작업은 첫 빌드가 있어야 무엇을 확인(poll)할지 안다 | 처음 한 번 "Build Now" |
+| Jenkins를 켜자마자 빌드 #1이 "Unable to find Jenkinsfile"로 실패 | 지난 빌드가 없으면 확인(poll)이 곧바로 빌드를 시작하는데, 그때 main에는 아직 Jenkinsfile이 없었다 | 문제없다. Jenkinsfile을 푸시한 뒤의 빌드부터 정상 |
+| Jenkins 기록에서 ps1이 찍은 한글이 깨졌다 | PowerShell 5.1이 콘솔 코드 페이지(949)로 썼고 Jenkins는 UTF-8로 읽는다. 스크립트 안에서 `[Console]::OutputEncoding`을 바꿔도 호스트 출력에는 늦다 | `bat` 줄에서 `chcp 65001 >nul && powershell ...`으로 띄운다 |
