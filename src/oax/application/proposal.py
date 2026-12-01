@@ -16,6 +16,7 @@
 - LLM 호출은 트랜잭션 밖(`draft_proposal`), 저장은 부른 쪽 트랜잭션(`record_proposal`)이다.
 """
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -97,11 +98,12 @@ SYSTEM_PROMPT = "\n".join(
         "차례를 바꾸지 않는다(코드가 검사한다). 공고 본문의 소제목 · 항목을 따라 문단을 새로 "
         "만들지 않는다. [템플릿 구성]이 (없음)이면 [템플릿]처럼 문단을 나누고 section에 1부터 "
         "차례 번호를 적는다.",
-        "1번 문단은 소제목 없이, 인사 '안녕하세요.' 뒤에 공고 이해와 제안 방향을 한 문장으로 "
-        "잇는다: '(이 프로젝트를 어떻게 이해했는지)로 이해하고, (무엇을 중심으로 어떻게 하려는지)"
-        "를 제안드립니다' 꼴. '~로 이해했습니다'로 따로 끊지 않고, '제안드립니다'는 글 전체에서 "
-        "이 한 번만 쓴다. '공고를 보고 지원합니다' · '지원드립니다'처럼 지원한다는 말은 쓰지 "
-        "않는다(이 글 자체가 지원서다). 다른 문단의 소제목은 [템플릿 구성]의 그 소제목 자리 · 뜻을 "
+        "1번 문단은 소제목 없이, 인사 '안녕하세요.' 뒤에 무엇을 중심으로 어떻게 하려는지 "
+        "제안만 한 문장으로 쓴다('(제안 내용)을 제안드립니다' 꼴). 공고를 어떻게 이해했는지 "
+        "되풀이하는 말('~로 이해하고' · '~로 이해했습니다' · '~하는 일로 이해하고')은 쓰지 "
+        "않는다(ADR-136). '제안드립니다'는 글 전체에서 이 한 번만 쓴다. '공고를 보고 "
+        "지원합니다' · '지원드립니다'처럼 지원한다는 말은 쓰지 않는다(이 글 자체가 지원서다). "
+        "다른 문단의 소제목은 [템플릿 구성]의 그 소제목 자리 · 뜻을 "
         "지키고, 이 공고의 내용을 담아 발주처가 읽을 말로 쓴다('수행 방안' 같은 틀 이름만 쓰지 "
         "않는다). 기호 · 번호 없이 적는다.",
         "[의뢰인 요청]은 의뢰인이 공고에서 제안서에 답해 달라고 한 것이다. 하나도 빠뜨리지 않고, "
@@ -345,7 +347,7 @@ def _draft(adapter: LlmAdapter, proposal_input: ProposalInput, facts: FactGraph)
     except CitationRejectedError as error:
         retry = f"{user_input}\n\n{RETRY_NOTE.format(reason=error)}"
         return _checked_draft(_parsed_from(adapter.run(_request(retry))), facts, plan)
-    issues = style_issues(draft.sentences)
+    issues = (*style_issues(draft.sentences), *opening_issues(draft.sentences))
     if not issues:
         return draft
     # 규칙은 지켰지만 말투 문제가 있다(ADR-112 · ADR-116). 한 번 다시 쓰게 하고, 다시 쓴 글이
@@ -355,6 +357,26 @@ def _draft(adapter: LlmAdapter, proposal_input: ProposalInput, facts: FactGraph)
         return _checked_draft(_parsed_from(adapter.run(_request(retry))), facts, plan)
     except (CitationRejectedError, LlmCallError):
         return draft
+
+
+_RESTATES_UNDERSTANDING = re.compile(r"이해\s*(하고|했습니다|하였습니다|합니다|했으며)")
+"""첫 문단에서 공고를 어떻게 이해했는지 되풀이하는 말(ADR-136)."""
+
+
+def opening_issues(sentences: Sequence[CitedSentence]) -> tuple[str, ...]:
+    """첫 문단(인사 문단)이 공고 이해를 되풀이하면 다시 쓰게 한다(ADR-136). 사용자: "이런
+    이해하고를 굳이 넣을 필요 있을까? 그냥 제안 그거만 있으면 되지". 문장 글 대신 번호만 적는다."""
+    numbers = [
+        str(number)
+        for number, sentence in enumerate(sentences, start=1)
+        if (sentence.paragraph or 0) == 0 and _RESTATES_UNDERSTANDING.search(sentence.text)
+    ]
+    if not numbers:
+        return ()
+    return (
+        f"{', '.join(numbers)}번째 문장이 첫 문단에서 공고를 어떻게 이해했는지 되풀이했다"
+        "('~로 이해하고'). 첫 문단은 인사 뒤에 제안만 한 문장으로 쓴다.",
+    )
 
 
 def _request(user_input: str) -> LlmRequest:

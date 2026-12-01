@@ -546,3 +546,25 @@ def test_a_draft_that_calls_us_a_team_is_rewritten_once() -> None:
     assert "2번째 문장(소제목 포함)이 지원자를 '팀'이라고 불렀다" in note
     assert "저희 팀 구성" not in note
     assert draft.sentences[1].heading == "수행 경험"
+
+
+def test_an_opening_that_restates_the_posting_is_rewritten_once() -> None:
+    """사용자: "이런 이해하고를 굳이 넣을 필요 있을까? 그냥 제안 그거만 있으면 되지"(ADR-136)."""
+    restating = as_output(
+        [
+            sentence(
+                "안녕하세요. 병원 예약 웹을 새로 만드는 일로 이해하고, Spring Boot 중심 구현을 "
+                "제안드립니다."
+            ),
+            *SENTENCES[1:],
+        ]
+    )
+    adapter = FakeLlmAdapter([restating, GOOD])
+
+    draft = draft_proposal(adapter, INPUT, FACTS)
+
+    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+    assert "1번째 문장이 첫 문단에서 공고를 어떻게 이해했는지 되풀이했다" in note
+    assert "병원 예약 웹을 새로" not in note
+    assert draft.sentences[0].text == SENTENCES[0]["text"]
+    assert "이해하고" not in adapter.requests[0].system_prompt.split("1번 문단은")[1].split("꼴")[0]

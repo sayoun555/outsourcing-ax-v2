@@ -580,6 +580,8 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 .mini-stats strong { font-size: 15px; }
 .cond-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
 .cond-grid dd { margin: 0; font-size: 14px; }
+.cond-grid { grid-auto-flow: row dense; } /* 짧은 조건은 긴 줄 앞뒤 빈 칸을 채운다 */
+.cond-grid .wide { grid-column: 1 / -1; }
 .price-row { display: flex; gap: 32px; padding: 10px 0; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
 .price-row div { display: flex; flex-direction: column; gap: 2px; }
 .price-row span { font-size: 12px; color: var(--text-muted); }
@@ -618,3 +620,9 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 }
 .apply-form-card .muted, .apply-form-card p.muted { font-size: 13px; line-height: 1.6; }
 @media (max-width: 720px), (display-mode: standalone) { .back-pill { display: none; } } /* 앱 바에 뒤로 단추가 있다 */
+/* 데스크톱 웹은 옆 공간을 더 쓴다(ADR-138, 사용자: "웹뷰는 조금 더 사이드 공간을 활용해도"). 1,440px
+   이상에서는 오른쪽 위에 떠 있는 결정 단추(오른쪽 16px + 폭 96px)와 겹치지 않게 양옆을 120px씩 남긴다.
+   앱뷰(홈 화면 앱)는 그대로 1,180px다. */
+@media (min-width: 1101px) { main { max-width: 1400px; padding: 24px 32px; } }
+@media (min-width: 1440px) { main { max-width: min(1680px, calc(100vw - 240px)); } }
+@media (display-mode: standalone) { main { max-width: 1180px; } }

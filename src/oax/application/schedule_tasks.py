@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from oax.application.applications import RESULTS
 from oax.application.closed_check import check_closed
 from oax.application.collect import (
     MODE_LABELS,
@@ -15,6 +16,7 @@ from oax.application.collect import (
     run_collection,
     utc_now,
 )
+from oax.application.notify import notifier_from, notify_jobs, web_base_url
 from oax.application.outbound import (
     JobAlerts,
     after_closed_check,
@@ -153,8 +155,13 @@ def result_action(
         except LoginFailedError:
             site_login_failed(settings, engine, str(Site.WISHKET))
             raise
+        notifier, _ = notifier_from(settings)
         for job_id, _, new in report.changed:
             after_result(settings, engine, job_id, new)
+            # 디스코드에도 공고마다 알린다(사용자: "여기로 알림 가도록해줘").
+            notify_jobs(
+                notifier, engine, f"지원 결과 · {RESULTS[new]}", [job_id], web_base_url(settings)
+            )
         return describe_results(report)
 
     return action

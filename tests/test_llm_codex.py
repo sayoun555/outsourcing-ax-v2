@@ -210,6 +210,9 @@ def test_secrets_and_api_keys_are_not_passed(
 
     env = fake_codex.calls()[0]["env"]
     assert "OPENAI_API_KEY" not in env and "OAX_WISHKET_PASSWORD" not in env
+    # macOS는 모든 프로세스에 __CF_USER_TEXT_ENCODING을 붙인다(oax가 넘긴 값이 아니다). 맥에서만
+    # 이 시험이 실패했다(docs/troubleshooting.md).
+    env.pop("__CF_USER_TEXT_ENCODING", None)
     assert set(env) <= {"PATH", "LANG", "LC_ALL", "TZ", "HOME", "CODEX_HOME", "SSL_CERT_FILE"}
 
 

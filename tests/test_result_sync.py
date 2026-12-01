@@ -308,3 +308,40 @@ def test_the_results_command_refuses_when_site_work_is_off(
 
     assert main(["results"]) != 0
     assert "위시켓 사이트 일이 꺼져 있다" in capsys.readouterr().err
+
+
+def test_result_changes_are_also_sent_to_discord(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """사용자: "결과 기능 넣었어 … 웹훅이야 여기로 알림 가도록해줘". 바뀐 공고마다 디스코드로
+    보낸다."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    import oax.application.schedule_tasks as tasks
+    from oax.settings import Settings
+
+    applied(engine, "100")
+    pages = FakeStatusPages({("미팅 예정", 1): page(card("100"))})
+
+    @contextmanager
+    def fake_collector(settings: object, site: object):  # type: ignore[no-untyped-def]
+        yield SimpleNamespace(pages=pages)
+
+    class Inbox:
+        sent: list[str] = []
+
+        def send(self, content: str) -> bool:
+            self.sent.append(content)
+            return True
+
+    discord = Inbox()
+    monkeypatch.setattr(tasks, "open_site_collector", fake_collector)
+    monkeypatch.setattr(tasks, "WishketPages", object)
+    monkeypatch.setattr(tasks, "notifier_from", lambda settings: (discord, None))
+
+    line = tasks.result_action(engine, Settings(), now=lambda: NOW)()
+
+    assert "바뀜 1" in line
+    (message,) = discord.sent
+    assert "지원 결과 · 미팅" in message and "공고 100" in message

@@ -25,14 +25,18 @@
       {% if job.purged_at %}<span class="tag">본문 · 첨부 정리됨</span>{% endif %}
     </div>
     <h1 class="posting-title">{{ detail.title }}</h1>
+    {% if job.summary or detail.policy %}
     <div class="ai-box">
       {% if job.summary %}<p>{{ job.summary }}</p>{% endif %}
+      {# 근거 경로 · v1식 점수는 위에 보이지 않는다(사용자: "굳이 넣지말고"). 적합도 태그와 맨 아래 접힌
+         근거 경로에 남는다. #}
+      {% if detail.policy %}
       <div class="ai-box-meta">
-        <span>근거 경로 {% if detail.ontology_score is not none %}{{ detail.ontology_score | round | int }}{% elif detail.has_ontology_result %}점수 없음{% else %}-{% endif %}</span>
-        <span>v1식 {% if detail.v1_score is not none %}{{ detail.v1_score | round | int }}{% else %}-{% endif %}</span>
-        {% if detail.policy %}{% for reason in detail.policy.reasons %}<span class="tag">{{ reason_labels.get(reason, reason) }}</span>{% endfor %}{% endif %}
+        {% for reason in detail.policy.reasons %}<span class="tag">{{ reason_labels.get(reason, reason) }}</span>{% endfor %}
       </div>
+      {% endif %}
     </div>
+    {% endif %}
     <div class="button-row posting-links">
       {% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noreferrer noopener">{{ site_labels.get(job.site, job.site) }} 원문 ↗</a>{% endif %}
       {% if not job.hidden_at %}
@@ -64,7 +68,8 @@
     {% if conditions %}
     <div class="info-box">
       <h2>프로젝트 조건</h2>
-      <dl class="cond-grid">{% for row in conditions %}<div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>{% endfor %}</dl>
+      {# 긴 값(핵심 과업 등)은 반쪽 칸에서 여러 줄로 접히지 않게 가로 한 줄 전체를 쓴다. #}
+      <dl class="cond-grid">{% for row in conditions %}<div{% if row.value | length > 30 %} class="wide"{% endif %}><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>{% endfor %}</dl>
     </div>
     {% endif %}
     <div class="price-row">
@@ -309,10 +314,18 @@
     {% set suggested_label = '직접 고름' if chosen_by_person else ('AI 추천' if ai_choice is not none else '기술 기준') %}
     <div class="portfolio-block">
       <header class="card-head"><h2>포트폴리오 선택</h2>{% if ai_choice is not none or picks %}<span class="card-meta"><span class="tag">{{ suggested_label }}</span></span>{% endif %}</header>
-      {% if can_decide and portfolio_options %}
+      {% if (can_decide or can_request) and portfolio_options %}
+      {# 정책 거절 공고에는 결재 폼이 없다. 고른 포트폴리오로 초안을 요청하는 폼을 따로 둔다(ADR-135). #}
+      {% set pick_form = 'decision-form' if can_decide else 'portfolio-draft-form' %}
+      {% if not can_decide %}
+      <form id="portfolio-draft-form" method="post" action="/jobs/{{ job.id }}/draft-request">
+        <input type="hidden" name="version" value="{{ job.version }}">
+        <input type="hidden" name="portfolio_by" value="person">
+      </form>
+      {% endif %}
       <div class="portfolio-grid">
         {% for option in portfolio_options %}
-        <label class="portfolio-tile"><input form="decision-form" type="checkbox" name="portfolio" value="{{ option.portfolio.id }}" {% if option.suggested %}checked{% endif %}>
+        <label class="portfolio-tile"><input form="{{ pick_form }}" type="checkbox" name="portfolio" value="{{ option.portfolio.id }}" {% if option.suggested %}checked{% endif %}>
           <span class="portfolio-name">{{ option.portfolio.title }}</span>
           {% if option.suggested %}<span class="tag">{{ suggested_label }}</span>{% endif %}
           {% if not option.number %}<span class="muted">(이 사이트 번호 없음)</span>{% endif %}
@@ -321,7 +334,7 @@
       </div>
       {% if can_request %}
       <div class="button-row">
-        <button form="decision-form" class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">고른 포트폴리오로 초안 {% if job.status == 'DRAFTED' %}다시 만들기{% else %}만들기{% endif %}</button>
+        <button form="{{ pick_form }}" class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">고른 포트폴리오로 초안 {% if job.status == 'DRAFTED' %}다시 만들기{% else %}만들기{% endif %}</button>
         <span class="muted">체크한 포트폴리오를 바탕으로 제안서를 쓴다(AI가 다시 고르지 않는다).</span>
       </div>
       {% endif %}

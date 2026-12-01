@@ -278,9 +278,10 @@ def test_missing_job_is_404_and_unreadable_files_are_noted(
     assert "사실 그래프를 읽지 못했다" in noted.text
 
 
-def test_job_with_no_matchable_requirement_shows_no_score(
+def test_job_page_does_not_show_path_and_v1_scores_at_the_top(
     engine: Engine, settings: Settings
 ) -> None:
+    """사용자: "근거 경로 0 v1식 5 이거 굳이 넣지말고". 요약 칸에 점수 줄을 두지 않는다."""
     with Session(engine) as session, session.begin():
         job = add_job(session, 20, "NEEDS_APPROVAL", created_at=datetime(2026, 11, 20))
         session.add(FitResult(job_id=job.id, method="ontology", score=None, evidence_paths=[]))
@@ -288,7 +289,12 @@ def test_job_with_no_matchable_requirement_shows_no_score(
 
     html = client(engine, settings).get(f"/jobs/{job_id}").text
 
-    assert "점수 없음" in html
+    head = html[
+        html.index('class="posting-title"') : html.index('class="button-row posting-links"')
+    ]
+    assert "v1식" not in head and "근거 경로" not in head and "점수 없음" not in head
+    # 요약도 정책 이유도 없으면 빈 요약 칸을 그리지 않는다(ADR-138).
+    assert 'class="ai-box"' not in html
 
 
 # 사이트 정보 먼저 · 원문 링크 · 본문 전체(ADR-089)
@@ -324,6 +330,7 @@ def test_job_page_shows_site_info_and_full_body_before_ai_results(
             },
         )
         job.body = body
+        job.summary = "대중교통 데이터를 GTFS로 만드는 일이다."
         job_id = job.id
 
     page = client(engine, settings).get(f"/jobs/{job_id}").text
@@ -430,6 +437,56 @@ def test_the_decision_form_offers_every_portfolio_with_the_ai_choice_checked_fir
     decision = page[page.index('<form id="decision-form"') :]
     assert 'name="portfolio_by" value="person"' in decision[: decision.index("</form>")]
     assert f'formaction="/jobs/{job_id}/draft-request"' in block
+
+
+def test_a_policy_rejected_job_can_still_pick_portfolios_for_a_draft(
+    engine: Engine, settings: Settings
+) -> None:
+    """사용자: "그 외주 자동화 정책 거절 된 것들도 내가 포트폴리오 할 수 있도록 해줘"(ADR-135).
+    정책 거절 공고에는 결재 폼이 없어 체크 목록이 안 보였다. 초안 요청 폼에 붙여 보인다."""
+    catalog = PortfolioCatalog(
+        (
+            Portfolio("booking-web", "병원 예약 웹", None, {Site.WISHKET: "111"}, ("booking-api",)),
+            Portfolio("design-site", "디자인 포트폴리오", None, {Site.WISHKET: "222"}, ("x",)),
+        )
+    )
+    settings.portfolios_path.write_text(portfolios_yaml_text(catalog), encoding="utf-8")
+    settings.templates_dir.mkdir(parents=True, exist_ok=True)
+    (settings.templates_dir / f"{settings.default_template}.md").write_text("안녕하세요.")
+    with Session(engine) as session, session.begin():
+        job_id = add_job(session, 20, "POLICY_REJECTED", title="카페 지도 커뮤니티 웹").id
+    web = client(engine, settings)
+
+    page = web.get(f"/jobs/{job_id}").text
+
+    block = portfolio_block(page)
+    assert 'id="decision-form"' not in page  # 결재(지원 · 보류 · 거절)는 그대로 없다
+    assert (
+        'form="portfolio-draft-form" type="checkbox" name="portfolio" value="design-site"' in block
+    )
+    form = block[block.index('<form id="portfolio-draft-form"') :]
+    form = form[: form.index("</form>")]
+    assert f'action="/jobs/{job_id}/draft-request"' in form
+    assert 'name="portfolio_by" value="person"' in form
+    assert 'form="portfolio-draft-form" class="button" type="submit"' in block
+
+    response = web.post(
+        f"/jobs/{job_id}/draft-request",
+        data={"version": 1, "portfolio_by": "person", "portfolio": ["design-site"]},
+        headers={"origin": "http://127.0.0.1:8790"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    with Session(engine) as session:
+        job = session.get_one(Job, job_id)
+        assert job.status == "DRAFT_REQUESTED"
+        entry = session.scalars(
+            select(AuditLogEntry)
+            .where(AuditLogEntry.job_id == job_id)
+            .order_by(AuditLogEntry.id.desc())
+        ).first()
+        assert entry is not None and entry.detail["portfolio_ids"] == ["design-site"]
 
 
 def test_job_page_without_ai_choice_keeps_the_rule_based_list(
