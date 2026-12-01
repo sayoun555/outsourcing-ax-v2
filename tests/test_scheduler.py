@@ -210,6 +210,7 @@ def test_both_sites_are_scheduled_by_default(
     assert [(task.name, task.every) for task in tasks] == [
         ("wishket 수집", timedelta(days=1)),
         ("wishket 마감 확인", timedelta(hours=1)),
+        ("wishket 결과 확인", timedelta(hours=6)),  # 미팅 · 수주 · 탈락을 읽는다(ADR-132)
         ("freemoa 수집", timedelta(days=1)),
         ("freemoa 마감 확인", timedelta(hours=1)),
         ("처리", timedelta(minutes=30)),  # 같은 틱이면 수집 뒤에 돈다

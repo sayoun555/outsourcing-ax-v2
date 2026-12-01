@@ -64,14 +64,17 @@ EXTRACTION = {
 SUMMARY = {"sentences": ["병원 예약 웹을 만드는 일이다.", "예산은 1,500만원이다."]}
 BASELINE = {"score": 70, "reason": "Spring Boot 경험이 맞는다"}
 PROPOSAL = {
+    # 기본 템플릿의 뼈대(1 첫 인사 · 2 경험 · 3 계획)를 따른다(ADR-131).
     "paragraphs": [
         {
+            "section": 1,
             "heading": "",
             "sentences": [
                 {"text": "안녕하세요, 공고를 보고 지원합니다.", "kind": "general", "fact_ids": []}
             ],
         },
         {
+            "section": 2,
             "heading": "수행 경험",
             "sentences": [
                 {
@@ -79,10 +82,17 @@ PROPOSAL = {
                     "kind": "claim",
                     "fact_ids": ["booking-api"],
                 },
+            ],
+        },
+        {
+            "section": 3,
+            "heading": "진행 계획",
+            "sentences": [
                 {"text": "60일 안에 마치겠습니다.", "kind": "general", "fact_ids": []},
             ],
         },
-    ]
+    ],
+    "answers": [],
 }
 
 

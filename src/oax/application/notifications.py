@@ -10,6 +10,8 @@
   세어도 21개가 한꺼번에 떴다(초안을 여러 번 다시 만든 날). 목록에는 그대로 보인다.
 - 자동 지원 한 번(AUTO_APPLY 기록)도 알린다: 제출 · 이미 지원돼 있음 = "지원 완료", 그 밖 = "지원
   실패"(사용자: "지원이 끝나면 알림도 와야 하고", ADR-117). 누르면 공고의 지원 기록 칸(#apply)으로.
+- 위시켓에서 읽어 지원 결과를 바꾼 것(APPLICATION_RESULT, pipeline)도 알린다: "미팅 잡힘" ·
+  "수주" · "탈락"(ADR-132). 사람이 화면에서 바꾼 결과는 알리지 않는다(자기가 한 일이다).
 """
 
 from dataclasses import dataclass
@@ -19,6 +21,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from oax.application.applications import RESULT_ACTION
 from oax.application.auto_apply import APPLY_ATTEMPT_ACTION, OutcomeKind
 from oax.application.inbox import display_title
 from oax.domain.job import Actor, JobStatus
@@ -34,6 +37,10 @@ KIND_LABELS = {
     "draft_failed": "초안 실패",
     "apply_done": "지원 완료",
     "apply_failed": "지원 실패",
+    "result_meeting": "미팅 잡힘",
+    "result_won": "수주",
+    "result_lost": "탈락",
+    "result_changed": "결과 바뀜",
 }
 APPLIED_OUTCOMES = frozenset({str(OutcomeKind.SUBMITTED), str(OutcomeKind.ALREADY_APPLIED)})
 
@@ -54,7 +61,7 @@ class NotificationItem:
 
     @property
     def url(self) -> str:
-        anchor = "apply" if self.kind.startswith("apply") else "proposal"
+        anchor = "apply" if self.kind.startswith(("apply", "result")) else "proposal"
         return f"/jobs/{self.job_id}#{anchor}"
 
 
@@ -74,14 +81,15 @@ class Notifications:
 
 
 def _events() -> ColumnElement[bool]:
-    """알림이 되는 기록: 처리(pipeline)가 초안을 끝냈거나 초안 단계에서 실패한 것, 그리고 자동
-    지원 한 번."""
+    """알림이 되는 기록: 처리(pipeline)가 초안을 끝냈거나 초안 단계에서 실패한 것, 자동 지원 한 번,
+    위시켓에서 읽어 바꾼 지원 결과."""
     done = AuditLogEntry.to_status == JobStatus.DRAFTED
     failed = (AuditLogEntry.to_status == JobStatus.FAILED) & AuditLogEntry.from_status.in_(
         DRAFT_STATUSES
     )
     applied = AuditLogEntry.action == APPLY_ATTEMPT_ACTION
-    return (AuditLogEntry.actor == Actor.PIPELINE) & (done | failed | applied)
+    result = AuditLogEntry.action == RESULT_ACTION
+    return (AuditLogEntry.actor == Actor.PIPELINE) & (done | failed | applied | result)
 
 
 def load_notifications(session: Session, reader: str) -> Notifications:
@@ -167,6 +175,9 @@ def _last_seen(session: Session, reader: str) -> int:
 
 
 def _kind(entry: AuditLogEntry) -> str:
+    if entry.action == RESULT_ACTION:
+        kind = f"result_{(entry.detail or {}).get('to')}"
+        return kind if kind in KIND_LABELS else "result_changed"
     if entry.action == APPLY_ATTEMPT_ACTION:
         outcome = (entry.detail or {}).get("outcome")
         return "apply_done" if outcome in APPLIED_OUTCOMES else "apply_failed"

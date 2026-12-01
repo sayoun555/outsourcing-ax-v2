@@ -57,7 +57,7 @@ from oax.application.portfolio_catalog import (
     replace_portfolio,
 )
 from oax.application.run_command import RunRefusedError, load_reviewed_facts, pipeline_context
-from oax.application.schedule_tasks import scheduled_tasks
+from oax.application.schedule_tasks import result_action, scheduled_tasks
 from oax.application.scheduler import (
     Scheduler,
     SchedulerStatus,
@@ -150,6 +150,11 @@ def _build_parser() -> argparse.ArgumentParser:
         )
     )
     _configure_collect(commands.add_parser("collect", help="사이트 공고를 한 번 수집한다"))
+    results = commands.add_parser(
+        "results",
+        help="위시켓 '내 프로젝트 관리'를 읽어 지원 결과(미팅 · 수주 · 탈락)를 한 번 맞춘다",
+    )
+    results.set_defaults(run=_run_results)
     _configure_portfolio(commands.add_parser("portfolio", help="포트폴리오 목록을 다룬다"))
     run = commands.add_parser("run", help="등록된 공고를 처리 단계마다 옮긴다(파이프라인 한 번)")
     run.description = (
@@ -391,6 +396,24 @@ def _run_collect(args: argparse.Namespace) -> int:
                 raise
             print(_describe_collect(report))
             _report_notification(settings, after_collection(settings, engine, args.site, report))
+    except RunLockedError as error:
+        return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
+    except CollectError as error:
+        return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_COLLECT_FAILED)
+    return EXIT_OK
+
+
+def _run_results(args: argparse.Namespace) -> int:
+    """위시켓 지원 결과 확인 한 번(ADR-132). 스케줄러와 같은 일이고, 실행 잠금을 함께 쓴다."""
+    settings = Settings()
+    if not settings.collect_enabled or not settings.automates(Site.WISHKET):
+        return _refuse(
+            _COLLECT_REFUSED,
+            "위시켓 사이트 일이 꺼져 있다(OAX_COLLECT_ENABLED · OAX_AUTOMATION_SITES)",
+        )
+    try:
+        with run_lock(settings.run_lock_path), migrated_engine(settings.db_path) as engine:
+            print(result_action(engine, settings)())
     except RunLockedError as error:
         return _refuse(_COLLECT_REFUSED, str(error), exit_code=EXIT_RUN_LOCKED)
     except CollectError as error:

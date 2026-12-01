@@ -12,6 +12,7 @@ from playwright.sync_api import Page
 
 from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
+from oax.infrastructure.collectors.wishket_applications import StatusPage, status_url
 from oax.infrastructure.collectors.wishket_html import (
     APPLY_FORM_SELECTOR,
     APPLY_PATH,
@@ -183,6 +184,10 @@ class WishketPages:
 
     def detail_page(self, url: str) -> str:
         return self.open_logged_in(url, DETAIL_READY_SELECTOR).content()
+
+    def application_status_page(self, status: StatusPage, page_number: int = 1) -> str:
+        """ "내 프로젝트 관리"의 한 화면(지원 종료 · 미팅 예정 · 계약 …, ADR-132)."""
+        return self.open_logged_in(status_url(status, page_number)).content()
 
     def apply_form(self, url: str) -> str | None:
         """지원 폼(`<공고 주소>/proposal/apply/`)을 열기만 한다. 폼 주소에 머물지 못하고 다른

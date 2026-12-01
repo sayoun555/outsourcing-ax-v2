@@ -103,9 +103,17 @@ def decide(
     budget: tuple[str, ...] = ("500만 원",),
     fit: OntologyFit = EXACT_FIT,
     days_left: int | None = None,
+    field_text: str = "",
 ) -> PolicyDecision:
     deadline = None if days_left is None else TODAY + timedelta(days=days_left)
-    return classify(config, budget_values=budget, ontology_fit=fit, deadline=deadline, today=TODAY)
+    return classify(
+        config,
+        budget_values=budget,
+        ontology_fit=fit,
+        deadline=deadline,
+        today=TODAY,
+        field_text=field_text,
+    )
 
 
 def test_fits_used_below_have_the_scores_they_claim() -> None:
@@ -620,3 +628,46 @@ def test_application_belongs_to_the_callers_transaction(engine: Engine) -> None:
 
     assert stored_job(engine, job_id) == before
     assert policy_entries(engine) == []
+
+
+# 저희 분야는 거절하지 않는다(ADR-133)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "개인 카페 사진 지도 커뮤니티 웹 구축",
+        "스포츠 구단 팬 어플 개발",
+        "병원 예약 앱 리뉴얼",
+        "전자도면 검수 플랫폼 UI/UX 디자인 리뉴얼",
+        "ux 개선 컨설팅",
+        "카페24 쇼핑몰 스킨 수정",
+        "Cafe24 skin migration",
+    ],
+)
+def test_our_field_with_no_path_goes_to_a_person_instead_of_rejection(title: str) -> None:
+    """사용자: "웹 앱 UIUX 카페24 이런건 정책 거절 안하게 하면 되잖아 애초에 우리 포폴에도
+    저것들이 있고". 온톨로지가 기능 말(지도 · 커뮤니티)을 몰라 경로가 0개가 된 공고다."""
+    decision = decide(fit=MISMATCH_FIT, field_text=title)
+
+    assert decision.outcome is JobStatus.NEEDS_APPROVAL
+    assert PolicyReason.OUR_FIELD_NO_PATH in decision.reasons
+    assert PolicyReason.NO_ONTOLOGY_PATH not in decision.reasons
+
+
+@pytest.mark.parametrize(
+    "title", ["Unity 3D 게임 개발", "User Guide 번역", "BUILD 자동화 스크립트"]
+)
+def test_other_fields_with_no_path_are_still_rejected(title: str) -> None:
+    decision = decide(fit=MISMATCH_FIT, field_text=title)
+
+    assert decision.outcome is JobStatus.POLICY_REJECTED
+    assert decision.reasons[0] is PolicyReason.NO_ONTOLOGY_PATH
+
+
+def test_our_field_does_not_lift_the_budget_floor() -> None:
+    """예산 하한(ADR-010)은 분야와 상관없이 그대로다."""
+    decision = decide(budget=("50만 원",), fit=MISMATCH_FIT, field_text="쇼핑몰 웹 구축")
+
+    assert decision.outcome is JobStatus.POLICY_REJECTED
+    assert decision.reasons[0] is PolicyReason.BUDGET_BELOW_FLOOR

@@ -53,6 +53,7 @@ uv run oax serve                  # http://127.0.0.1:8790
 | `oax serve` | 웹 화면 + 스케줄러(수집 매일 오후 8시 · 마감 확인 1시간 · 처리 30분)를 한 프로세스로 |
 | `oax service install [--with-tunnel] [--with-n8n]` | `oax serve`(와 cloudflared · n8n)를 맥 launchd · 리눅스 systemd 서비스로 |
 | `oax collect <사이트>` · `oax run` · `oax apply <번호>` | 수집 한 번 · 처리 한 번 · 자동 지원 한 번 |
+| `oax results` | 위시켓 "내 프로젝트 관리"를 읽어 지원 결과(미팅 · 수주 · 탈락)를 맞춘다. `oax serve`는 6시간마다 한다(ADR-132) |
 | `oax add` | 공고를 손으로 등록(본문 · 첨부) |
 | `oax facts` · `oax export-facts` · `oax portfolio` | 사실 그래프 · 포트폴리오 목록 |
 | `oax eval export · run · check · baseline` | 정답셋 · 평가 · 회귀 검사 |

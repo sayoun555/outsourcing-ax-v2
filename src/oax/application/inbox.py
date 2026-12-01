@@ -95,6 +95,7 @@ STATUS_LABELS: Mapping[str, str] = {
 REASON_LABELS: Mapping[str, str] = {
     PolicyReason.BUDGET_BELOW_FLOOR: "예산이 하한 미만",
     PolicyReason.NO_ONTOLOGY_PATH: "기술이 전혀 맞지 않음(근거 경로 0개)",
+    PolicyReason.OUR_FIELD_NO_PATH: "근거 경로 0개지만 저희 분야(웹 · 앱 · UI/UX · 카페24)",
     PolicyReason.DEADLINE_NEAR: "마감 임박",
     PolicyReason.BUDGET_NOT_FOUND: "예산을 읽지 못함",
     PolicyReason.NO_MATCHABLE_REQUIREMENT: "맞춰 볼 기술 요구 없음",

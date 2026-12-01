@@ -1,5 +1,5 @@
-"""스케줄러가 도는 일(설계 E7, ADR-055 · ADR-077): 사이트마다 수집 · 마감 확인, 그리고 처리.
-사이트 일은 일마다 브라우저를 열고 닫는다."""
+"""스케줄러가 도는 일(설계 E7, ADR-055 · ADR-077): 사이트마다 수집 · 마감 확인, 위시켓 지원 결과
+확인(ADR-132), 그리고 처리. 사이트 일은 일마다 브라우저를 열고 닫는다."""
 
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -20,9 +20,12 @@ from oax.application.outbound import (
     after_closed_check,
     after_collection,
     after_pipeline,
+    after_result,
     site_login_failed,
 )
 from oax.application.pipeline import DEFAULT_MAX_LLM_CALLS, run_pipeline
+from oax.application.result_sync import describe as describe_results
+from oax.application.result_sync import sync_results
 from oax.application.retention import purge_old_jobs
 from oax.application.run_command import RunRefusedError, pipeline_context
 from oax.application.scheduler import CLOSED_CHECK_EVERY, COLLECT_EVERY, Task, TaskFailedError
@@ -30,12 +33,15 @@ from oax.domain.facts import InvalidFactsError
 from oax.domain.job import Actor, JobStatus, Site
 from oax.infrastructure.collectors.base import LoginFailedError
 from oax.infrastructure.collectors.sites import open_site_collector
+from oax.infrastructure.collectors.wishket import WishketPages
 from oax.infrastructure.db.models import AuditLogEntry
 from oax.settings import Settings
 
 PIPELINE_TASK_NAME = "처리"
 PURGE_TASK_NAME = "정리"
 PURGE_EVERY = timedelta(days=1)
+RESULT_CHECK_EVERY = timedelta(hours=6)
+"""위시켓 지원 결과 확인 간격(ADR-132). 단계 화면 8개를 읽어 한 번에 1~2분이다."""
 
 
 def scheduled_tasks(
@@ -61,6 +67,11 @@ def scheduled_tasks(
                 )
             )
             tasks.append(Task(f"{site} 마감 확인", CLOSED_CHECK_EVERY, check, group=str(site)))
+            if site is Site.WISHKET:
+                results = result_action(engine, settings)
+                tasks.append(
+                    Task(f"{site} 결과 확인", RESULT_CHECK_EVERY, results, group=str(site))
+                )
     if settings.pipeline_every_minutes > 0:
         every = timedelta(minutes=settings.pipeline_every_minutes)
         process = process_action(engine, settings, today)
@@ -122,6 +133,29 @@ def check_action(
             f"확인 {report.checked}, 마감으로 옮김 {len(report.closed)}, "
             f"건너뜀 {len(report.skipped)}"
         )
+
+    return action
+
+
+def result_action(
+    engine: Engine, settings: Settings, now: Callable[[], datetime] = utc_now
+) -> Callable[[], str]:
+    """위시켓 지원 결과 확인 한 번(ADR-132, 스케줄러 · `oax results`). 실행 잠금은 부르는 쪽이
+    쥔다. 바뀐 결과마다 사건(APPLICATION_RESULT)을 보낸다."""
+
+    def action() -> str:
+        try:
+            with open_site_collector(settings, Site.WISHKET) as collector:
+                pages = collector.pages
+                if not isinstance(pages, WishketPages):
+                    raise TypeError("위시켓 수집기가 아니다")
+                report = sync_results(engine, pages, now=now())
+        except LoginFailedError:
+            site_login_failed(settings, engine, str(Site.WISHKET))
+            raise
+        for job_id, _, new in report.changed:
+            after_result(settings, engine, job_id, new)
+        return describe_results(report)
 
     return action
 

@@ -4,6 +4,8 @@
 규칙(위에서부터 본다)
 1. 예산 하한: 예산 글에서 읽은 가장 큰 총액이 하한 미만이면 거절한다.
 2. 기술 완전 불일치: 맞춰 본 요구(기술 · 도메인 · 산출물)가 있는데 온톨로지 경로가 0개면 거절한다.
+   다만 공고 제목 · 요구에 저희 분야(웹 · 앱 · UI/UX · 카페24)가 있으면 거절하지 않고 사람 결재다
+   (ADR-133). 온톨로지가 기능 말(지도 · 커뮤니티 · 사진 업로드)을 몰라 경로가 0개가 되기 때문이다.
 3. 마감 임박: 마감까지 남은 날이 기준(기본 2일) 이하면 "급함"이다. 거절하지 않고, 자동 초안으로도
    보내지 않는다(사람 결재). 거절된 공고에도 급함 표시는 남는다.
 4. 예산 미추출: 총액을 읽지 못했으면 사람 결재다. 맞춰 볼 요구가 없어도(적합도 점수가 없음) 사람
@@ -14,6 +16,7 @@
 판정은 코드가 한다(CONFIRMED). 거절도 사람이 뒤집을 수 있다(정책 거절 → 초안 요청, D14).
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -31,6 +34,22 @@ MIN_FIT_THRESHOLD = 0
 MAX_FIT_THRESHOLD = 100
 
 _POLICY_KEYS = ("budget_floor_won", "urgent_within_days", "auto_draft", "fit_threshold")
+
+OUR_FIELD_TERMS = ("웹", "앱", "어플", "UI", "UX", "카페24", "Cafe24")
+"""저희가 하는 분야(ADR-133). 사용자: "웹 앱 UIUX 카페24 이런건 정책 거절 안하게 하면 되잖아
+애초에 우리 포폴에도 저것들이 있고". 영문 말은 낱말로만 본다("Guide"의 ui는 아니다)."""
+_OUR_FIELD = re.compile(
+    "|".join(
+        rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])" if term.isascii() else re.escape(term)
+        for term in OUR_FIELD_TERMS
+    ),
+    re.IGNORECASE,
+)
+
+
+def is_our_field(text: str) -> bool:
+    """공고 제목 · 요구에 저희 분야 말이 있다."""
+    return _OUR_FIELD.search(text) is not None
 
 
 class InvalidPolicyError(ValueError):
@@ -72,6 +91,8 @@ class PolicyReason(StrEnum):
     """거절: 예산이 하한 미만."""
     NO_ONTOLOGY_PATH = "no_ontology_path"
     """거절: 기술 완전 불일치(맞춰 본 요구가 있는데 근거 경로 0개)."""
+    OUR_FIELD_NO_PATH = "our_field_no_path"
+    """사람 결재: 근거 경로는 0개지만 저희 분야(웹 · 앱 · UI/UX · 카페24) 공고다(ADR-133)."""
     DEADLINE_NEAR = "deadline_near"
     """급함: 마감 임박. 사람 결재로 보낸다."""
     BUDGET_NOT_FOUND = "budget_not_found"
@@ -92,6 +113,7 @@ _APPROVAL_REASONS = frozenset(
         PolicyReason.DEADLINE_NEAR,
         PolicyReason.BUDGET_NOT_FOUND,
         PolicyReason.NO_MATCHABLE_REQUIREMENT,
+        PolicyReason.OUR_FIELD_NO_PATH,
     }
 )
 """자동 초안 대신 사람 결재로 보내는 규칙."""
@@ -141,14 +163,16 @@ def classify(
     ontology_fit: OntologyFit,
     deadline: date | None,
     today: date,
+    field_text: str = "",
 ) -> PolicyDecision:
     """공고를 정책으로 나눈다. budget_values는 근거 검사를 지난 예산 요구의 근거 인용이다
-    (ADR-071). 마감일을 모르면 deadline은 None이고, 마감 임박 규칙을 보지 않는다."""
+    (ADR-071). 마감일을 모르면 deadline은 None이고, 마감 임박 규칙을 보지 않는다. field_text는
+    저희 분야인지 볼 글(공고 제목 · 요구 값, ADR-133)이다."""
     ceiling = budget_ceiling_won(budget_values)
     days_to_deadline = None if deadline is None else (deadline - today).days
     reasons = [
         *_budget_reasons(config, ceiling),
-        *_ontology_reasons(ontology_fit),
+        *_ontology_reasons(ontology_fit, field_text),
         *_deadline_reasons(config, days_to_deadline),
     ]
     outcome = _outcome(config, reasons, ontology_fit.score)
@@ -171,10 +195,12 @@ def _budget_reasons(config: PolicyConfig, ceiling: int | None) -> list[PolicyRea
     return []
 
 
-def _ontology_reasons(ontology_fit: OntologyFit) -> list[PolicyReason]:
+def _ontology_reasons(ontology_fit: OntologyFit, field_text: str) -> list[PolicyReason]:
     if not ontology_fit.requirements:
         return [PolicyReason.NO_MATCHABLE_REQUIREMENT]
     if not ontology_fit.paths:
+        if is_our_field(field_text):
+            return [PolicyReason.OUR_FIELD_NO_PATH]
         return [PolicyReason.NO_ONTOLOGY_PATH]
     return []
 

@@ -383,6 +383,7 @@ def _policy_work(
                 .order_by(Requirement.id)
             )
         )
+        title = job.title or ""
     fit = fit_by_ontology(requirements, context.ontology, context.facts)
     decision = classify(
         context.policy,
@@ -390,6 +391,8 @@ def _policy_work(
         ontology_fit=fit,
         deadline=deadline,
         today=context.today,
+        # 저희 분야(웹 · 앱 · UI/UX · 카페24)면 경로가 0개여도 거절하지 않는다(ADR-133).
+        field_text=" ".join([title, *(requirement.value for requirement in requirements)]),
     )
 
     def save(session: Session, job: Job) -> JobStatus:
