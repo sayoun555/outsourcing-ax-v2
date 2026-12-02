@@ -16,7 +16,7 @@ from oax.application.collect import (
     run_collection,
     utc_now,
 )
-from oax.application.notify import notifier_from, notify_jobs, web_base_url
+from oax.application.notify import notify_jobs, result_notifier_from, web_base_url
 from oax.application.outbound import (
     JobAlerts,
     after_closed_check,
@@ -155,10 +155,11 @@ def result_action(
         except LoginFailedError:
             site_login_failed(settings, engine, str(Site.WISHKET))
             raise
-        notifier, _ = notifier_from(settings)
+        notifier, _ = result_notifier_from(settings)
         for job_id, _, new in report.changed:
             after_result(settings, engine, job_id, new)
-            # 디스코드에도 공고마다 알린다(사용자: "여기로 알림 가도록해줘").
+            # 디스코드에도 공고마다 알린다(사용자: "여기로 알림 가도록해줘"). 결과 웹훅이 있으면
+            # 공고 알림과 다른 채널("결과알림")로 간다(ADR-141).
             notify_jobs(
                 notifier, engine, f"지원 결과 · {RESULTS[new]}", [job_id], web_base_url(settings)
             )

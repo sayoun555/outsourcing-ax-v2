@@ -43,6 +43,9 @@
 | 제안서마다 "~로 이해했습니다"를 두 번 쓰고 "~하겠습니다"가 6~8번 나왔다 | 문장 규칙의 예시 "공고 이해(~로 이해했습니다)"를 AI가 말투로 따라 했다 | 예시를 빼고, 같은 맺음말을 되풀이하지 않게(이해했다는 말은 첫 문단 한 번) 지시 (ADR-102) |
 | agy 호출이 한 번에 30~38초 걸린다(Claude는 6~13초) | agy는 에이전트라 매번 도구 설명 등 약 1만 토큰을 함께 보낸다 | 아직 그대로다. 처리는 30분마다 뒤에서 돌아 결재에는 지장이 적다 |
 | agy 로그인이 풀렸다(실패 이유에 "로그인이 없다" · "authentication required") | 토큰이 만료되거나 지워졌다 | 새 PowerShell 창에서 `docker compose run --rm --no-deps -w /tmp oax agy`로 다시 로그인한다 (deploy.md 7절) |
+| GPT 로그인 코드를 넣어도 "Enable device code sign-in for Codex … in ChatGPT Security Settings"가 나왔다 | ChatGPT 계정은 기기 코드 로그인이 기본으로 꺼져 있다 | ChatGPT 설정 → 보안에서 켜고 `codex login --device-auth`를 다시 돌려 새 코드를 넣는다. 코드는 15분이면 끝난다 (ADR-142) |
+| GPT 호출이 "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account"로 실패했다 | 기본 모델 gpt-5.5는 ChatGPT 구독 로그인으로 쓸 수 없다 | `codex debug models`의 목록에서 골라 기본을 gpt-6-luna로 바꿨다 (ADR-142) |
+| 위시켓 지원 결과 알림이 새 공고 알림 사이에 묻혔다 | 결과도 공고 채널 웹훅(`OAX_DISCORD_WEBHOOK_URL`)으로 보냈다 | 결과만 `OAX_DISCORD_RESULT_WEBHOOK_URL`("결과알림" 채널)로 보낸다 (ADR-141) |
 
 ## Docker · 배포 (Windows PC)
 

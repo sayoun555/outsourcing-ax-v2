@@ -145,7 +145,7 @@ class Settings(BaseSettings):
     걸린 AI는 풀리는 시각까지 건너뛰고, 그 뒤 다시 앞 AI부터 부른다."""
     llm_cooldown_path: Path = Path("data/llm-cooldowns.json")
     """AI · 모델별로 다시 써도 되는 시각을 남기는 파일(ADR-109). Docker에서는 볼륨 oax_db."""
-    gpt_model: str = "gpt-5.5"
+    gpt_model: str = "gpt-6-luna"
     """`codex exec --model`에 넘기는 모델(ChatGPT 구독으로 쓸 수 있는 이름, ADR-109)."""
     gpt_effort: GptEffort = "medium"
     """GPT의 추론 정도(`model_reasoning_effort`)."""
@@ -192,6 +192,9 @@ class Settings(BaseSettings):
 
     discord_webhook_url: SecretStr | None = None
     """디스코드 알림 웹훅(E10). 비어 있으면 알림을 보내지 않는다. 비밀값이다."""
+    discord_result_webhook_url: SecretStr | None = None
+    """위시켓 지원 결과(미팅 · 수주 · 탈락) 알림만 보낼 디스코드 웹훅(ADR-141). 비어 있으면 위의
+    공고 알림 채널로 보낸다. 비밀값이다."""
 
     pipeline_workers: int = Field(default=1, ge=1, le=8)
     """처리에서 함께 분석하는 공고 수(ADR-096). AI 호출이 느릴수록(Gemini agy 30초+) 크게 둔다.

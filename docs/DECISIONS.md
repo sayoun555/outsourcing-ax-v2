@@ -4295,3 +4295,43 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - **마크다운 목록을 허용하고 화면에서 그리기**: 위시켓 지원서는 일반 글이라 기호가 그대로 보인다(ADR-102).
 
 **고칠 곳**: `src/oax/domain/proposal_text.py`(`join_sentences` · `is_list_item` · `_is_heading_line`), `src/oax/application/proposal.py`(지시), `templates/job.html` · `static/app.css`(`.para-lines`), `tests/test_proposal_text.py`
+
+### ADR-141 위시켓 지원 결과 알림은 따로 받는 디스코드 채널("결과알림")로 보낸다(`OAX_DISCORD_RESULT_WEBHOOK_URL`) — 2026-12-02 확정
+
+**배경 · 결정**
+- 사용자가 결과 알림용 웹훅을 주며 말했다: "결과 웹훅임 GIT 패치해".
+- 운영 PC `.env`의 `OAX_DISCORD_WEBHOOK_URL`은 "공고" 채널 웹훅이다. ADR-137은 지원 결과(미팅 · 수주 · 탈락)도 같은 주소로 보냈다. 받은 웹훅은 같은 서버의 다른 채널("결과알림")이다. 웹훅 정보를 읽어(GET, 글은 보내지 않음) 확인했다.
+- 설정 `OAX_DISCORD_RESULT_WEBHOOK_URL`을 더했다. 값이 있으면 결과 알림만 그 채널로 가고, 비어 있으면 예전처럼 공고 채널로 간다.
+- 주소 검사(https의 discord.com 계열 `/api/webhooks/`만)는 공고 알림과 같다. 형식이 틀리면 결과 알림을 보내지 않고, 흐름도 멈추지 않는다.
+- 주소는 비밀값이라 운영 PC `.env`에만 넣었다(커밋 안 함).
+
+**누가**: 사람 결정(채널을 나눔). 비었을 때 공고 채널로 보내는 것은 에이전트 결정이다.
+
+**이유**: 새 공고는 하루에 수십 건이라, 같은 채널에 두면 드물게 오는 결과(미팅 · 수주)가 묻힌다.
+
+**버린 선택지**
+- **공고 웹훅 자리를 새 주소로 바꾸기**: 새 공고 알림까지 결과 채널로 옮겨 간다.
+- **비었을 때 결과 알림을 보내지 않기**: 맥북처럼 웹훅을 하나만 둔 곳에서 ADR-137의 알림이 끊긴다.
+
+**고칠 곳**: `src/oax/settings.py`(`discord_result_webhook_url`), `src/oax/application/notify.py`(`result_notifier_from`), `src/oax/application/schedule_tasks.py`(`result_action`), `.env.example`, `tests/test_notify.py` · `tests/test_result_sync.py`
+
+### ADR-142 GPT 기본 모델은 gpt-6-luna다(ChatGPT 구독 로그인에서 gpt-5.5가 거절됨) — 2026-12-02 확정
+
+**배경 · 결정**
+- 사용자: "지피티 연결하게 도와줘". 운영 PC의 Codex CLI(0.172.0)에 ChatGPT 구독으로 처음 로그인했다(`codex login --device-auth`).
+- ChatGPT 보안 설정에서 "Codex 기기 코드 로그인"을 켜야 로그인 코드가 먹었다.
+- oax 어댑터로 처음 부르자 기본 모델이 거절됐다: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account."
+- `codex debug models`가 보여 준 목록 중 둘을 같은 요약 요청으로 불렀다. gpt-6-luna(4.8초)와 gpt-5.6-terra(5.7초) 모두 형식대로 답했다.
+- 기본 모델(`OAX_GPT_MODEL`)을 gpt-6-luna로 바꿨다. 추론 정도는 medium 그대로다.
+
+**누가**: 사람 결정(GPT를 연결함). 모델 고르기는 에이전트 결정이다.
+
+**이유**
+- Codex가 이 계정에 첫째로 권하는 모델이고, 가장 새 세대다.
+- GPT는 Claude → Gemini 다음 세 번째라 드물게 쓴다. 가벼운 모델이 구독 한도를 덜 쓴다.
+
+**버린 선택지**
+- **gpt-5.6-terra**: 둘 다 답은 됐지만 Codex가 "예전(Legacy)" 모델로 표시한다. 초안 품질이 모자라면 `.env`에 `OAX_GPT_MODEL=gpt-5.6-terra`만 넣으면 된다.
+- **종량제 API 키**: 구독형만 쓴다(사용자: "제미나이도 구독형으로만 쓸거야", ADR-109).
+
+**고칠 곳**: `src/oax/settings.py`(`gpt_model`), `.env.example`, `tests/test_llm_fallback.py`, `docs/knowhow.md` · `docs/troubleshooting.md`

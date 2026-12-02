@@ -338,7 +338,7 @@ def test_result_changes_are_also_sent_to_discord(
     discord = Inbox()
     monkeypatch.setattr(tasks, "open_site_collector", fake_collector)
     monkeypatch.setattr(tasks, "WishketPages", object)
-    monkeypatch.setattr(tasks, "notifier_from", lambda settings: (discord, None))
+    monkeypatch.setattr(tasks, "result_notifier_from", lambda settings: (discord, None))
 
     line = tasks.result_action(engine, Settings(), now=lambda: NOW)()
 

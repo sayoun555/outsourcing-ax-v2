@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Protocol
 
+from pydantic import SecretStr
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -250,7 +251,19 @@ def needing_approval(moved: Iterable[tuple[int, str, str]]) -> list[int]:
 def notifier_from(settings: Settings) -> tuple[Notifier | None, str | None]:
     """(알림 보내는 쪽, 알릴 문제). 주소가 없으면 (None, None), 형식이 틀리면 (None, 이유)다. 알림은
     흐름을 멈추지 않으므로 형식이 틀려도 예외를 올리지 않고 이유만 돌려준다."""
-    secret = settings.discord_webhook_url
+    return _notifier_for(settings.discord_webhook_url)
+
+
+def result_notifier_from(settings: Settings) -> tuple[Notifier | None, str | None]:
+    """지원 결과 알림을 보낼 곳(ADR-141). 결과 웹훅(`OAX_DISCORD_RESULT_WEBHOOK_URL`)이 있으면 그
+    채널로, 없으면 공고 알림과 같은 채널로 보낸다. 돌려주는 값의 뜻은 `notifier_from`과 같다."""
+    secret = settings.discord_result_webhook_url
+    if secret is None or not secret.get_secret_value().strip():
+        return notifier_from(settings)
+    return _notifier_for(secret)
+
+
+def _notifier_for(secret: SecretStr | None) -> tuple[Notifier | None, str | None]:
     if secret is None or not secret.get_secret_value().strip():
         return None, None
     try:

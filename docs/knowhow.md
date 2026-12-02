@@ -5,7 +5,7 @@
 ## 1. AI 모델 고르기 (ADR-095 · ADR-103 · ADR-109)
 
 - AI는 차례로 쓴다: `OAX_LLM_PROVIDER=claude` → `OAX_LLM_FALLBACKS=["gemini","gpt"]`. 한도에 걸린 AI는 풀리는 시각까지 건너뛰고 그 뒤 자동으로 돌아온다. 지금 쉬는 AI는 `docker exec oax cat /var/lib/oax/llm-cooldowns.json`, 어느 AI가 했는지는 `llm_runs.model`로 본다.
-- 로그인(사람이 한 번, 저장소 폴더에서): Claude는 `docker compose run --rm --no-deps -w /tmp oax claude setup-token` → 토큰을 `docker.env`에 넣고 배포. Gemini는 `... oax agy`, GPT는 `... oax codex login --device-auth`.
+- 로그인(사람이 한 번, 저장소 폴더에서): Claude는 `docker compose run --rm --no-deps -w /tmp oax claude setup-token` → 토큰을 `docker.env`에 넣고 배포. Gemini는 `... oax agy`, GPT는 ChatGPT 설정 → 보안에서 "Codex 기기 코드 로그인"을 켠 뒤 `... oax codex login --device-auth`(화면에 나온 주소에 코드 입력, 15분 안). 모델은 ChatGPT 계정이 받는 것만 된다: `... oax codex debug models`로 보고 `OAX_GPT_MODEL`에 넣는다(기본 gpt-6-luna, ADR-142).
 - Claude 토큰은 **사이트용 계정**으로 받는다(사용자 본인 계정과 한도를 나누지 않게). 승인할 때 브라우저가 어느 계정으로 로그인돼 있는지 본다.
 - 한 번에 줄을 세 AI로 바꿔 끼울 수 있게, 어댑터는 모두 같은 약속(`run` · `model_for`)과 같은 오류 종류를 쓴다. 한도 문구가 새 꼴이면 `limits.py`에 더한다(못 읽으면 15분마다 다시 시도할 뿐이다).
 
@@ -74,3 +74,4 @@
 - 화면: 실패한 공고 → "다시 시도". 초안이 있는 공고를 다시 쓰려면 "보류" → "초안 요청".
 - 명령(사람 대신 할 때): `oax.application.decisions`의 `retry_job` · `decide(..., PENDING)` · `request_draft`를 컨테이너 안 파이썬으로 부르고 `docker exec oax oax run`. 스케줄러가 처리 중이면 실행 잠금으로 거절되니 기다린다.
 - 처리는 공고마다 끝나는 대로 알림(디스코드 · n8n)이 간다.
+- 디스코드 채널은 둘이다: 새 공고는 `OAX_DISCORD_WEBHOOK_URL`("공고"), 위시켓 지원 결과(미팅 · 수주 · 탈락)는 `OAX_DISCORD_RESULT_WEBHOOK_URL`("결과알림", 비우면 공고 채널로, ADR-141).

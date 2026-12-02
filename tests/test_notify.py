@@ -23,6 +23,7 @@ from oax.application.notify import (
     needing_approval,
     notifier_from,
     notify_jobs,
+    result_notifier_from,
 )
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
@@ -319,6 +320,33 @@ def test_settings_give_no_notifier_when_empty_and_a_reason_when_malformed(
     )
     assert isinstance(good, DiscordNotifier) and none is None
     assert "abc" not in repr(good)
+
+
+def test_result_alerts_use_their_own_channel_and_fall_back_to_the_job_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OAX_DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("OAX_DISCORD_RESULT_WEBHOOK_URL", raising=False)
+    jobs = SecretStr("https://discord.com/api/webhooks/1/jobs")
+    results = SecretStr("https://discord.com/api/webhooks/2/results")
+
+    assert result_notifier_from(Settings()) == (None, None)
+    own, _ = result_notifier_from(
+        Settings(discord_webhook_url=jobs, discord_result_webhook_url=results)
+    )
+    assert isinstance(own, DiscordNotifier) and own.url.endswith("/2/results")
+    shared, _ = result_notifier_from(
+        Settings(discord_webhook_url=jobs, discord_result_webhook_url=SecretStr(" "))
+    )
+    assert isinstance(shared, DiscordNotifier) and shared.url.endswith("/1/jobs")
+    bad, problem = result_notifier_from(
+        Settings(
+            discord_webhook_url=jobs,
+            discord_result_webhook_url=SecretStr("https://evil.example/api/webhooks/2/x"),
+        )
+    )
+    assert bad is None and problem is not None and "evil" not in problem
 
 
 def test_pipeline_run_notifies_jobs_that_need_approval(
