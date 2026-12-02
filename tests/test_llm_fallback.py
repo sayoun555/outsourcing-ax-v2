@@ -273,7 +273,7 @@ def test_settings_build_the_chain_in_order(tmp_path: Path, engine: Engine) -> No
 
     assert isinstance(create_llm_adapter(single, log), ClaudeCliAdapter)
     assert isinstance(create_llm_adapter(gpt_only, log), CodexCliAdapter)
-    assert llm_model_key(gpt_only) == "gpt/gpt-6-luna/medium"
+    assert llm_model_key(gpt_only) == "gpt/gpt-5.6-terra/medium"
     built = create_llm_adapter(chained, log)
     assert isinstance(built, FallbackLlmAdapter)
     assert [route.provider for route in built._routes] == ["claude", "gemini", "gpt"]

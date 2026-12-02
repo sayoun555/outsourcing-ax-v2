@@ -4315,23 +4315,45 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **고칠 곳**: `src/oax/settings.py`(`discord_result_webhook_url`), `src/oax/application/notify.py`(`result_notifier_from`), `src/oax/application/schedule_tasks.py`(`result_action`), `.env.example`, `tests/test_notify.py` · `tests/test_result_sync.py`
 
-### ADR-142 GPT 기본 모델은 gpt-6-luna다(ChatGPT 구독 로그인에서 gpt-5.5가 거절됨) — 2026-12-02 확정
+### ADR-142 GPT 기본 모델은 gpt-5.6-terra다(ChatGPT 구독 로그인에서 gpt-5.5는 거절, gpt-6-luna는 초안 인용 규칙을 어김) — 2026-12-02 확정
 
 **배경 · 결정**
 - 사용자: "지피티 연결하게 도와줘". 운영 PC의 Codex CLI(0.172.0)에 ChatGPT 구독으로 처음 로그인했다(`codex login --device-auth`).
 - ChatGPT 보안 설정에서 "Codex 기기 코드 로그인"을 켜야 로그인 코드가 먹었다.
 - oax 어댑터로 처음 부르자 기본 모델이 거절됐다: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account."
-- `codex debug models`가 보여 준 목록 중 둘을 같은 요약 요청으로 불렀다. gpt-6-luna(4.8초)와 gpt-5.6-terra(5.7초) 모두 형식대로 답했다.
-- 기본 모델(`OAX_GPT_MODEL`)을 gpt-6-luna로 바꿨다. 추론 정도는 medium 그대로다.
+- `codex debug models`가 보여 준 목록(gpt-6-luna · gpt-5.6-terra · gpt-5.6-luna) 중 둘을 시험했다.
+  - 짧은 요약 요청: 둘 다 형식대로 답했다(gpt-6-luna 4.8초 · gpt-5.6-terra 5.7초).
+  - 실제 초안(공고 50, DB 사본, `scripts/compare_draft_models.py`를 Codex 어댑터로 바꿔 돌림)
+    - gpt-6-luna: 60초 뒤 실패했다. "제안서의 3번째 문장이 없는 사실 1개를 인용했다". 이유를 붙여 다시 쓰게 해도 같았다.
+    - gpt-5.6-terra: 77초, 1,290자, 경력 문장 2개. 범위 · 제외 범위 · 완료 기준 · 팀 구성을 짚었다.
+- 기본 모델(`OAX_GPT_MODEL`)을 gpt-5.6-terra로 정했다. 추론 정도는 medium 그대로다.
+  - 커밋 2d9ff54는 요약 시험만 보고 gpt-6-luna를 기본으로 두었다. 같은 날 초안 시험 뒤 바꿨다.
 
 **누가**: 사람 결정(GPT를 연결함). 모델 고르기는 에이전트 결정이다.
 
-**이유**
-- Codex가 이 계정에 첫째로 권하는 모델이고, 가장 새 세대다.
-- GPT는 Claude → Gemini 다음 세 번째라 드물게 쓴다. 가벼운 모델이 구독 한도를 덜 쓴다.
+**이유**: GPT가 첫 AI(ADR-143)라 초안도 GPT가 쓴다. 인용 규칙을 어기면 그 공고 초안이 실패로 끝난다. 다른 AI로 넘기는 실패가 아니다(ADR-109).
 
 **버린 선택지**
-- **gpt-5.6-terra**: 둘 다 답은 됐지만 Codex가 "예전(Legacy)" 모델로 표시한다. 초안 품질이 모자라면 `.env`에 `OAX_GPT_MODEL=gpt-5.6-terra`만 넣으면 된다.
+- **gpt-6-luna**: 가장 새 세대이고 Codex가 첫째로 권하지만, 실제 초안에서 인용 규칙을 어겼다.
+- **분석은 luna · 초안은 terra로 나누기**: 지금 Codex 어댑터는 목적별 모델을 받지 않는다. 시료 하나로 나누기엔 근거가 적다. 분석 실패가 보이면 다시 본다.
 - **종량제 API 키**: 구독형만 쓴다(사용자: "제미나이도 구독형으로만 쓸거야", ADR-109).
 
 **고칠 곳**: `src/oax/settings.py`(`gpt_model`), `.env.example`, `tests/test_llm_fallback.py`, `docs/knowhow.md` · `docs/troubleshooting.md`
+
+### ADR-143 AI 순서는 GPT → Claude → 안티그래비티다 — 2026-12-02 확정
+
+**배경 · 결정**
+- 사용자: "지피티 클로드 안티그래비티 이렇게 되도록 하자".
+- 운영 PC `.env`를 `OAX_LLM_PROVIDER=gpt` · `OAX_LLM_FALLBACKS=["claude","gemini"]`로 바꿨다. 코드는 그대로다. ADR-109의 차례 어댑터가 어떤 순서든 받는다.
+- 바꾸는 것과 그대로인 것
+  - 한도 · 로그인 문제면 같은 호출을 다음 AI로 바로 보낸다.
+  - 한도가 풀리는 시각이 지나면 다시 GPT부터 부른다(자동 복귀). 시각을 못 읽으면 15분 뒤 다시 부른다.
+  - 셋 다 쉬면 처리를 멈추고 공고를 실패로 두지 않는다(ADR-096).
+  - 초안도 첫 AI가 쓴다. GPT 모델은 ADR-142다. Claude · 안티그래비티의 초안 모델 설정(`OAX_LLM_DRAFT_MODEL` · `OAX_GEMINI_DRAFT_MODEL`)은 그 AI로 넘어갔을 때만 쓴다.
+- 평가 캐시 열쇠(`llm_model_key`)는 첫 AI 기준이라 `gpt/gpt-5.6-terra/medium`이 된다. 예전 Claude 평가 캐시는 다시 쓰지 않는다.
+
+**누가**: 사람 결정(위 사용자 말).
+
+**버린 선택지**: 없음(사용자가 순서를 정했다).
+
+**고칠 곳**: 운영 PC `.env`(커밋 안 함), `docs/knowhow.md` · `docs/deploy.md`

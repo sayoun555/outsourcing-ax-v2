@@ -145,7 +145,7 @@ class Settings(BaseSettings):
     걸린 AI는 풀리는 시각까지 건너뛰고, 그 뒤 다시 앞 AI부터 부른다."""
     llm_cooldown_path: Path = Path("data/llm-cooldowns.json")
     """AI · 모델별로 다시 써도 되는 시각을 남기는 파일(ADR-109). Docker에서는 볼륨 oax_db."""
-    gpt_model: str = "gpt-6-luna"
+    gpt_model: str = "gpt-5.6-terra"
     """`codex exec --model`에 넘기는 모델(ChatGPT 구독으로 쓸 수 있는 이름, ADR-109)."""
     gpt_effort: GptEffort = "medium"
     """GPT의 추론 정도(`model_reasoning_effort`)."""

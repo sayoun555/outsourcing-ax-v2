@@ -44,7 +44,8 @@
 | agy 호출이 한 번에 30~38초 걸린다(Claude는 6~13초) | agy는 에이전트라 매번 도구 설명 등 약 1만 토큰을 함께 보낸다 | 아직 그대로다. 처리는 30분마다 뒤에서 돌아 결재에는 지장이 적다 |
 | agy 로그인이 풀렸다(실패 이유에 "로그인이 없다" · "authentication required") | 토큰이 만료되거나 지워졌다 | 새 PowerShell 창에서 `docker compose run --rm --no-deps -w /tmp oax agy`로 다시 로그인한다 (deploy.md 7절) |
 | GPT 로그인 코드를 넣어도 "Enable device code sign-in for Codex … in ChatGPT Security Settings"가 나왔다 | ChatGPT 계정은 기기 코드 로그인이 기본으로 꺼져 있다 | ChatGPT 설정 → 보안에서 켜고 `codex login --device-auth`를 다시 돌려 새 코드를 넣는다. 코드는 15분이면 끝난다 (ADR-142) |
-| GPT 호출이 "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account"로 실패했다 | 기본 모델 gpt-5.5는 ChatGPT 구독 로그인으로 쓸 수 없다 | `codex debug models`의 목록에서 골라 기본을 gpt-6-luna로 바꿨다 (ADR-142) |
+| GPT 호출이 "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account"로 실패했다 | 기본 모델 gpt-5.5는 ChatGPT 구독 로그인으로 쓸 수 없다 | `codex debug models`의 목록에서 고른다. 기본은 gpt-5.6-terra (ADR-142) |
+| GPT(gpt-6-luna) 초안이 "제안서의 3번째 문장이 없는 사실 1개를 인용했다"로 실패했다 | 짧은 요약 시험만 보고 모델을 골랐다. 이 모델은 초안의 인용 규칙을 지키지 못했다 | 같은 공고 초안을 모델마다 돌려 비교하고(`scripts/compare_draft_models.py`의 어댑터만 바꿔) gpt-5.6-terra로 바꿨다. 모델은 실제 초안으로 고른다 (ADR-142) |
 | 위시켓 지원 결과 알림이 새 공고 알림 사이에 묻혔다 | 결과도 공고 채널 웹훅(`OAX_DISCORD_WEBHOOK_URL`)으로 보냈다 | 결과만 `OAX_DISCORD_RESULT_WEBHOOK_URL`("결과알림" 채널)로 보낸다 (ADR-141) |
 
 ## Docker · 배포 (Windows PC)

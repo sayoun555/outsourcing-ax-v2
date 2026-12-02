@@ -143,7 +143,8 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
 - DB(`oax.db`) · 검색 색인 · 실행 잠금 · 스케줄러 상태는 Docker 볼륨 `oax_db`에 있다. 사람이 고치는 파일(사실 · 템플릿 · 포트폴리오 · 쿠키 · 백업)은 `data/`다. DB를 파일로 보려면 `/api/backup`이 만든 `data/backups/`를 본다.
 - 비밀값: `.env`(OAX_ 키), `docker.env`(Claude 구독 토큰), `data/cloudflared-token`. 셋 다 git에 넣지 않는다.
   - `OAX_WEB_PASSWORD_HASH`는 작은따옴표로 감싼다. compose가 `$`를 변수로 읽어 해시가 깨진다.
-- AI 구독은 `.env`의 `OAX_LLM_PROVIDER`로 고른다(ADR-095). 지금은 `gemini`(Antigravity CLI `agy`, Google 구독 로그인)다.
+- AI 구독은 `.env`의 `OAX_LLM_PROVIDER`(첫째) · `OAX_LLM_FALLBACKS`(한도 · 로그인 문제일 때 차례로)로 고른다(ADR-095 · ADR-109). 지금은 GPT(Codex CLI, ChatGPT 구독) → Claude(회사 계정 토큰, `docker.env`) → Gemini(Antigravity CLI `agy`)다(ADR-143).
+  - GPT 로그인: ChatGPT 설정 → 보안에서 "Codex 기기 코드 로그인"을 켠 뒤 `docker compose run --rm --no-deps -w /tmp oax codex login --device-auth` → 나온 주소에 코드 입력(15분 안). 로그인은 볼륨 `codex_home`에 남는다. 모델은 `OAX_GPT_MODEL`(ADR-142).
   - 처음 한 번, 또는 로그인이 풀렸을 때(실패 이유에 "로그인이 없다" · "authentication required"): 새 PowerShell 창에서 `docker compose run --rm --no-deps -w /tmp oax agy` → 나온 주소를 브라우저로 열어 로그인 → 코드를 붙여 넣기 → `/exit`. 토큰은 볼륨 `agy_home`에 남아 세 컨테이너가 함께 쓴다.
   - 모델 목록: `docker compose exec oax agy models`. 바꾸려면 `.env`의 `OAX_GEMINI_MODEL`을 고치고 배포한다.
   - Claude로 돌아가려면 `OAX_LLM_PROVIDER=claude`(토큰은 `docker.env`).
