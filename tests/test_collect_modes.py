@@ -26,7 +26,7 @@ from oax.domain.listing import CustomQuestion, ListingMeta, SkipReason
 from oax.infrastructure.collectors.base import ListingDetail, ListItem, ListPage
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
-from oax.infrastructure.db.models import CollectRun, Job
+from oax.infrastructure.db.models import CollectRun, Job, MarketListing
 
 TODAY = date(2026, 11, 26)
 NOW = datetime(2026, 11, 26, 3, 0)
@@ -139,6 +139,37 @@ def test_filtered_jobs_are_not_opened_during_the_sweep(engine: Engine) -> None:
     assert stored_numbers(engine) == {"1"}
     assert report.skipped == {"monthly": 1, "private": 1}
     assert len(site.opened_details) == 1
+
+
+def test_the_newest_sweep_reads_closed_boxes_up_to_30_days(engine: Engine) -> None:
+    """최신순은 모집 중 뒤에 모집 마감이 등록일 순으로 이어진다. 마감 칸에만 최종 지원자 수가 있어
+    마감 20칸 연속에서 멈추지 않고 30일 경계까지 넘긴다(ADR-154). 마감 칸은 상세를 열지 않는다."""
+    closed = [
+        ListItem(
+            listing_number=str(number),
+            url=f"https://www.wishket.com/project/{number}/",
+            title=f"마감 {number}",
+            skip_reason=SkipReason.CLOSED,
+            posted_days_ago=10,
+            applicants=number,
+            recruitment_closed=True,
+        )
+        for number in range(100, 125)  # 25칸: 예전 멈춤(20칸 연속)보다 길다
+    ]
+    newest = [item(1), item(2), item(3), *closed, item(9, days_ago=31), item(10, days_ago=40)]
+    site = FakeSite(newest)
+
+    collect_at(engine, site, NOW)
+
+    with Session(engine) as session:
+        recorded = dict(
+            session.execute(select(MarketListing.external_id, MarketListing.final_applicants)).all()
+        )
+    assert {str(n) for n in range(100, 125)} <= set(recorded)
+    assert recorded["124"] == 124  # 마감 칸의 지원자 수가 최종값
+    assert recorded["1"] is None  # 모집 중 칸은 최종값이 없다
+    assert "9" not in recorded and "10" not in recorded  # 30일이 넘으면 멈춘다
+    assert len(site.opened_details) == 3  # 마감 칸은 상세를 열지 않는다
 
 
 def test_sweep_that_hits_its_safety_cap_is_partial_and_runs_again(

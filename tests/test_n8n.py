@@ -331,8 +331,10 @@ def test_summary_counts_the_last_week(engine: Engine, tmp_path: Path) -> None:
     assert body["ok"] and body["new_jobs"] == {"freemoa": 1} and body["waiting_jobs"] == 1
     assert set(body["market"]) == {
         "listings",
+        "project_listings",  # 외주형(ADR-153)
         "median_budget_won",
         "median_period_days",
+        "median_final_applicants",  # 모집 마감 공고의 최종 지원자 중앙값(ADR-154)
         "top_skills",
     }
     assert "본문" not in json.dumps(body, ensure_ascii=False)

@@ -582,9 +582,10 @@ def test_source_code_is_mentioned_only_when_asked() -> None:
     (ADR-149: 무엇을 쓸지는 템플릿이 정한다)."""
     from oax.application.proposal import SYSTEM_PROMPT
 
-    assert "원하시면 양도해 드리고" in SYSTEM_PROMPT and "묻지 않으면" in SYSTEM_PROMPT
+    assert "원하시면 양도해 드리며, 작업 중에는 저희 git 저장소에서 관리합니다.'" in SYSTEM_PROMPT
+    assert "묻지 않으면" in SYSTEM_PROMPT
     assert "의뢰인이 묻지 않은 것은 쓰지 않는다" not in SYSTEM_PROMPT
-    assert "유지보수는 '오픈 후 6개월 A/S" in SYSTEM_PROMPT
+    assert "'오픈 후 6개월간 A/S를 드리며, 기능 추가는 별도로 협의합니다.'" in SYSTEM_PROMPT
 
 
 def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
@@ -611,3 +612,15 @@ def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
     assert platform_issues((general,), "반도체 회사 소개 웹사이트") != ()
     assert platform_issues((claim,), "반도체 회사 소개 웹사이트") == ()
     assert "카페24 · 워드프레스 · 아임웹 · Wix 같은 사이트 제작 플랫폼은" in SYSTEM_PROMPT
+
+
+def test_quoted_policy_sentences_are_whole_polite_sentences() -> None:
+    """지시 안 따옴표 예문을 AI가 그대로 옮긴다(knowhow 2절). 2026-12-02 7번 초안이 "… 저장소에서
+    관리한다 오픈 후 6개월 …"처럼 반말 예문을 옮겨 다음 문장과 붙였다(ADR-152). 예문은 마침표로
+    끝나는 존댓말 문장이어야 한다."""
+    import re
+
+    from oax.application.proposal import SYSTEM_PROMPT
+
+    for quoted in re.findall(r"그대로 한 문장으로 쓴다: '([^']+)'", SYSTEM_PROMPT):
+        assert quoted.endswith("니다."), quoted

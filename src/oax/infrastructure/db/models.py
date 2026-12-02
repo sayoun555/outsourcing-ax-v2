@@ -224,6 +224,35 @@ class CollectRun(Base):
     """수집 방식(ADR-097, `oax.application.collect.CollectMode`). 예전 기록은 비어 있다."""
 
 
+class MarketListing(Base):
+    """시장 공고 원장(ADR-153, `docs/design/market-listings.md`): 수집기가 목록에서 본 공고를 거른
+    것까지 공고마다 한 행으로 둔다. 볼 때마다 최신 값으로 고친다. 대시보드 "외주 시장"이 읽는다.
+    금액 · 기간은 사이트 글 그대로 두고 읽을 때 바꾼다(규칙이 바뀌어도 다시 계산할 필요가 없다)."""
+
+    __tablename__ = "market_listings"
+    __table_args__ = (UniqueConstraint("site", "external_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site: Mapped[str]
+    external_id: Mapped[str]
+    title: Mapped[str | None]
+    category: Mapped[str | None]
+    price_text: Mapped[str | None]
+    period_text: Mapped[str | None]
+    skills: Mapped[list[str]] = mapped_column(JSON)
+    location: Mapped[str | None]
+    final_applicants: Mapped[int | None]
+    """모집 마감으로 본 칸의 지원자 수(최종값, ADR-154). 모집 중에 본 수는 그 순간의 값이라 넣지
+    않는다. 마감 칸을 못 봤거나 지원자가 비공개면 비어 있다."""
+    skip_reason: Mapped[str | None]
+    """마지막으로 본 사이트 쪽 거를 이유(`oax.domain.listing.SkipReason` 값). 거를 이유가 없으면
+    비어 있다. "이미 있음"은 이 프로그램의 중복 처리라 넣지 않는다."""
+    posted_on: Mapped[date | None]
+    """사이트에 올라온 날. 목록의 등록일, 없으면 "N일 전"으로 셈한 날. 둘 다 없으면 비어 있다."""
+    first_seen_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime]
+
+
 class Application(Base):
     """지원 이력(설계 E11 · A-R14, ADR-061). 공고마다 하나다(두 번 제출 방지, S2). 결과를 사람이
     고치므로 version으로 낙관적 락을 건다."""

@@ -1,4 +1,4 @@
-"""시장 대시보드 시험(A-R25, ADR-051): 집계 규칙 · DB 읽기 · 화면 · 웹 보호(D20)."""
+"""시장 대시보드 시험(A-R25, ADR-051 · ADR-153): 집계 규칙 · DB 읽기 · 화면 · 웹 보호(D20)."""
 
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from oax.application.market import load_market
 from oax.domain.job import Site
+from oax.domain.listing import SkipReason
 from oax.domain.market import (
     MISSING_CATEGORY,
     OTHER_CATEGORY,
@@ -23,7 +24,8 @@ from oax.domain.market import (
 )
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
-from oax.infrastructure.db.models import FIRST_VERSION, CollectRun, Job
+from oax.infrastructure.db.models import FIRST_VERSION, Job
+from oax.infrastructure.db.models import MarketListing as MarketListingRecord
 from oax.web.app import create_app
 from oax.web.charts import (
     MAX_BAR_THICKNESS,
@@ -44,8 +46,10 @@ def listing(
     price: str | None = "1,000만원",
     period: str | None = "60일",
     skills: tuple[str, ...] = (),
+    reason: SkipReason | None = None,
+    final_applicants: int | None = None,
 ) -> MarketListing:
-    return MarketListing(site, on, category, price, period, skills)
+    return MarketListing(site, on, category, price, period, skills, reason, final_applicants)
 
 
 def summary(listings: list[MarketListing], **kwargs: Any) -> Any:
@@ -146,17 +150,55 @@ def test_weeks_start_on_monday_and_include_empty_weeks() -> None:
     assert market.weeks[-1].by_site == {"wishket": 1, "freemoa": 0}
 
 
-def test_skipped_counts_come_from_runs_without_our_own_dedupe() -> None:
+def test_skip_reasons_count_each_listing_once() -> None:
+    """예전에는 수집 실행마다 거른 수를 더해, 매일 다시 보는 같은 공고가 날마다 다시 세졌다
+    (ADR-153). 이제 원장 행(공고 하나)의 마지막 이유로 한 번 센다."""
     market = summary(
-        [listing()],
-        skipped=[{"private": 3, "registered": 9, "monthly": 1}, {"private": 2, "closed": 4}],
+        [
+            listing(reason=SkipReason.PRIVATE),
+            listing(reason=SkipReason.PRIVATE),
+            listing(reason=SkipReason.CLOSED),
+            listing(reason=SkipReason.MONTHLY, price="월 450만원"),
+            listing(),
+        ]
     )
 
     assert market.skipped == (
-        Count("전용 · 프라이빗", 5),
-        Count("마감", 4),
+        Count("전용 · 프라이빗", 2),
         Count("월 단위 금액", 1),
+        Count("마감", 1),
     )
+
+
+def test_project_listings_drive_budget_and_applicants() -> None:
+    """금액 · 기간 · 분야 · 지원자는 외주형만 센다(ADR-153 D3). 월 단위 · 기간제 · 상주는 본 공고
+    수에만 든다. 지원자를 못 읽은 공고는 중앙값에서 빠진다(0으로 넣지 않는다)."""
+    market = summary(
+        [
+            listing(price="1,000만원", final_applicants=3),
+            listing(price="2,000만원", final_applicants=7, reason=SkipReason.CLOSED),
+            listing(price="협의", final_applicants=None),
+            listing(price="9,000,000원 /월", final_applicants=20, reason=SkipReason.MONTHLY),
+            listing(price="월 300만원", reason=SkipReason.TERM_CONTRACT, category="백엔드"),
+            listing(price="5,000만원", reason=SkipReason.ON_SITE, skills=("Java",)),
+        ]
+    )
+
+    assert (market.listing_count, market.project_count) == (6, 3)
+    assert (market.budget_known_count, market.budget_missing_count) == (2, 1)
+    assert market.median_budget_won == 15_000_000
+    assert (market.final_applicants_count, market.median_final_applicants) == (2, 5)
+    assert [(row.name, row.count, row.median_final_applicants) for row in market.categories] == [
+        ("개발 · 웹", 3, 5)
+    ]
+    assert market.skills == ()
+
+
+def test_applicants_unknown_everywhere_is_none() -> None:
+    market = summary([listing(site="freemoa"), listing(site="freemoa")])
+
+    assert (market.final_applicants_count, market.median_final_applicants) == (0, None)
+    assert market.categories[0].median_final_applicants is None
 
 
 def test_empty_market() -> None:
@@ -165,6 +207,7 @@ def test_empty_market() -> None:
     assert market.is_empty
     assert market.median_budget_won is None
     assert market.median_period_days is None
+    assert market.median_final_applicants is None
 
 
 # 차트 기하
@@ -201,14 +244,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     migrated.dispose()
 
 
-def add_job(
-    session: Session,
-    number: int,
-    *,
-    site: str = "wishket",
-    on: date = TODAY,
-    meta: dict[str, Any] | None = None,
-) -> None:
+def add_job(session: Session, number: int, *, site: str = "wishket") -> None:
     session.add(
         Job(
             site=site,
@@ -216,51 +252,67 @@ def add_job(
             body="본문",
             status="NEW",
             version=FIRST_VERSION,
-            created_at=datetime.combine(on, datetime.min.time()),
-            source_meta=meta,
+            created_at=datetime.combine(TODAY, datetime.min.time()),
+        )
+    )
+
+
+def add_seen(
+    session: Session,
+    number: int,
+    *,
+    site: str = "wishket",
+    posted_on: date | None = TODAY,
+    first_seen: date = TODAY,
+    category: str | None = "개발 · 웹",
+    price: str | None = "1,500만원",
+    skills: tuple[str, ...] = (),
+    reason: str | None = None,
+    final_applicants: int | None = None,
+) -> None:
+    seen_at = datetime.combine(first_seen, datetime.min.time())
+    session.add(
+        MarketListingRecord(
+            site=site,
+            external_id=str(number),
+            title=f"공고 {number}",
+            category=category,
+            price_text=price,
+            period_text="60일",
+            skills=list(skills),
+            final_applicants=final_applicants,
+            skip_reason=reason,
+            posted_on=posted_on,
+            first_seen_at=seen_at,
+            last_seen_at=seen_at,
         )
     )
 
 
 def seed(engine: Engine) -> None:
     with Session(engine) as session, session.begin():
-        meta = {
-            "version": 1,
-            "category": "개발 · 웹",
-            "price_text": "1,500만원",
-            "period_text": "60일",
-        }
-        add_job(session, 1, meta={**meta, "skills": ["Java"]})
-        add_job(session, 2, site="freemoa", meta={**meta, "category": "<script>alert(1)</script>"})
-        add_job(session, 3, on=date(2026, 9, 1), meta=meta)  # 기간 밖
-        add_job(session, 4)  # 손으로 등록한 공고(source_meta 없음)
-        for successful in (True, False):
-            session.add(
-                CollectRun(
-                    site="wishket",
-                    started_at=datetime(2026, 11, 24, 9),
-                    finished_at=datetime(2026, 11, 24, 9, 5),
-                    is_successful=successful,
-                    new_count=1,
-                    already_registered=0,
-                    skipped={"private": 2},
-                    failures=[],
-                    unreadable_list_items=0,
-                    error=None if successful else "로그인 실패",
-                )
-            )
+        add_seen(session, 1, skills=("Java",), final_applicants=4)
+        add_job(session, 1)  # 상세까지 읽어 가져온 공고
+        add_seen(session, 2, site="freemoa", posted_on=None, category="<script>alert(1)</script>")
+        add_seen(session, 3, posted_on=date(2026, 9, 1))  # 올라온 날이 기간 밖(처음 본 날은 안)
+        add_seen(session, 4, posted_on=None, first_seen=date(2026, 9, 1))  # 처음 본 날이 기간 밖
+        add_seen(session, 5, reason="private", price="???만원")
+        add_seen(session, 6, reason="monthly", price="9,000,000원 /월", final_applicants=30)
+        add_job(session, 7)  # 손으로 등록한 공고: 원장에 없다(시장 표본이 아니다)
 
 
-def test_load_market_reads_only_collected_jobs_in_the_window(engine: Engine) -> None:
+def test_load_market_reads_listings_posted_in_the_window(engine: Engine) -> None:
     seed(engine)
 
     with Session(engine) as session:
         both = load_market(session, today=TODAY, days=30, site=None)
         wishket = load_market(session, today=TODAY, days=30, site=Site.WISHKET)
 
-    assert both.listing_count == 2
-    assert both.skipped == (Count("전용 · 프라이빗", 2),)
-    assert wishket.listing_count == 1
+    assert (both.listing_count, both.project_count, both.collected_count) == (4, 3, 1)
+    assert both.skipped == (Count("전용 · 프라이빗", 1), Count("월 단위 금액", 1))
+    assert both.median_final_applicants == 4  # 월 단위 공고의 30명은 외주형이 아니라 빠진다
+    assert (both.budget_known_count, both.budget_missing_count) == (2, 1)
+    assert wishket.listing_count == 3
     assert wishket.sites == ("wishket",)
     assert wishket.skills == (Count("Java", 1),)
 
@@ -276,7 +328,10 @@ def test_dashboard_renders_numbers_charts_and_table_views(engine: Engine) -> Non
 
     assert response.status_code == 200
     html = response.text
-    assert "수집한 공고" in html and "2건" in html
+    assert '본 공고</span><span class="stat-value">4건' in html
+    assert "외주형 3건 · 가져옴 1건" in html
+    assert '최종 지원자(중앙)</span><span class="stat-value">4명' in html
+    assert "모집 마감 1건 기준" in html
     assert "1,500만 원" in html
     assert html.count("표로 보기") >= 5
     assert "위시켓" in html and "프리모아" in html
@@ -293,7 +348,7 @@ def test_dashboard_empty_state_and_bad_filters(engine: Engine) -> None:
     response = client_for(engine).get("/dashboard?days=999&site=kmong")
 
     assert response.status_code == 200
-    assert "이 기간에 수집한 공고가 없다" in response.text
+    assert "이 기간에 본 공고가 없다" in response.text
     # 빈 상태에서는 마스코트가 크게(96px) 나온다. 장식이라 이름표가 없다.
     assert 'class="mascot" width="96"' in response.text
     assert "뚝딱이" not in response.text

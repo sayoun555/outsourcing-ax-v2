@@ -14,7 +14,7 @@
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Protocol
 
@@ -78,6 +78,16 @@ class ListItem:
     먼저 쓴다(ADR-100)."""
     deadline_text: str | None = None
     """목록에 보인 마감일 글("01.26(월)"). 마감순 수집의 멈춤에 쓴다(ADR-081)."""
+    skills: tuple[str, ...] = ()
+    """목록 칸의 기술 이름(위시켓 기술 칩, ADR-153). 시장 원장이 쓴다."""
+    applicants: int | None = None
+    """목록 칸의 지원자 수(위시켓 "지원자 8명", ADR-153). 못 읽으면 None이다. 모집 중인 공고의 수는
+    그 순간의 값이라 시장 원장은 모집 마감 칸의 수만 최종값으로 남긴다(ADR-154)."""
+    recruitment_closed: bool = False
+    """목록 칸이 "모집 마감"을 보인다(ADR-154). 거를 이유와 따로 둔다: 월 단위 공고도 마감되는데,
+    거를 이유는 월 단위가 마감보다 앞선다(v1 순서)."""
+    location: str | None = None
+    """목록 칸의 지역(위시켓 "서울특별시 영등포구", ADR-153)."""
 
 
 @dataclass(frozen=True)
@@ -139,6 +149,9 @@ class CollectRun:
     unreadable_list_items: int = 0
     reached_limit: bool = False
     """상한(상세 수 · 목록 페이지 수)에 닿아 멈췄다. 목록 뒤쪽을 다 보지 못했을 수 있다(ADR-097)."""
+    seen: tuple[ListItem, ...] = ()
+    """목록에서 본 칸 전부(멈춤 칸 앞까지, 공고 번호로 한 번씩). 거른 칸 · 이미 있는 칸도 든다.
+    상세를 연 공고는 상세 결과로 고친 칸이다. 시장 원장(market_listings)이 쓴다(ADR-153)."""
 
 
 def collect(
@@ -158,24 +171,57 @@ def collect(
     stop_at이 참인 칸을 만나면 그 뒤 목록을 넘기지 않는다(v1 days_back: 30일보다 오래된 공고 ·
     30일보다 먼 마감, ADR-081).
     """
-    candidates, skipped, unreadable, reached_limit = _candidates(
-        parser, pages, is_registered, max_per_run, max_list_pages, stop_at
-    )
+    scan = _candidates(parser, pages, is_registered, max_per_run, max_list_pages, stop_at)
+    seen = {item.listing_number: item for item in scan.seen}
     listings: list[CollectedListing] = []
     failures: list[ListingFailure] = []
-    for item in candidates:
+    for item in scan.candidates:
         try:
             outcome = _read_listing(parser, pages, item, today)
         except (PageFetchError, ListingPageError, InvalidRegistrationError) as error:
             failures.append(ListingFailure(item.url, str(error)))
             continue
         if isinstance(outcome, SkipReason):
-            skipped[outcome] += 1
+            scan.skipped[outcome] += 1
+            seen[item.listing_number] = replace(item, skip_reason=outcome)
         else:
             listings.append(outcome)
+            seen[item.listing_number] = _with_detail(item, outcome)
     return CollectRun(
-        parser.site, tuple(listings), skipped, tuple(failures), unreadable, reached_limit
+        parser.site,
+        tuple(listings),
+        scan.skipped,
+        tuple(failures),
+        scan.unreadable,
+        scan.reached_limit,
+        tuple(seen.values()),
     )
+
+
+def _with_detail(item: ListItem, listing: CollectedListing) -> ListItem:
+    """상세까지 읽은 공고의 칸: 제목 · 금액 · 기간 · 분야는 상세와 합친 값(목록 값 먼저), 기술은
+    목록에 없을 때 상세 값. 프리모아는 목록에 제목밖에 없어 이것으로 시장 원장이 채워진다."""
+    return replace(
+        item,
+        title=listing.title,
+        price_text=listing.meta.price_text,
+        period_text=listing.meta.period_text,
+        category=listing.meta.category,
+        skills=item.skills or listing.meta.skills,
+    )
+
+
+@dataclass
+class _Scan:
+    """목록을 넘긴 결과."""
+
+    candidates: list[ListItem] = field(default_factory=list)
+    """상세를 열 칸."""
+    skipped: Counter[SkipReason] = field(default_factory=Counter)
+    seen: list[ListItem] = field(default_factory=list)
+    unreadable: int = 0
+    """칸은 있는데 공고 주소를 못 읽은 수."""
+    reached_limit: bool = False
 
 
 def _candidates(
@@ -185,35 +231,36 @@ def _candidates(
     max_per_run: int,
     max_list_pages: int,
     stop_at: Callable[[ListItem], bool] | None = None,
-) -> tuple[list[ListItem], Counter[SkipReason], int, bool]:
-    """(열 공고, 거른 수, 못 읽은 칸 수, 상한에 닿았나)."""
-    candidates: list[ListItem] = []
-    seen: set[str] = set()
-    skipped: Counter[SkipReason] = Counter()
-    unreadable = 0
+) -> _Scan:
+    """목록을 앞에서부터 넘기며 열 칸 · 거른 수 · 본 칸을 모은다."""
+    scan = _Scan()
+    numbers: set[str] = set()
     for page_number in range(1, max_list_pages + 1):
         list_page = _list_page(parser, pages, page_number)
         if list_page is None:
-            return candidates, skipped, unreadable, False
-        unreadable += list_page.unreadable_count
-        fresh = [item for item in list_page.items if item.listing_number not in seen]
+            return scan
+        scan.unreadable += list_page.unreadable_count
+        fresh = [item for item in list_page.items if item.listing_number not in numbers]
         if not fresh:
-            return candidates, skipped, unreadable, False
+            return scan
         for item in fresh:
             if stop_at is not None and stop_at(item):
-                return candidates, skipped, unreadable, False
-            seen.add(item.listing_number)
+                return scan
+            numbers.add(item.listing_number)
+            scan.seen.append(item)
             reason = item.skip_reason
             if reason is None and is_registered(item.listing_number):
                 reason = SkipReason.REGISTERED
             if reason is not None:
-                skipped[reason] += 1
+                scan.skipped[reason] += 1
                 continue
-            candidates.append(item)
-            if len(candidates) >= max_per_run:
-                return candidates, skipped, unreadable, True
+            scan.candidates.append(item)
+            if len(scan.candidates) >= max_per_run:
+                scan.reached_limit = True
+                return scan
     # 목록 페이지 상한까지 다 넘겼다. 그 뒤에 더 있을 수 있다.
-    return candidates, skipped, unreadable, True
+    scan.reached_limit = True
+    return scan
 
 
 def _list_page(parser: SiteParser, pages: SitePages, page_number: int) -> ListPage | None:

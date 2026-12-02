@@ -173,6 +173,8 @@ def summary(request: Request, days: int = 7) -> Response:
             "results": results,
             "market": {
                 "listings": market.listing_count,
+                "project_listings": market.project_count,
+                "median_final_applicants": market.median_final_applicants,
                 "median_budget_won": market.median_budget_won,
                 "median_period_days": market.median_period_days,
                 "top_skills": [{"skill": s.label, "count": s.count} for s in market.skills[:5]],

@@ -33,29 +33,32 @@
 <section class="card empty">
   {{ mascot(96) }}
   <div>
-    <h2>이 기간에 수집한 공고가 없다</h2>
+    <h2>이 기간에 본 공고가 없다</h2>
     <p class="muted">결재함의 "지금 수집" 단추나 <code>uv run oax collect freemoa</code>로 모은다.</p>
   </div>
 </section>
 {% else %}
 <div class="stack">
+<p class="muted">사이트 목록에서 본 공고를 거른 것까지 공고마다 한 번 센다(올라온 날 기준). 금액 · 기간 · 분야 · 기술 · 지원자는 외주형(월 단위 · 기간제 · 상주 제외)만 센다. 지원자는 모집이 끝난 공고의 최종 수만 센다.</p>
 <section class="grid-4" aria-label="요약">
-  <div class="card stat"><span class="stat-label">수집한 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span></div>
+  <div class="card stat"><span class="stat-label">본 공고</span><span class="stat-value">{{ '{:,}'.format(market.listing_count) }}건</span>
+    <span class="stat-note">외주형 {{ '{:,}'.format(market.project_count) }}건 · 가져옴 {{ '{:,}'.format(market.collected_count) }}건</span></div>
   <div class="card stat"><span class="stat-label">중앙 금액</span><span class="stat-value">{{ market.median_budget_won | won }}</span>
-    <span class="stat-note">{{ market.budget_known_count }}건 기준</span></div>
-  <div class="card stat"><span class="stat-label">금액 미기재 · 협의</span><span class="stat-value">{{ market.budget_missing_count }}건</span>
-    <span class="stat-note">{{ (market.budget_missing_count * 100 / market.listing_count) | round | int }}%</span></div>
-  <div class="card stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span></div>
+    <span class="stat-note">외주형 {{ market.budget_known_count }}건 기준{% if market.budget_missing_count %} · 미기재 {{ market.budget_missing_count }}건{% endif %}</span></div>
+  <div class="card stat"><span class="stat-label">최종 지원자(중앙)</span><span class="stat-value">{% if market.median_final_applicants is not none %}{{ market.median_final_applicants }}명{% else %}-{% endif %}</span>
+    <span class="stat-note">{% if market.final_applicants_count %}모집 마감 {{ market.final_applicants_count }}건 기준{% else %}아직 모집 마감으로 본 공고 없음{% endif %}</span></div>
+  <div class="card stat"><span class="stat-label">중앙 기간</span><span class="stat-value">{% if market.median_period_days %}{{ market.median_period_days }}일{% else %}-{% endif %}</span>
+    <span class="stat-note">외주형</span></div>
 </section>
 
 <section class="card">
-  <header class="card-head"><h2>주별 수집 공고</h2></header>
+  <header class="card-head"><h2>주별 공고</h2><span class="card-meta">올라온 주 · 거른 공고 포함</span></header>
   {% if weekly.series | length > 1 %}
   <ul class="legend">
     {% for line in weekly.series %}<li><span class="line-key" style="background: var({{ line.color_var }})"></span>{{ line.label }}</li>{% endfor %}
   </ul>
   {% endif %}
-  <svg class="chart" viewBox="0 0 {{ weekly.width }} {{ weekly.height }}" role="img" aria-label="주별 수집 공고 수">
+  <svg class="chart" viewBox="0 0 {{ weekly.width }} {{ weekly.height }}" role="img" aria-label="주별 공고 수">
     {% for tick in weekly.ticks %}
     <line class="grid{% if loop.first %} baseline{% endif %}" x1="{{ weekly.left }}" x2="{{ weekly.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
     <text class="tick" x="{{ weekly.left - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ '{:,}'.format(tick.value) }}</text>
@@ -89,12 +92,12 @@
 
 <div class="grid-2">
   <section class="card">
-    <header class="card-head"><h2>금액대</h2>{% if market.budget_missing_count %}<span class="card-meta">미기재 {{ market.budget_missing_count }}건 제외</span>{% endif %}</header>
+    <header class="card-head"><h2>금액대</h2><span class="card-meta">외주형{% if market.budget_missing_count %} · 미기재 {{ market.budget_missing_count }}건 제외{% endif %}</span></header>
     {{ column_chart(budget_chart, "금액대별 공고 수", "건") }}
     {{ count_table(market.budget_bins, "금액대", "공고", "건") }}
   </section>
   <section class="card">
-    <header class="card-head"><h2>기간</h2></header>
+    <header class="card-head"><h2>기간</h2><span class="card-meta">외주형</span></header>
     {{ column_chart(period_chart, "기간별 공고 수", "건") }}
     {{ count_table(market.period_bins, "기간", "공고", "건") }}
   </section>
@@ -102,19 +105,19 @@
 
 <div class="grid-2">
   <section class="card">
-    <header class="card-head"><h2>분야</h2><span class="card-meta">공고 수 · 중앙 금액</span></header>
-    {% macro median(row) %}{{ row.median_budget_won | won }}{% endmacro %}
+    <header class="card-head"><h2>분야</h2><span class="card-meta">외주형 · 공고 수 · 중앙 금액 · 최종 지원자 중앙</span></header>
+    {% macro median(row) %}{{ row.median_budget_won | won }}{% if row.median_final_applicants is not none %} · 지원자 {{ row.median_final_applicants }}명{% endif %}{% endmacro %}
     {{ bar_rows(market.categories, "건", median) }}
     <details class="table-view">
       <summary>표로 보기</summary>
       <table class="table">
-        <thead><tr><th scope="col">분야</th><th scope="col" class="num">공고</th><th scope="col" class="num">중앙 금액</th></tr></thead>
-        <tbody>{% for row in market.categories %}<tr><td>{{ row.name }}</td><td class="num">{{ row.count }}건</td><td class="num">{{ row.median_budget_won | won }}</td></tr>{% endfor %}</tbody>
+        <thead><tr><th scope="col">분야</th><th scope="col" class="num">공고</th><th scope="col" class="num">중앙 금액</th><th scope="col" class="num">최종 지원자 중앙</th></tr></thead>
+        <tbody>{% for row in market.categories %}<tr><td>{{ row.name }}</td><td class="num">{{ row.count }}건</td><td class="num">{{ row.median_budget_won | won }}</td><td class="num">{% if row.median_final_applicants is not none %}{{ row.median_final_applicants }}명{% else %}-{% endif %}</td></tr>{% endfor %}</tbody>
       </table>
     </details>
   </section>
   <section class="card">
-    <header class="card-head"><h2>기술 태그</h2>{% if market.skills %}<span class="card-meta">상위 {{ market.skills | length }}개</span>{% endif %}</header>
+    <header class="card-head"><h2>기술 태그</h2>{% if market.skills %}<span class="card-meta">외주형 · 상위 {{ market.skills | length }}개</span>{% endif %}</header>
     {% if market.skills %}
     {{ bar_rows(market.skills, "건") }}
     {{ count_table(market.skills, "기술", "공고", "건") }}
@@ -123,7 +126,7 @@
 </div>
 
 <section class="card">
-  <header class="card-head"><h2>거른 공고</h2></header>
+  <header class="card-head"><h2>공고 종류 · 거른 이유</h2><span class="card-meta">공고마다 한 번 · 마지막으로 본 상태</span></header>
   {% if market.skipped %}
   {{ bar_rows(market.skipped, "건") }}
   {{ count_table(market.skipped, "이유", "공고", "건") }}

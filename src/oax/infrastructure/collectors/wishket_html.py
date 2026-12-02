@@ -154,7 +154,39 @@ def _list_item(box: Tag) -> ListItem | None:
         posted_days_ago=None if posted_on else posted_days_ago(box_text),
         deadline_text=deadline.group() if deadline else None,
         posted_on=posted_on,
+        skills=list_skills(box),
+        applicants=applicant_count(box),
+        location=inline_text(box.select_one(_LOCATION_SELECTOR)),
+        recruitment_closed=_is_closed(box, box_text),
     )
+
+
+_LIST_SKILL_CHIP_SELECTOR: Final = ".skill-chip"
+_LOCATION_SELECTOR: Final = ".location-data"
+_PROPOSAL_INFO_SELECTOR: Final = ".proposal-info"
+_APPLICANTS = re.compile(r"지원자\s*(?P<count>\d+)\s*명")
+_SKILL_LEVEL_SEPARATOR = " · "
+"""기술 칩의 "nest.js · 5년 이상"에서 기술 이름과 요구 경력을 가르는 글(2026-12-02 실제 목록)."""
+
+
+def list_skills(box: Tag) -> tuple[str, ...]:
+    """목록 칸의 기술 칩에서 기술 이름만(ADR-153). 요구 경력("5년 이상")은 뺀다. 같은 이름은
+    한 번."""
+    names: list[str] = []
+    for chip in box.select(_LIST_SKILL_CHIP_SELECTOR):
+        text = inline_text(chip)
+        if text is None:
+            continue
+        name = text.split(_SKILL_LEVEL_SEPARATOR, 1)[0].strip()
+        if name and name not in names:
+            names.append(name)
+    return tuple(names)
+
+
+def applicant_count(box: Tag) -> int | None:
+    """목록 칸의 "지원자 8명"(ADR-153). 칸에 없으면 None이다. 0으로 채우지 않는다."""
+    match = _APPLICANTS.search(inline_text(box.select_one(_PROPOSAL_INFO_SELECTOR)) or "")
+    return int(match["count"]) if match else None
 
 
 _POSTED = re.compile(r"(?P<number>\d+)\s*(?P<unit>분|시간|일|주|개월|달|년)\s*전")

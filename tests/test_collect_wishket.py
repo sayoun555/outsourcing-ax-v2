@@ -97,6 +97,55 @@ def test_list_page_reads_items_with_v1_skip_rules() -> None:
     assert first.category == "개발 · 웹"
 
 
+def test_live_list_reads_applicants_skills_and_location() -> None:
+    """2026-12-02 실제 위시켓 목록(ADR-153): 칸마다 "지원자 N명" · 기술 칩("nest.js · 5년 이상") ·
+    지역이 있다. 시장 원장이 경쟁 · 기술 수요를 이것으로 센다."""
+    items = {item.listing_number: item for item in parse_list_page(fixture("list_live.html")).items}
+
+    assert len(items) == 10
+    node = items["159959"]
+    assert node.applicants == 8
+    assert node.skills[:3] == ("nest.js", "Node.js", "AWS")
+    assert "Redis" in node.skills and len(node.skills) == len(set(node.skills))
+    assert node.location == "서울특별시 영등포구"
+    assert node.posted_on == date(2026, 12, 2)
+    assert node.skip_reason is SkipReason.MONTHLY
+    assert items["159745"].skills == ()  # 기술 칩이 없는 칸
+    assert all(item.applicants is not None for item in items.values())
+
+
+def test_closed_boxes_are_marked_apart_from_the_skip_reason() -> None:
+    """2026-12-02 실제 목록(ADR-154): 모집 마감 칸에도 지원자 수가 있고 그것이 최종값이다. 월 단위
+    공고가 마감되면 거를 이유는 월 단위라서, 마감은 따로 표시한다. "마감임박"은 마감이 아니다."""
+    items = {
+        item.listing_number: item
+        for item in parse_list_page(fixture("list_live_closed.html")).items
+    }
+
+    closing, closed, closed_monthly, private = (
+        items[n] for n in ("159712", "159648", "159653", "159674")
+    )
+    assert (closing.recruitment_closed, closing.applicants) == (False, 16)
+    assert (closed.recruitment_closed, closed.skip_reason, closed.applicants) == (
+        True,
+        SkipReason.CLOSED,
+        80,
+    )
+    assert (closed_monthly.recruitment_closed, closed_monthly.skip_reason) == (
+        True,
+        SkipReason.MONTHLY,
+    )
+    assert closed_monthly.applicants == 22
+    assert (private.recruitment_closed, private.applicants) == (True, None)  # "지원자 비공개"
+
+
+def test_old_list_without_applicants_leaves_them_unknown() -> None:
+    """지원자 칸이 없으면 0이 아니라 모름(None)이다(COMMON §1: 기본값을 채우지 않는다)."""
+    item = parse_list_page(fixture("list.html")).items[0]
+
+    assert (item.applicants, item.skills, item.location) == (None, (), None)
+
+
 def test_promotion_text_alone_does_not_skip_a_listing() -> None:
     """v1 filters.py: "BOOST 파트너 신청하기" 같은 홍보 글은 일반 공고에도 있어 거르지 않는다."""
     spring = parse_list_page(fixture("list.html")).items[-1]
@@ -366,7 +415,7 @@ def test_list_with_boxes_but_no_readable_link_fails_the_run() -> None:
 def test_store_inserts_collected_job_with_meta_and_pipeline_audit(engine: Engine) -> None:
     run = collect(WishketParser(), two_listing_pages(), today=TODAY, is_registered=lambda _: False)
 
-    report = store_collected(engine, run)
+    report = store_collected(engine, run, today=TODAY)
 
     assert len(report.new_job_ids) == 2
     assert report.skipped == {"applied": 1, "closed": 1, "monthly": 1, "on_site": 1, "private": 1}
@@ -399,8 +448,8 @@ def test_recollecting_or_collecting_a_manual_job_adds_nothing(engine: Engine) ->
     )
     run = collect(WishketParser(), two_listing_pages(), today=TODAY, is_registered=lambda _: False)
 
-    first = store_collected(engine, run)
-    second = store_collected(engine, run)
+    first = store_collected(engine, run, today=TODAY)
+    second = store_collected(engine, run, today=TODAY)
 
     assert first.already_registered == 1
     assert len(first.new_job_ids) == 1

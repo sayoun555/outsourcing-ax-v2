@@ -13,6 +13,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from oax.application.intake import is_registered, register_collected
+from oax.application.market import record_seen
 from oax.domain.job import JobKey, Site
 from oax.domain.listing import ListingFailure, SkipReason, read_site_date
 from oax.infrastructure.collectors.base import (
@@ -124,7 +125,12 @@ def sweep_and_store(
             max_list_pages=SWEEP_MAX_LIST_PAGES,
             stop_at=_either(_known_streak(registered, too_old), _closed_streak()),
         )
-        return replace(store_collected(engine, run), mode=CollectMode.NEW_ONLY)
+        return replace(store_collected(engine, run, today=today), mode=CollectMode.NEW_ONLY)
+    # 최신순은 모집 중 공고 뒤에 모집 마감 공고가 등록일 순으로 이어진다(2026-12-02 실제 목록:
+    # 1~19쪽 모집 중, 20쪽부터 마감). 마감 칸에만 최종 지원자 수가 있어서 30일 경계까지 마감 구역도
+    # 넘긴다(ADR-154). 마감 칸은 상세를 열지 않아 목록 쪽 수만 는다. 마감 20칸 연속 멈춤은 끝없이
+    # 옛 공고가 이어지는 마감 임박순에만 둔다. 등록일을 못 읽으면 목록 쪽 상한(SWEEP_MAX_LIST_PAGES)
+    # 에서 멈춘다.
     first = collect(
         parser,
         pages,
@@ -132,9 +138,9 @@ def sweep_and_store(
         is_registered=registered,
         max_per_run=BACKFILL_MAX_PER_RUN,
         max_list_pages=SWEEP_MAX_LIST_PAGES,
-        stop_at=_either(too_old, _closed_streak()),
+        stop_at=too_old,
     )
-    report = store_collected(engine, first)
+    report = store_collected(engine, first, today=today)
     incomplete = first.reached_limit
     deadline_pages = getattr(pages, "deadline_order", None)
     remaining = BACKFILL_MAX_PER_RUN - len(report.new_job_ids)
@@ -149,7 +155,7 @@ def sweep_and_store(
             max_list_pages=SWEEP_MAX_LIST_PAGES,
             stop_at=_either(lambda item: _deadline_after(item, today, latest), _closed_streak()),
         )
-        report = merge_reports(report, store_collected(engine, second))
+        report = merge_reports(report, store_collected(engine, second, today=today))
         incomplete = incomplete or second.reached_limit
     elif deadline_pages is not None:
         incomplete = True
@@ -233,7 +239,7 @@ def collect_and_store(
         max_per_run=newest_share,
         stop_at=_either(lambda item: is_too_old(item, today), _closed_streak()),
     )
-    report = store_collected(engine, first)
+    report = store_collected(engine, first, today=today)
     if deadline_pages is None or newest_share >= max_per_run:
         return report
     latest = today + timedelta(days=DAYS_BACK)
@@ -245,7 +251,7 @@ def collect_and_store(
         max_per_run=max_per_run - newest_share,
         stop_at=_either(lambda item: _deadline_after(item, today, latest), _closed_streak()),
     )
-    return merge_reports(report, store_collected(engine, second))
+    return merge_reports(report, store_collected(engine, second, today=today))
 
 
 DAYS_BACK = 30
@@ -273,7 +279,15 @@ def merge_reports(first: CollectReport, second: CollectReport) -> CollectReport:
     )
 
 
-def store_collected(engine: Engine, run: CollectRun) -> CollectReport:
+def store_collected(
+    engine: Engine,
+    run: CollectRun,
+    *,
+    today: date,
+    clock: Callable[[], datetime] = utc_now,
+) -> CollectReport:
+    """읽은 공고를 넣고(공고마다 짧은 트랜잭션), 목록에서 본 칸을 모두 시장 원장에 남긴다(ADR-153).
+    원장은 공고를 넣은 뒤에 쓴다: 원장 쓰기가 실패해도 가져온 공고는 남는다."""
     new_job_ids: list[int] = []
     already_registered = 0
     for listing in run.listings:
@@ -282,6 +296,7 @@ def store_collected(engine: Engine, run: CollectRun) -> CollectReport:
             new_job_ids.append(result.job_id)
         else:
             already_registered += 1
+    record_seen(engine, run.site, run.seen, today=today, seen_at=clock())
     return CollectReport(
         site=run.site,
         new_job_ids=tuple(new_job_ids),
