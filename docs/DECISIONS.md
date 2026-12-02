@@ -4567,6 +4567,6 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - `tests/test_proposal.py`: `test_the_prompt_lists_the_request_outline_and_uses_the_template_for_style`, `test_a_missing_request_section_is_rewritten_once_without_the_posting_text`, `test_the_template_does_not_decide_the_structure` 외
 - `tests/test_proposal_plan.py`: `test_the_outline_is_the_opening_then_each_client_request_in_order`
 - 관련 시험 158개 통과
-- 실제 초안은 배포 뒤 38번 같은 공고로 다시 본다(아직).
+- 실제 초안(2026-12-02, Jenkins #9 배포 뒤 23번 법률 AI 공고 "초안 다시 만들기"): 첫 인사(한 문장) 뒤에 의뢰인 요청 4개가 차례대로 소제목이 됐다(상용 서버·파일 저장·PG 구성 / 과업 완료 기준 / 파일 저장 방식과 결제 서비스 의견 / 비개발자 운영 안내와 인계). 마지막 구성 안에 "운영 확인과 매뉴얼" 문단이 하나 더 나뉘었다(ADR-144). 목록은 "- 서버: …" 꼴이고, 소스코드 이야기는 없었다(ADR-147). 같은 공고의 배포 전 초안은 소제목 문단 하나였다.
 
 **고칠 곳**: `src/oax/domain/proposal_plan.py`(`request_outline`, 템플릿 뼈대 코드 지움), `src/oax/application/proposal.py`(지시 · 입력 · 출력 꼴 · 검사), `tests/test_proposal.py` · `tests/test_proposal_plan.py` · `tests/test_pipeline.py`, `docs/knowhow.md` 2절
