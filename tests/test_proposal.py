@@ -585,3 +585,29 @@ def test_source_code_is_mentioned_only_when_asked() -> None:
     assert "원하시면 양도해 드리고" in SYSTEM_PROMPT and "묻지 않으면" in SYSTEM_PROMPT
     assert "의뢰인이 묻지 않은 것은 쓰지 않는다" not in SYSTEM_PROMPT
     assert "유지보수는 '오픈 후 6개월 A/S" in SYSTEM_PROMPT
+
+
+def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
+    """사용자: "카페24나 워드프로세스 같은 플랫폼 이런건 상대가 요구 하지 않는 이상 절대
+    추천하도록 하게 하지마"(ADR-151). 지난 경력(claim)에 나오는 이름은 추천이 아니다."""
+    from oax.application.proposal import SYSTEM_PROMPT, platform_issues
+    from oax.domain.cited_text import CitedSentence, SentenceKind
+
+    recommends = as_output(
+        [*SENTENCES, sentence("관리가 쉬운 워드프레스로 만드는 방법을 권합니다.")]
+    )
+    adapter = FakeLlmAdapter([recommends, GOOD])
+
+    draft_proposal(adapter, INPUT, FACTS)
+
+    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+    assert "4번째 문장이 의뢰인이 요구하지 않은 플랫폼(워드프레스)을 권했다" in note
+    assert "관리가 쉬운" not in note
+
+    general = CitedSentence("카페24 스킨으로 빠르게 여는 방법을 권합니다.", SentenceKind.GENERAL)
+    claim = CitedSentence("카페24 스킨 전환을 납품했습니다.", SentenceKind.CLAIM, ("x",))
+    # 공고가 그 플랫폼을 말하면 권해도 된다(Cafe24 영문 · 대소문자도 같다).
+    assert platform_issues((general,), "Cafe24 쇼핑몰 스킨 수정") == ()
+    assert platform_issues((general,), "반도체 회사 소개 웹사이트") != ()
+    assert platform_issues((claim,), "반도체 회사 소개 웹사이트") == ()
+    assert "카페24 · 워드프레스 · 아임웹 · Wix 같은 사이트 제작 플랫폼은" in SYSTEM_PROMPT

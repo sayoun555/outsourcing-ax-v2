@@ -334,7 +334,11 @@ def _draft(adapter: LlmAdapter, proposal_input: ProposalInput, facts: FactGraph)
     except CitationRejectedError as error:
         retry = f"{user_input}\n\n{RETRY_NOTE.format(reason=error)}"
         return _checked_draft(_parsed_from(adapter.run(_request(retry))), facts, plan)
-    issues = (*style_issues(draft.sentences), *opening_issues(draft.sentences))
+    issues = (
+        *style_issues(draft.sentences),
+        *opening_issues(draft.sentences),
+        *platform_issues(draft.sentences, _posting_text(proposal_input)),
+    )
     if not issues:
         return draft
     # 규칙은 지켰지만 말투 문제가 있다(ADR-112 · ADR-116). 한 번 다시 쓰게 하고, 다시 쓴 글이
@@ -354,6 +358,55 @@ MAX_PARAGRAPH_SENTENCES = 5
 
 _RESTATES_UNDERSTANDING = re.compile(r"이해\s*(하고|했습니다|하였습니다|합니다|했으며)")
 """첫 문단에서 공고를 어떻게 이해했는지 되풀이하는 말(ADR-136)."""
+
+
+PLATFORMS: dict[str, tuple[str, ...]] = {
+    "카페24": ("카페24", "cafe24"),
+    "워드프레스": ("워드프레스", "wordpress"),
+    "아임웹": ("아임웹", "imweb"),
+    "윅스": ("윅스", "wix"),
+    "식스샵": ("식스샵", "sixshop"),
+    "고도몰": ("고도몰", "godomall"),
+    "메이크샵": ("메이크샵", "makeshop"),
+    "샵바이": ("샵바이", "shopby"),
+    "쇼피파이": ("쇼피파이", "shopify"),
+    "웹플로우": ("웹플로우", "webflow"),
+}
+"""사이트 제작 플랫폼(이름 → 찾을 말, 소문자). 의뢰인이 요구하지 않으면 권하지 않는다(ADR-151)."""
+
+
+def _posting_text(proposal_input: ProposalInput) -> str:
+    requirements = " ".join(requirement.value for requirement in proposal_input.requirements)
+    return f"{proposal_input.title or ''}\n{proposal_input.body}\n{requirements}"
+
+
+def platform_issues(sentences: Sequence[CitedSentence], posting_text: str) -> tuple[str, ...]:
+    """공고에 없는 사이트 제작 플랫폼(카페24 · 워드프레스 …)을 권한 문장(ADR-151). 사용자: "카페24나
+    워드프로세스 같은 플랫폼 이런건 상대가 요구 하지 않는 이상 절대 추천하도록 하게 하지마".
+    지난 경력을 말하는 문장(claim, 사실 인용)은 추천이 아니라 보지 않는다. 문장 글 대신 번호만
+    적는다."""
+    posting = posting_text.casefold()
+    allowed = {name for name, words in PLATFORMS.items() if any(w in posting for w in words)}
+    found: list[tuple[int, list[str]]] = []
+    for number, sentence in enumerate(sentences, start=1):
+        if sentence.kind is SentenceKind.CLAIM:
+            continue
+        text = f"{sentence.heading or ''} {sentence.text}".casefold()
+        named = [
+            name
+            for name, words in PLATFORMS.items()
+            if name not in allowed and any(w in text for w in words)
+        ]
+        if named:
+            found.append((number, named))
+    if not found:
+        return ()
+    numbers = ", ".join(f"{number}번째" for number, _ in found)
+    names = " · ".join(dict.fromkeys(name for _, named in found for name in named))
+    return (
+        f"{numbers} 문장이 의뢰인이 요구하지 않은 플랫폼({names})을 권했다. 공고가 요구하지 않은 "
+        "사이트 제작 플랫폼은 권하지 말고, 직접 만드는 방식으로 쓴다(ADR-151).",
+    )
 
 
 def opening_issues(sentences: Sequence[CitedSentence]) -> tuple[str, ...]:
