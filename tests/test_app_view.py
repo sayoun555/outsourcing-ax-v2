@@ -115,6 +115,12 @@ def test_phone_rules_exist() -> None:
     assert "@media (max-width: 720px)" in css
     assert "env(safe-area-inset-top)" in css
     assert "minmax(min(420px, 100%), 1fr)" in css  # 두 칸 배치가 휴대폰에서 넘치지 않는다
+    # 한 칸일 때 요구 · 근거 경로 · 기록은 제안서 뒤로 간다(ADR-139). 2026-12-02 브라우저로
+    # 390 · 900px에서 제안서가 요구보다 위, 1,280px(두 칸)은 그대로인 것을 확인했다.
+    one_column = css[css.index("@media (max-width: 1100px) {") :]
+    one_column = one_column[: one_column.index("\n}")]
+    assert ".apply-left { display: contents; }" in one_column
+    assert ".apply-left > .fold, .apply-left > .timeline { order: 2; }" in one_column
 
 
 def test_theme_can_be_light_dark_or_system() -> None:

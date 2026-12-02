@@ -582,6 +582,7 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 .cond-grid dd { margin: 0; font-size: 14px; }
 .cond-grid { grid-auto-flow: row dense; } /* 짧은 조건은 긴 줄 앞뒤 빈 칸을 채운다 */
 .cond-grid .wide { grid-column: 1 / -1; }
+.para-lines { white-space: pre-line; } /* 제안서 문단 안의 나열 줄바꿈을 그대로 보인다(ADR-140) */
 .price-row { display: flex; gap: 32px; padding: 10px 0; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
 .price-row div { display: flex; flex-direction: column; gap: 2px; }
 .price-row span { font-size: 12px; color: var(--text-muted); }
@@ -610,6 +611,12 @@ select:focus-visible, input:focus-visible, textarea:focus-visible, .button:focus
 }
 @media (max-width: 1100px) {
   .apply-layout { grid-template-columns: minmax(0, 1fr); }
+  /* 한 칸일 때(앱뷰 · 휴대폰 · 좁은 창) 요구 · 근거 경로 · 기록은 제안서 뒤로 보낸다(ADR-139).
+     사용자: "앱뷰에서 요구 근거 기록 이런건 하단으로 보내 제안서가 더 중요하잖아". 왼쪽 칸을
+     풀어(display: contents) 그 칸의 카드들이 한 줄 격자의 차례(order)를 따르게 한다. */
+  .apply-left { display: contents; }
+  .apply-right { order: 1; }
+  .apply-left > .fold, .apply-left > .timeline { order: 2; }
   .float-actions { position: sticky; bottom: 0; order: 99; padding: 10px 0; background: var(--page); }
   .float-actions .button { flex: 1; }
 }

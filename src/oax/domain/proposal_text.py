@@ -39,6 +39,36 @@ def bare_heading(text: str) -> str:
     return _HEADING_NUMBER.sub("", text).strip()
 
 
+_LIST_ITEM = re.compile(
+    r"^\s*(?:[-•·▪]\s+|\d{1,2}[.)]\s+|"
+    r"(?:첫째|둘째|셋째|넷째|다섯째|여섯째|일곱째|여덟째|아홉째|열째)(?=[\s,:]))"
+)
+"""나열 항목으로 시작하는 문장: "- 항목", "1) 항목", "첫째, …"(ADR-140)."""
+_LIST_CLOSER = re.compile(r"^\s*마지막으로(?=[\s,])")
+"""나열 중에 오면 마지막 항목이다("첫째 … 둘째 … 마지막으로 …")."""
+
+
+def is_list_item(text: str) -> bool:
+    return _LIST_ITEM.match(text) is not None
+
+
+def join_sentences(texts: Sequence[str]) -> str:
+    """문단 안 문장을 잇는다. 나열 항목은 줄을 나누고, 목록이 끝난 뒤 문장도 새 줄에서 시작한다
+    (ADR-140, 사용자: "첫째 둘째 이런건 줄을 나눠야지 - 이런것도 하고 텍스트가 덩어리면 가독성이
+    너무 떨어진다"). 나머지는 지금처럼 빈칸으로 잇는다."""
+    joined = ""
+    listing = previous_item = False
+    for text in texts:
+        item = is_list_item(text) or (listing and _LIST_CLOSER.match(text) is not None)
+        listing = listing or item
+        if not joined:
+            joined = text
+        else:
+            joined += ("\n" if item or previous_item else " ") + text
+        previous_item = item
+    return joined
+
+
 @dataclass(frozen=True)
 class Paragraph:
     index: int
@@ -56,7 +86,7 @@ class Paragraph:
 
     @property
     def text(self) -> str:
-        return " ".join(str(sentence["text"]) for sentence in self.sentences)
+        return join_sentences([str(sentence["text"]) for sentence in self.sentences])
 
     @property
     def fact_ids(self) -> tuple[str, ...]:
@@ -114,6 +144,8 @@ _SENTENCE_PUNCTUATION = re.compile(r"[.!?。…]$")
 
 
 def _is_heading_line(line: str) -> bool:
+    if is_list_item(line) and not _HEADING_NUMBER.match(line):
+        return False  # "- 항목" · "첫째, …"는 짧아도 소제목이 아니다(ADR-140)
     if _HEADING_NUMBER.match(line) and bare_heading(line):
         return (
             len(line) <= MAX_NUMBERED_HEADING_CHARS and _SENTENCE_PUNCTUATION.search(line) is None

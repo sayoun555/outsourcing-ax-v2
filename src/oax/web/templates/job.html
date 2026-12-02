@@ -302,7 +302,7 @@
       <div class="proposal-text">
         {% for para in paras %}
         {% if para.heading %}<h3>{{ para.numbered_heading }}</h3>{% endif %}
-        <p>{{ para.text }}</p>
+        <p class="para-lines">{{ para.text }}</p>
         {% endfor %}
       </div>
       {% endif %}

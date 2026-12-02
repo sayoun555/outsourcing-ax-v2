@@ -139,3 +139,54 @@ def test_a_numbered_first_line_is_a_heading_even_if_long_or_ending_in_da() -> No
 def test_a_numbered_line_ending_with_a_period_is_a_sentence() -> None:
     ((heading, _),) = parse_body("1. 첫 주에 요구사항을 확정합니다.")
     assert heading is None
+
+
+# 나열은 줄을 나눈다(ADR-140)
+
+
+def test_list_sentences_go_on_their_own_lines() -> None:
+    """사용자: "첫째 둘째 이런건 줄을 나눠야지 - 이런것도 하고 텍스트가 덩어리면 가독성이 너무
+    떨어진다". 목록 뒤 문장도 새 줄에서 시작한다. 나머지 문장은 지금처럼 빈칸으로 잇는다."""
+    from oax.domain.proposal_text import join_sentences
+
+    assert join_sentences(
+        ["진행은 세 단계입니다.", "- 1주차 설계", "- 2주차 개발", "이렇게 진행합니다.", "끝입니다."]
+    ) == ("진행은 세 단계입니다.\n- 1주차 설계\n- 2주차 개발\n이렇게 진행합니다. 끝입니다.")
+    assert join_sentences(
+        ["방향은 셋입니다.", "첫째, 지도.", "둘째, 사진.", "마지막으로 댓글을 엽니다."]
+    ) == ("방향은 셋입니다.\n첫째, 지도.\n둘째, 사진.\n마지막으로 댓글을 엽니다.")
+    # 나열이 아닌 글의 "마지막으로"는 줄을 나누지 않는다.
+    assert (
+        join_sentences(["설계합니다.", "마지막으로 시험합니다."])
+        == "설계합니다. 마지막으로 시험합니다."
+    )
+    assert join_sentences(["1) 설계", "2) 개발"]) == "1) 설계\n2) 개발"
+
+
+def test_submitted_body_keeps_list_lines_and_reads_back_the_same() -> None:
+    from oax.domain.proposal_text import body_text, parse_body
+
+    sentences = [
+        {"text": "안녕하세요. 지도 중심 구현을 제안드립니다.", "paragraph": 0},
+        {"text": "세 단계로 진행합니다.", "paragraph": 1, "heading": "진행 계획"},
+        {"text": "- 1주차 설계", "paragraph": 1},
+        {"text": "- 2주차 개발", "paragraph": 1},
+    ]
+
+    text = body_text(sentences)
+
+    assert text == (
+        "안녕하세요. 지도 중심 구현을 제안드립니다.\n\n"
+        "1. 진행 계획\n세 단계로 진행합니다.\n- 1주차 설계\n- 2주차 개발"
+    )
+    assert parse_body(text) == (
+        (None, ("안녕하세요.", "지도 중심 구현을 제안드립니다.")),
+        ("진행 계획", ("세 단계로 진행합니다.", "- 1주차 설계", "- 2주차 개발")),
+    )
+
+
+def test_a_list_line_at_the_top_of_a_paragraph_is_not_a_heading() -> None:
+    from oax.domain.proposal_text import parse_body
+
+    assert parse_body("- 지도\n- 사진") == ((None, ("- 지도", "- 사진")),)
+    assert parse_body("첫째, 지도\n둘째, 사진") == ((None, ("첫째, 지도", "둘째, 사진")),)
