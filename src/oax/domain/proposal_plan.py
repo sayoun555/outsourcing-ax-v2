@@ -1,47 +1,50 @@
-"""제안서의 뼈대와 의뢰인 요청(ADR-131).
+"""제안서 구성과 의뢰인 요청(ADR-131 · ADR-144 · ADR-150).
 
-사용자: "구조는 참고 해줬으면 해서", "뼈대 안에서 답하는데 의뢰인이 원하는 대답이 나와야해".
-템플릿 구조를 지시 한 줄로만 주었더니 AI가 공고 본문의 소제목 · 요청 항목을 따라 문단을 늘리거나
-합쳐, 제안서가 템플릿보다 의뢰인 신청서를 닮았다. 그래서 둘 다 코드가 정하고 검사한다.
-
-- **뼈대**(`template_outline`): 템플릿에서 뽑은 문단 차례. 1번은 늘 소제목 없는 첫 인사 문단이고,
-  그 뒤는 템플릿의 소제목들이다. AI는 이 차례대로 문단을 하나씩 쓰고 문단마다 번호를 적는다.
-  코드가 차례 · 수를 검사한다(CONFIRMED).
+- **구성**(`request_outline`): 첫 인사 뒤에 의뢰인 요청을 공고에 나온 차례대로 하나씩 둔다.
+  사용자: "아니 의뢰인 신청 구조를 따르라고", "스타일을 템플릿대로 하는거지"(ADR-150). 템플릿은
+  말투 · 꾸밈의 본보기일 뿐 구성을 정하지 않는다. AI는 문단마다 구성 번호를 적고, 코드가 차례 ·
+  빠진 구성을 검사한다(CONFIRMED). 요청이 없는 공고는 구성 검사를 하지 않는다.
+  - 처음(ADR-131)에는 템플릿에서 뼈대를 뽑았다. 실제 템플릿(예전 제안서)은 마크다운 소제목이
+    "### 1. 지원 내용" 하나뿐이라 구성이 하나가 됐고, 제안서가 거대한 문단 하나로 나왔다.
 - **의뢰인 요청**(`client_requests`): 공고 본문에서 "포함해 주세요 · 기재해 주세요 · 알려 주세요"
-  꼴의 줄과 물음표로 끝나는 줄. AI는 요청마다 답한 문단 · 문장을 적고, 코드가 빠진 요청이 없는지
-  본다(CONFIRMED). 그 문장이 맞는 답인지는 AI의 판단이다(SUSPECTED). 사람이 결재 화면에서 읽는다.
+  꼴의 줄, 물음표로 끝나는 줄, "제안 포함 필수 사항" 같은 머리 줄 뒤의 목록. 각 요청에 맞는 답인지는
+  AI의 판단이다(SUSPECTED). 사람이 결재 화면에서 읽는다.
 """
 
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from oax.domain.proposal_text import bare_heading, plain_text
+from oax.domain.proposal_text import plain_text
 
 INTRO_SECTION = 1
-"""뼈대의 1번 문단: 소제목 없는 첫 인사 문단(ADR-102의 첫 문장 꼴)."""
+"""구성의 1번: 소제목 없는 첫 인사 문단(ADR-102 · ADR-136의 첫 문장 꼴)."""
 
-MAX_CLIENT_REQUESTS = 10
+MAX_CLIENT_REQUESTS = 12
 """AI에게 줄 의뢰인 요청의 상한. 넘으면 앞에서부터 이만큼만 검사한다."""
 MAX_REQUEST_CHARS = 200
 """요청 한 줄의 글자 상한(지시문이 너무 길어지지 않게)."""
-MAX_HEADING_CHARS = 40
-"""마크다운 · 괄호 표시 없는 소제목 줄의 최대 길이."""
-
-_MARKDOWN_HEADING = re.compile(r"^\s*(#{1,6})\s*(.*?)\s*#*\s*$")
 _BRACKET_HEADING = re.compile(r"^\s*[\[【]\s*([^\]】]{1,40}?)\s*[\]】]\s*$")
 _BULLET = re.compile(r"^\s*(?:[-*•·○●▶▷■□※]|\d{1,2}\s*[.)]|[가-하]\s*[.)])\s*")
-_NUMBERED = re.compile(r"^\s*\d{1,2}\s*[.)]\s*")
-_SENTENCE_TAIL = re.compile(r"([.!?。…:,]|다|요|니다)$")
 
 _REQUEST_VERB = re.compile(
     r"(포함|기재|작성|명시|기입|제시|설명|제안|답변|알려|말씀|공유)\s*(?:해|하여|해서)?\s*(?:주|부탁)"
 )
 """제안서에 답을 적어 달라는 말. "첨부해 주세요" · "지원해 주세요"는 답할 내용이 아니라 뺀다."""
-_NOT_A_REQUEST = re.compile(r"문의|연락|궁금|전화|카톡|카카오|메일|메신저")
-"""연락 안내("궁금한 점은 알려 주세요")는 제안서에 답할 요청이 아니다."""
+_NOT_A_REQUEST = re.compile(r"문의|연락|궁금|전화|(메일|메신저|카톡|카카오톡)\s*(으)?로")
+"""연락 안내("궁금한 점은 알려 주세요", "카톡으로 연락")는 제안서에 답할 요청이 아니다. 연락
+수단으로 쓰인 경우만 거른다: "카카오톡 연동"은 기능 이야기라 요청이다(2026-12-02 38번 공고,
+ADR-145)."""
 _LIST_LEAD = re.compile(r"(아래|다음|하기)|[:：]\s*$")
 """뒤에 목록이 오는 요청 줄("아래 내용을 포함해 주세요:"). 목록의 줄마다 요청이다."""
+_SECTION_LEAD = re.compile(
+    r"제안\s*포함|포함\s*(필수|사항)|필수\s*(포함\s*)?사항|제안서에\s*포함|(검토|평가)\s*기준|"
+    r"(아래|다음|하기)\s*(기준|항목|내용|사항)"
+)
+"""요청 동사 없이 목록을 이끄는 머리 줄("제안 포함 필수 사항", "지원 내용은 아래 기준으로
+검토합니다"). 2026-12-02 38번 공고의 요청 10개를 이 꼴이라 모두 놓쳤다(ADR-145)."""
+MAX_SECTION_ITEM_CHARS = 120
+"""머리 줄 뒤 목록으로 보는 줄의 최대 길이(설명 문단은 요청 목록이 아니다)."""
 
 
 @dataclass(frozen=True)
@@ -49,94 +52,30 @@ class OutlineSection:
     number: int
     """1부터. AI 출력의 section과 같은 번호다."""
     heading: str | None
-    """템플릿의 소제목(번호 · 기호를 뗀 글). 첫 인사 문단은 None."""
+    """그 구성의 의뢰인 요청 글. 첫 인사 문단은 None."""
 
 
 @dataclass(frozen=True)
 class ClientRequest:
     id: str
-    """R1, R2 … AI 출력의 answers가 이 id로 가리킨다."""
+    """R1, R2 … 구성 번호에서 1을 뺀 수다(R1 = 2번 구성)."""
     text: str
 
 
-def template_outline(text: str) -> tuple[OutlineSection, ...]:
-    """템플릿의 문단 차례. 소제목을 하나도 못 찾으면 첫 인사 문단 하나뿐이다(뼈대 없음).
-
-    - 마크다운 소제목(#)이 있으면 그것만 본다. 맨 앞의 문서 제목(첫 줄의 # 하나, 또는 "제안서"가
-      든 첫 소제목)은 뺀다. 남은 소제목 가운데 가장 높은 단계만 문단이다(더 깊은 것은 그 문단 안).
-    - 없으면 대괄호 줄("[진행 방식]")과, 빈 줄 뒤에 오는 짧은 줄(40자 이하, 문장 끝 없음, 목록 기호
-      없음) 가운데 뒤에 글이 이어지는 것이 소제목이다. 맺음말("○○ 드림")은 뒤에 글이 없어 빠진다.
-    """
-    lines = text.replace("\r\n", "\n").split("\n")
-    markdown = _markdown_headings(lines)
-    headings = markdown if markdown else _plain_headings(lines)
+def request_outline(requests: Sequence[ClientRequest]) -> tuple[OutlineSection, ...]:
+    """첫 인사 + 의뢰인 요청 차례(ADR-150). 요청이 없으면 첫 인사 하나뿐이다(구성 검사 없음)."""
     return (
         OutlineSection(INTRO_SECTION, None),
-        *(OutlineSection(number, heading) for number, heading in enumerate(headings, start=2)),
+        *(
+            OutlineSection(number, request.text)
+            for number, request in enumerate(requests, start=INTRO_SECTION + 1)
+        ),
     )
 
 
 def has_outline(outline: Sequence[OutlineSection]) -> bool:
-    """첫 인사 말고 소제목이 하나라도 있어야 뼈대로 검사한다."""
+    """첫 인사 말고 구성이 하나라도 있어야 구성을 검사한다."""
     return len(outline) > 1
-
-
-def _markdown_headings(lines: Sequence[str]) -> list[str]:
-    found: list[tuple[int, int, str]] = []  # (줄 번호, 단계, 글)
-    for index, line in enumerate(lines):
-        match = _MARKDOWN_HEADING.match(line)
-        if match is None:
-            continue
-        heading = bare_heading(plain_text(match.group(2)))
-        if heading:
-            found.append((index, len(match.group(1)), heading))
-    if found and _is_document_title(lines, found[0]):
-        found = found[1:]
-    if not found:
-        return []
-    top = min(level for _, level, _ in found)
-    return [heading for _, level, heading in found if level == top]
-
-
-def _is_document_title(lines: Sequence[str], first: tuple[int, int, str]) -> bool:
-    index, level, heading = first
-    before = [line for line in lines[:index] if line.strip()]
-    return not before and (level == 1 or "제안서" in heading)
-
-
-def _plain_headings(lines: Sequence[str]) -> list[str]:
-    candidates: list[tuple[int, str, bool]] = []  # (줄 번호, 글, 괄호 표시인지)
-    for index, line in enumerate(lines):
-        bracket = _BRACKET_HEADING.match(line)
-        if bracket is not None:
-            candidates.append((index, bare_heading(bracket.group(1)), True))
-            continue
-        cleaned = plain_text(line)
-        starts_block = index == 0 or not lines[index - 1].strip()
-        if starts_block and cleaned and _looks_like_heading(cleaned):
-            candidates.append((index, bare_heading(cleaned), False))
-    headings = []
-    for position, (index, heading, bracketed) in enumerate(candidates):
-        if not heading:
-            continue
-        if position == 0 and not any(line.strip() for line in lines[:index]):
-            if "제안서" in heading:
-                continue  # 문서 제목
-        next_index = candidates[position + 1][0] if position + 1 < len(candidates) else len(lines)
-        has_body = any(line.strip() for line in lines[index + 1 : next_index])
-        if bracketed or has_body:
-            headings.append(heading)
-    return headings
-
-
-def _looks_like_heading(cleaned: str) -> bool:
-    # 굵게 표시("**1. 소제목**")는 지운 뒤에 본다. 남은 "- " · "* " 같은 기호는 목록이다.
-    if _BULLET.match(cleaned) and not _NUMBERED.match(cleaned):
-        return False
-    if _NUMBERED.match(cleaned):
-        # "1. 지원 내용"은 소제목, "1. 예약 화면을 만듭니다."는 목록의 문장이다.
-        return len(cleaned) <= 80 and _SENTENCE_TAIL.search(cleaned) is None
-    return len(cleaned) <= MAX_HEADING_CHARS and _SENTENCE_TAIL.search(cleaned) is None
 
 
 def client_requests(body: str) -> tuple[ClientRequest, ...]:
@@ -155,6 +94,10 @@ def client_requests(body: str) -> tuple[ClientRequest, ...]:
         index += 1
         if not line or _NOT_A_REQUEST.search(line):
             continue
+        if _SECTION_LEAD.search(line) and _REQUEST_VERB.search(line) is None:
+            items, index = _section_items(lines, index)
+            found.extend(items)
+            continue
         asks = _REQUEST_VERB.search(line) is not None
         if not asks and not _is_question(line):
             continue
@@ -171,6 +114,29 @@ def client_requests(body: str) -> tuple[ClientRequest, ...]:
         ClientRequest(f"R{number}", text)
         for number, text in enumerate(unique[:MAX_CLIENT_REQUESTS], start=1)
     )
+
+
+def _section_items(lines: Sequence[str], index: int) -> tuple[list[str], int]:
+    """머리 줄 뒤의 목록(기호가 있든 없든). 빈 줄 · 다른 머리 줄은 건너뛰고, 목록이 시작된 뒤
+    빈 줄이 나오면 끝이다. (요청들, 다음에 볼 줄 번호)."""
+    items: list[str] = []
+    while index < len(lines):
+        raw = lines[index]
+        line = plain_text(_BULLET.sub("", raw)) if raw else ""
+        if not line:
+            if items:
+                break
+            index += 1
+            continue
+        if _SECTION_LEAD.search(line) and not items:
+            index += 1  # "지원 내용은 아래 기준으로 검토합니다." 같은 둘째 머리 줄
+            continue
+        if len(line) > MAX_SECTION_ITEM_CHARS or _BRACKET_HEADING.match(raw):
+            break
+        if not _NOT_A_REQUEST.search(line):
+            items.append(line)
+        index += 1
+    return items, index
 
 
 def _is_question(line: str) -> bool:

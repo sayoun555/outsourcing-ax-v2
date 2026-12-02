@@ -7,71 +7,26 @@ from oax.domain.proposal_plan import (
     MAX_CLIENT_REQUESTS,
     client_requests,
     has_outline,
-    template_outline,
+    request_outline,
 )
 
 
-def headings(text: str) -> list[str | None]:
-    return [section.heading for section in template_outline(text)]
+def test_the_outline_is_the_opening_then_each_client_request_in_order() -> None:
+    """사용자: "아니 의뢰인 신청 구조를 따르라고", "스타일을 템플릿대로 하는거지"(ADR-150)."""
+    requests = client_requests("제안 포함 필수 사항\n\n추천 개발 방식\n예상 제작 기간")
+
+    outline = request_outline(requests)
+
+    assert [(section.number, section.heading) for section in outline] == [
+        (1, None),
+        (2, "추천 개발 방식"),
+        (3, "예상 제작 기간"),
+    ]
+    assert has_outline(outline)
 
 
-def test_markdown_template_uses_its_top_level_headings_without_the_title() -> None:
-    template = """# 병원 예약 웹 개발 제안서
-
-안녕하세요, 저희는 ○○입니다.
-
-### 1. 지원 내용
-**프로젝트 이해** 문장입니다.
-
-#### 세부 범위
-- 예약 화면
-
-### 2. 수행 방안
-진행합니다.
-
-### 3. 일정
-4주입니다.
-
-감사합니다.
-윤상현 드림"""
-
-    # 1번은 늘 첫 인사 문단, 문서 제목 · 더 깊은 소제목(세부 범위)은 문단이 아니다. 번호는 뗀다.
-    assert headings(template) == [None, "지원 내용", "수행 방안", "일정"]
-    assert [section.number for section in template_outline(template)] == [1, 2, 3, 4]
-
-
-def test_plain_template_headings_are_brackets_bold_lines_and_short_lines_with_a_body() -> None:
-    template = """안녕하세요.
-
-**1. 프로젝트 이해**
-이해한 내용입니다.
-
-[수행 경험]
-
-진행 계획
-- 1주차 설계
-이렇게 합니다.
-
-- 목록으로 시작하는 덩어리
-내용입니다.
-
-감사합니다.
-
-윤상현 드림"""
-
-    # 목록 줄 · 문장("감사합니다.") · 뒤에 글이 없는 맺음말("윤상현 드림")은 소제목이 아니다.
-    assert headings(template) == [None, "프로젝트 이해", "수행 경험", "진행 계획"]
-
-
-def test_bracket_placeholders_count_even_without_a_body_or_blank_lines() -> None:
-    assert headings("안녕하세요.\n[경험]\n[계획]") == [None, "경험", "계획"]
-
-
-def test_a_template_without_headings_has_no_outline() -> None:
-    outline = template_outline("그냥 한 덩어리 글입니다. 소제목이 없습니다.\n\n둘째 문단입니다.")
-
-    assert headings("그냥 한 덩어리 글입니다.") == [None]
-    assert not has_outline(outline)
+def test_a_posting_without_requests_has_no_outline_to_check() -> None:
+    assert not has_outline(request_outline(client_requests("병원 예약 웹을 만듭니다.")))
 
 
 def test_client_requests_are_found_with_list_items_and_questions() -> None:
@@ -135,3 +90,40 @@ def test_requests_are_unique_and_capped() -> None:
 
 def test_a_posting_without_requests_has_none() -> None:
     assert client_requests("병원 예약 웹을 Spring Boot로 만든다. 문의: 010-1234-5678") == ()
+
+
+def test_a_verbless_lead_section_lists_its_lines_as_requests() -> None:
+    """38번 공고(2026-12-02): "제안 포함 필수 사항 / 지원 내용은 아래 기준으로 검토합니다." 뒤에
+    동사 없는 줄 10개가 이어졌고, 그 10개를 모두 놓쳤다(ADR-145). "카카오톡 연동"은 연락 안내가
+    아니라 기능이다."""
+    body = """[오픈 시점과 예산]
+- 목표 오픈: 2~3월
+제안 포함 필수 사항
+
+지원 내용은 아래 기준으로 검토합니다.
+
+추천 개발 방식과 솔루션, 그 이유
+- 항목별 개발 비용과 데이터 이전 비용
+예상 제작 기간
+AI 상담과 카카오톡 연동을 이후에 추가할 수 있는지에 대한 의견
+
+[클라이언트 준비 사항]
+카페24 관리 계정을 가지고 있습니다."""
+
+    assert [request.text for request in client_requests(body)] == [
+        "추천 개발 방식과 솔루션, 그 이유",
+        "항목별 개발 비용과 데이터 이전 비용",
+        "예상 제작 기간",
+        "AI 상담과 카카오톡 연동을 이후에 추가할 수 있는지에 대한 의견",
+    ]
+
+
+def test_contact_notes_are_still_not_requests() -> None:
+    body = (
+        "카톡으로 연락 주세요.\n궁금한 점은 메일로 알려 주세요.\n"
+        "카카오톡 연동 가능 여부를 알려 주세요."
+    )
+
+    assert [request.text for request in client_requests(body)] == [
+        "카카오톡 연동 가능 여부를 알려 주세요."
+    ]

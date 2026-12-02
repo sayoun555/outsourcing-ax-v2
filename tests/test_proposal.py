@@ -74,14 +74,12 @@ def paragraph(section: int, heading: str, sentences: list[dict[str, Any]]) -> di
     return {"section": section, "heading": heading, "sentences": sentences}
 
 
-def as_output(
-    sentences: list[dict[str, Any]], answers: list[dict[str, Any]] | None = None
-) -> dict[str, Any]:
+def as_output(sentences: list[dict[str, Any]]) -> dict[str, Any]:
     """LLM 출력 꼴(ADR-102 · ADR-131): 첫 문장은 1번 첫 인사 문단, 나머지는 2번 수행 경험 문단."""
     paragraphs = [paragraph(1, "", sentences[:1])]
     if sentences[1:]:
         paragraphs.append(paragraph(2, "수행 경험", sentences[1:]))
-    return {"paragraphs": paragraphs, "answers": answers or []}
+    return {"paragraphs": paragraphs}
 
 
 GOOD = as_output(SENTENCES)
@@ -165,8 +163,6 @@ def test_rule_breaking_draft_is_rejected(sentences: list[dict[str, Any]], messag
         {"paragraphs": "글"},
         {"paragraphs": [{"sentences": []}]},
         {"paragraphs": [{"heading": "", "sentences": [{"text": "x", "kind": "claim"}]}]},
-        {"paragraphs": GOOD["paragraphs"], "answers": "R1"},
-        {"paragraphs": GOOD["paragraphs"], "answers": [{"request": "R1", "section": "2"}]},
     ],
 )
 def test_broken_output_is_a_format_failure(output: dict[str, Any]) -> None:
@@ -200,7 +196,6 @@ def test_paragraphs_headings_and_markdown_are_kept_as_plain_text() -> None:
             paragraph(3, "", []),
             paragraph(3, "**2. 수행 경험**", SENTENCES[1:]),
         ],
-        "answers": [],
     }
 
     draft = draft_proposal(FakeLlmAdapter([output]), three, FACTS)
@@ -218,41 +213,44 @@ def test_paragraphs_headings_and_markdown_are_kept_as_plain_text() -> None:
     )
 
 
-# 뼈대 · 의뢰인 요청(ADR-131)
+# 구성 = 첫 인사 + 의뢰인 요청 차례(ADR-131 · ADR-144 · ADR-150)
 
 OUTLINED = replace(
     INPUT,
+    body="병원 예약 웹입니다.\n제안 포함 필수 사항\n\n수행 경험\n진행 방식",
     template=ProposalTemplate(
         "default",
-        "# 예전 제안서\n\n안녕하세요.\n\n### 1. 수행 경험\n글\n\n### 2. 진행 방식\n글",
+        "# 예전 제안서\n\n### 1. 지원 내용\n**1. 핵심 제안**\n- **라벨:** 설명",
     ),
 )
+"""구성: 1 첫 인사 · 2 R1 수행 경험 · 3 R2 진행 방식. 템플릿은 꾸밈의 본보기라 구성을 정하지
+않는다."""
 
 
-def test_the_prompt_lists_the_template_outline_and_client_requests() -> None:
-    asking = replace(OUTLINED, body="병원 예약 웹입니다.\n예상 일정을 알려 주세요.")
-    adapter = FakeLlmAdapter([outlined([{"request": "R1", "section": 3, "sentence": 1}])])
+def test_the_prompt_lists_the_request_outline_and_uses_the_template_for_style() -> None:
+    adapter = FakeLlmAdapter([outlined()])
 
-    draft_proposal(adapter, asking, FACTS)
+    draft_proposal(adapter, OUTLINED, FACTS)
 
     user_input = adapter.requests[0].user_input
     assert (
-        "[템플릿 구성]\n1. (소제목 없음) 첫 인사와 제안 방향\n2. 수행 경험\n3. 진행 방식"
+        "[제안서 구성]\n1. (소제목 없음) 첫 인사와 핵심 제안\n2. R1: 수행 경험\n3. R2: 진행 방식"
         in user_input
     )
-    assert "[의뢰인 요청]\nR1: 예상 일정을 알려 주세요." in user_input
-    assert "[템플릿 구성]의 문단을 그 차례대로" in adapter.requests[0].system_prompt
+    assert "[의뢰인 요청]\nR1: 수행 경험\nR2: 진행 방식" in user_input
+    system = adapter.requests[0].system_prompt
+    assert "[제안서 구성]은 첫 인사 뒤에 의뢰인 요청을 공고에 나온 차례대로" in system
+    assert "[템플릿]은 말투 · 꾸밈의 본보기다" in system and "템플릿 구성" not in system
 
 
-def outlined(answers: list[dict[str, Any]] | None = None, **headings: str) -> dict[str, Any]:
-    """OUTLINED의 뼈대(1 첫 인사 · 2 수행 경험 · 3 진행 방식)를 지킨 출력."""
+def outlined(**headings: str) -> dict[str, Any]:
+    """OUTLINED의 구성(1 첫 인사 · 2 수행 경험 · 3 진행 방식)을 지킨 출력."""
     return {
         "paragraphs": [
             paragraph(1, "", SENTENCES[:1]),
             paragraph(2, headings.get("second", "병원 예약 수행 경험"), SENTENCES[1:2]),
             paragraph(3, headings.get("third", "진행 방식"), SENTENCES[2:]),
-        ],
-        "answers": answers or [],
+        ]
     }
 
 
@@ -266,24 +264,22 @@ def test_a_draft_that_follows_the_outline_keeps_its_headings() -> None:
     ]
 
 
-def test_a_missing_section_is_rewritten_once_with_the_reason() -> None:
-    missing = {
-        "paragraphs": [paragraph(1, "", SENTENCES[:1]), paragraph(2, "경험", SENTENCES[1:])],
-        "answers": [],
-    }
+def test_a_missing_request_section_is_rewritten_once_without_the_posting_text() -> None:
+    missing = {"paragraphs": [paragraph(1, "", SENTENCES[:1]), paragraph(2, "경험", SENTENCES[1:])]}
     adapter = FakeLlmAdapter([missing, outlined()])
 
     draft_proposal(adapter, OUTLINED, FACTS)
 
-    retry = adapter.requests[1].user_input
-    assert "[템플릿 구성]의 문단이 빠졌다: 3번(진행 방식)" in retry
+    reason = adapter.requests[1].user_input.split("[이전 초안이 거부된 이유]")[1]
+    assert "[제안서 구성]의 문단이 빠졌다: 3번(R2)" in reason
+    assert "진행 방식" not in reason  # 요청 글(공고 글)은 이유에 넣지 않는다(S9)
 
 
 @pytest.mark.parametrize(
     ("sections", "message"),
     [
-        ([1, 3, 2], "차례가 \\[템플릿 구성\\]과 다르다: 1 → 3 → 2"),
-        ([1, 2, 9], "section 9은 \\[템플릿 구성\\]에 없다"),
+        ([1, 3, 2], "차례가 \\[제안서 구성\\]과 다르다: 1 → 3 → 2"),
+        ([1, 2, 9], "section 9은 \\[제안서 구성\\]에 없다"),
         ([1, 2, 3, 2], "차례가"),
     ],
 )
@@ -294,70 +290,82 @@ def test_a_draft_that_breaks_the_outline_twice_is_rejected(
     output = {
         "paragraphs": [
             paragraph(section, "", part) for section, part in zip(sections, parts, strict=False)
-        ],
-        "answers": [],
+        ]
     }
 
     with pytest.raises(CitationRejectedError, match=message):
         draft_proposal(FakeLlmAdapter([output, output]), OUTLINED, FACTS)
 
 
-def test_split_sections_are_joined_and_empty_headings_take_the_template_heading() -> None:
+def test_a_section_may_hold_several_paragraphs_with_their_own_headings() -> None:
+    """한 구성 안의 문단은 합치지 않는다(ADR-144). 구성의 첫 문단이 소제목을 비우면 그 요청 글을
+    소제목으로 단다."""
     output = {
         "paragraphs": [
             paragraph(1, "인사", SENTENCES[:1]),
             paragraph(2, "", SENTENCES[1:2]),
             paragraph(3, "", SENTENCES[2:]),
             paragraph(3, "또 소제목", [sentence("이어지는 진행 문장입니다.")]),
-        ],
-        "answers": [],
+            paragraph(3, "", [sentence("소제목 없이 이어지는 문단입니다.")]),
+        ]
     }
 
     draft = draft_proposal(FakeLlmAdapter([output]), OUTLINED, FACTS)
 
-    # 첫 인사 문단은 소제목이 없고, 빈 소제목은 템플릿 소제목, 이어진 같은 번호는 한 문단이다.
-    assert [(s.paragraph, s.heading) for s in draft.sentences][:4] == [
+    assert [(s.paragraph, s.heading) for s in draft.sentences][:5] == [
         (0, None),
         (1, "수행 경험"),
         (2, "진행 방식"),
-        (2, None),
+        (3, "또 소제목"),
+        (4, None),
     ]
 
 
-def test_an_unanswered_client_request_is_rewritten_once_without_the_posting_text() -> None:
-    asking = replace(OUTLINED, body="병원 예약 웹입니다.\n예상 일정을 알려 주세요.")
-    answered = outlined([{"request": "R1: 예상 일정", "section": 3, "sentence": 1}])
-    adapter = FakeLlmAdapter([outlined(), answered])
+def test_the_template_does_not_decide_the_structure() -> None:
+    """템플릿에 소제목이 많아도 요청이 없는 공고는 구성을 검사하지 않는다(ADR-150)."""
+    many = replace(
+        INPUT,
+        template=ProposalTemplate("default", "### 1. 가\n글\n\n### 2. 나\n글\n\n### 3. 다\n글"),
+    )
+    output = {"paragraphs": [paragraph(1, "", SENTENCES)]}
+    adapter = FakeLlmAdapter([output])
 
-    draft_proposal(adapter, asking, FACTS)
-
-    reason = adapter.requests[1].user_input.split("[이전 초안이 거부된 이유]")[1]
-    assert "의뢰인 요청 R1에 답한 자리를 적지 않았다" in reason
-    assert "예상 일정을" not in reason  # 이유에는 요청 글이 없다(S9)
-
-
-def test_an_answer_that_points_nowhere_is_rejected() -> None:
-    asking = replace(OUTLINED, body="예상 일정을 알려 주세요.")
-    nowhere = outlined([{"request": "R1", "section": 3, "sentence": 5}])
-
-    with pytest.raises(CitationRejectedError, match="R1의 답 자리\\(3번 문단 5번째 문장\\)가 없다"):
-        draft_proposal(FakeLlmAdapter([nowhere, nowhere]), asking, FACTS)
-
-
-def test_a_template_without_headings_is_not_checked_for_an_outline() -> None:
-    flat = replace(INPUT, template=ProposalTemplate("default", "안녕하세요. 저희는 ○○입니다."))
-    output = {"paragraphs": [paragraph(1, "", SENTENCES)], "answers": []}
-
-    draft = draft_proposal(FakeLlmAdapter([output]), flat, FACTS)
+    draft = draft_proposal(adapter, many, FACTS)
 
     assert len(draft.sentences) == 3
-    assert "[템플릿 구성]\n(없음)" in draft_input(flat)
+    assert "[제안서 구성]\n(없음)" in adapter.requests[0].user_input
 
 
-def draft_input(proposal_input: ProposalInput) -> str:
-    adapter = FakeLlmAdapter([{"paragraphs": [paragraph(1, "", SENTENCES)], "answers": []}])
-    draft_proposal(adapter, proposal_input, FACTS)
-    return adapter.requests[0].user_input
+def test_a_long_opening_or_a_crowded_paragraph_is_rewritten_once() -> None:
+    """첫 문단 제안 문장이 140자를 넘거나, 한 문단이 나열을 빼고 다섯 문장을 넘으면 번호만 알려
+    한 번 다시 쓴다(ADR-144)."""
+    long_opening = as_output(
+        [
+            sentence(
+                "안녕하세요. "
+                + "지도 · 사진 · 댓글을 30일 안에 만드는 구성을 " * 5
+                + "제안드립니다."
+            )
+        ]
+        + SENTENCES[1:]
+    )
+    crowded = as_output(
+        SENTENCES[:2] + [sentence(f"{n}번째 진행 설명입니다.") for n in range(1, 6)]
+    )
+    listed = as_output(SENTENCES[:2] + [sentence(f"- {n}주차 작업") for n in range(1, 8)])
+
+    for draft_output, expected in [
+        (long_opening, "첫 문단의 1번째("),
+        (crowded, "2번째 문단(6문장)이 덩어리다"),
+    ]:
+        adapter = FakeLlmAdapter([draft_output, GOOD])
+        draft_proposal(adapter, INPUT, FACTS)
+        note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+        assert expected in note
+    # 나열 항목("- …")은 문장 수에 넣지 않는다.
+    adapter = FakeLlmAdapter([listed])
+    draft_proposal(adapter, INPUT, FACTS)
+    assert len(adapter.requests) == 1
 
 
 # 근거 모으기
@@ -536,7 +544,6 @@ def test_a_draft_that_calls_us_a_team_is_rewritten_once() -> None:
             paragraph(1, "", SENTENCES[:1]),
             paragraph(2, "저희 팀 구성", SENTENCES[1:]),
         ],
-        "answers": [],
     }
     adapter = FakeLlmAdapter([team, GOOD])
 
@@ -568,3 +575,13 @@ def test_an_opening_that_restates_the_posting_is_rewritten_once() -> None:
     assert "병원 예약 웹을 새로" not in note
     assert draft.sentences[0].text == SENTENCES[0]["text"]
     assert "이해하고" not in adapter.requests[0].system_prompt.split("1번 문단은")[1].split("꼴")[0]
+
+
+def test_source_code_is_mentioned_only_when_asked() -> None:
+    """소스코드는 물을 때만, 물으면 "원하시면 양도"(ADR-147). 일반 "물은 것만" 규칙은 넣지 않는다
+    (ADR-149: 무엇을 쓸지는 템플릿이 정한다)."""
+    from oax.application.proposal import SYSTEM_PROMPT
+
+    assert "원하시면 양도해 드리고" in SYSTEM_PROMPT and "묻지 않으면" in SYSTEM_PROMPT
+    assert "의뢰인이 묻지 않은 것은 쓰지 않는다" not in SYSTEM_PROMPT
+    assert "유지보수는 '오픈 후 6개월 A/S" in SYSTEM_PROMPT

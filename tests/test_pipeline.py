@@ -64,7 +64,7 @@ EXTRACTION = {
 SUMMARY = {"sentences": ["병원 예약 웹을 만드는 일이다.", "예산은 1,500만원이다."]}
 BASELINE = {"score": 70, "reason": "Spring Boot 경험이 맞는다"}
 PROPOSAL = {
-    # 기본 템플릿의 뼈대(1 첫 인사 · 2 경험 · 3 계획)를 따른다(ADR-131).
+    # 공고에 의뢰인 요청이 없어 구성 검사는 없다(ADR-150). section은 나온 차례다.
     "paragraphs": [
         {
             "section": 1,
@@ -92,7 +92,6 @@ PROPOSAL = {
             ],
         },
     ],
-    "answers": [],
 }
 
 
