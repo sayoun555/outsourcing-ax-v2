@@ -9,3 +9,4 @@
 |---|---|---|
 | T18 | 로그인 화면 시간 초과 한 번에 위시켓 수집이 약 30시간 멈췄다 → 화면 문제와 틀린 비밀번호를 나눔 | [T18-login-timeout-paused-site.md](T18-login-timeout-paused-site.md) |
 | T19 | 운영에서 최종 지원자 수가 0건 — 30일 넘은 모집 중 칸에서 목록 넘기기가 멈춰 마감 구역에 닿지 못함 | [T19-final-applicants-never-filled.md](T19-final-applicants-never-filled.md) |
+| T20 | 포트폴리오 체크를 풀어도 AI 추천으로 초안이 나옴 — 제안서 칸 위 "초안 다시 만들기"가 체크박스를 보내지 않음 | [T20-redraft-ignored-unchecked-portfolios.md](T20-redraft-ignored-unchecked-portfolios.md) |

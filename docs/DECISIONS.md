@@ -4825,3 +4825,33 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_collect_modes.py::test_the_newest_sweep_reads_closed_boxes_up_to_30_days`(실제 11쪽 차례로 고침). 운영은 배포 뒤 첫 전부 쓸기에서 `final_applicants`를 다시 센다.
 
 **고칠 곳**: `src/oax/application/collect.py`(`sweep_and_store` · `is_closed_item`), `src/oax/infrastructure/collectors/base.py`(`collect(too_old=…)`), `src/oax/domain/listing.py`(`SkipReason.TOO_OLD`), `docs/design/market-listings.md`(D8 · 6절), `docs/workflows/scheduled-collection.md`(4단계)
+
+### ADR-158 공고 화면의 초안 단추는 어느 것이든 체크한 포트폴리오를 보낸다(제안서 칸 위 단추도) — 2026-12-04 확정 (ADR-130 보완)
+
+**배경**
+- 사용자(2026-12-04): "포폴 고른 후 고른 포폴로 초안 만들기 버튼 누르면 확실히 체크박스 한 고른 포폴로 만들어줘?" → "처음때는 추천 한걸로 하던데 풀어도".
+- 운영 기록: ADR-130 뒤에도 사람의 초안 요청 15건이 체크 없이 들어와 AI가 골랐다. 체크가 들어온 13건은 모두 고른 그대로였다.
+- 원인: 제안서 칸 위의 "초안 다시 만들기 / 초안 요청"(템플릿 칸 옆)은 따로 된 폼이라 체크박스를 보내지 않았다. 조사 전체는 `docs/troubleshooting/T20-redraft-ignored-unchecked-portfolios.md`.
+
+**결정**
+1. 위 단추와 템플릿 칸을 체크박스가 붙은 폼에 `form=`으로 붙인다(결재 폼, 정책 거절 공고는 `portfolio-draft-form`). 위 · 아래 단추 모두 체크한 것과 템플릿을 보낸다.
+2. 템플릿 칸의 처음 값은 지난번 초안 요청의 템플릿이다(없으면 기본).
+3. 포트폴리오 목록이 없을 때만 예전처럼 따로 된 초안 폼을 둔다.
+4. AI가 고르는 것은 자동 초안(새 공고)에서 그대로 한다. 그 결과는 화면에 미리 체크돼 보인다.
+
+**누가**: 사람이 원하는 동작("체크박스 한 고른 포폴로")을 정했다. 화면 고치는 방법은 에이전트 결정.
+
+**이유**
+- 체크박스가 보이는 화면에서 어느 단추를 누르든 체크한 것이 쓰여야 한다. 단추마다 다르게 돌면 사람이 알아채지 못한다(15건이 그랬다).
+- 템플릿 고르기가 위에 있어 위 단추를 지우지 않고 같은 폼에 붙였다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 위 단추 지우기 | 템플릿 고르기 자리를 옮겨야 한다 |
+| 설명 글만 고치기 | 체크를 풀고 위 단추를 누르는 실수가 남는다 |
+| 체크를 바꿨을 때만 사람 선택으로(자바스크립트) | 동작이 숨는다. 자바스크립트 없이는 다르게 돈다 |
+
+**확인**: `tests/test_web_inbox.py::test_every_draft_button_sends_the_checked_portfolios`. 실제 브라우저(로컬): `booking-web`을 풀고 `lms`를 체크한 뒤 위 단추 → 기록 `{"template": "기본", "portfolio_ids": ["design-site", "lms"]}`.
+
+**고칠 곳**: `src/oax/web/templates/job.html`(초안 단추 · 템플릿 칸), `src/oax/web/inbox_routes.py`(`current_template`), `tests/test_web_inbox.py`, `docs/workflows/draft-with-portfolios.md`

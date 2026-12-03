@@ -6,3 +6,4 @@
 |---|---|---|
 | 자동 수집 | 매일 20:00 로그인 → 목록 → 결재함 · 시장 원장, 로그인 실패 갈림길 | [scheduled-collection.md](scheduled-collection.md) |
 | 공고 화면의 시장 비교 | 공고를 열면 비슷한 공고의 금액 · 최종 지원자를 보인다 | [job-market-comparison.md](job-market-comparison.md) |
+| 고른 포트폴리오로 초안 | 체크한 포트폴리오로만 제안서를 다시 쓴다, 초안 단추 둘 다 같다 | [draft-with-portfolios.md](draft-with-portfolios.md) |

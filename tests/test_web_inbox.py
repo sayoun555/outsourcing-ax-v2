@@ -489,6 +489,50 @@ def test_a_policy_rejected_job_can_still_pick_portfolios_for_a_draft(
         assert entry is not None and entry.detail["portfolio_ids"] == ["design-site"]
 
 
+def test_every_draft_button_sends_the_checked_portfolios(
+    engine: Engine, settings: Settings
+) -> None:
+    """사용자(2026-12-04): "처음때는 추천 한걸로 하던데 풀어도". 제안서 칸 위의 "초안 다시 만들기"가
+    체크박스를 보내지 않아, 풀어 둔 포트폴리오가 무시되고 AI가 다시 골랐다(운영 기록: ADR-130 뒤에도
+    체크 없는 요청 15건). 이제 위 · 아래 초안 단추 모두 체크박스와 같은 폼으로 보낸다(ADR-158)."""
+    catalog = PortfolioCatalog(
+        (
+            Portfolio("booking-web", "병원 예약 웹", None, {Site.WISHKET: "111"}, ("booking-api",)),
+            Portfolio("design-site", "디자인 포트폴리오", None, {Site.WISHKET: "222"}, ("x",)),
+        )
+    )
+    settings.portfolios_path.write_text(portfolios_yaml_text(catalog), encoding="utf-8")
+    settings.templates_dir.mkdir(parents=True, exist_ok=True)
+    for name in (settings.default_template, "짧게"):
+        (settings.templates_dir / f"{name}.md").write_text("안녕하세요.")
+    job_id = seed_detail(engine)
+    with Session(engine) as session, session.begin():
+        session.add(
+            AuditLogEntry(
+                job_id=job_id,
+                actor="human",
+                action="DRAFT_REQUEST",
+                to_status="DRAFT_REQUESTED",
+                detail={"template": "짧게"},
+            )
+        )
+
+    page = client(engine, settings).get(f"/jobs/{job_id}").text
+
+    top = page[page.index('class="button-row draft-request"') :]
+    top = top[: top.index("</div>")]
+    # 위 단추와 템플릿 칸도 체크박스가 붙은 결재 폼으로 보낸다. 따로 된 초안 폼은 없다.
+    button = 'form="decision-form" class="button" type="submit" formaction='
+    assert f'{button}"/jobs/{job_id}/draft-request"' in top
+    assert 'form="decision-form" name="template"' in top
+    assert '<form class="button-row draft-request"' not in page
+    assert '<option value="짧게" selected>' in top  # 손대지 않으면 지난번 템플릿 그대로
+    assert "체크한 포트폴리오로 쓴다(AI가 다시 고르지 않는다)" in page
+    assert "AI가 포트폴리오도 다시 고른다" not in page
+    block = portfolio_block(page)
+    assert 'form="decision-form" type="checkbox" name="portfolio"' in block
+
+
 def test_job_page_without_ai_choice_keeps_the_rule_based_list(
     engine: Engine, settings: Settings
 ) -> None:

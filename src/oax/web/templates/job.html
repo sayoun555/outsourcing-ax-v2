@@ -8,6 +8,10 @@
 {% set can_request = job.status in ['NEEDS_APPROVAL', 'POLICY_REJECTED', 'PENDING', 'DRAFTED'] %}
 {% set can_decide = job.status in ['NEEDS_APPROVAL', 'DRAFTED', 'PENDING'] %}
 {% set paras = paragraphs_of(detail.proposal.sentences) if detail.proposal else [] %}
+{# 체크박스(포트폴리오)가 붙는 폼. 초안 단추는 어느 것이든 이 폼으로 보내 체크한 것을 함께 보낸다(ADR-158).
+   예전에는 제안서 칸 위의 "초안 다시 만들기"가 체크박스를 보내지 않아, 풀어 둔 것이 무시되고 AI가 다시 골랐다. #}
+{% set has_picker = (can_decide or can_request) and portfolio_options %}
+{% set pick_form = 'decision-form' if can_decide else 'portfolio-draft-form' %}
 <div class="apply-layout{% if can_decide %} with-float{% endif %}">
 
 <div class="apply-col apply-left">
@@ -285,16 +289,29 @@
     <div id="proposal" class="proposal-block">
       <header class="card-head"><h2>제안서</h2>{% if detail.proposal %}<span class="card-meta">문단 {{ paras | length }}개 · 문장 {{ detail.proposal.sentences | length }}개</span>{% endif %}</header>
       {% if can_request %}
+      {% if has_picker %}
+      {# 템플릿 · 단추를 체크박스와 같은 폼에 붙인다: 아래 포트폴리오 선택에서 체크한 것이 함께 간다(ADR-158). #}
+      <div class="button-row draft-request">
+        {% if template_names %}
+        <select form="{{ pick_form }}" name="template" aria-label="템플릿">
+          {% for name in template_names %}<option value="{{ name }}" {% if name == current_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <button form="{{ pick_form }}" class="button" type="submit" formaction="/jobs/{{ job.id }}/draft-request">{% if job.status == 'DRAFTED' %}초안 다시 만들기{% else %}초안 요청{% endif %}</button>
+        {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
+      </div>
+      <p class="muted">아래 "포트폴리오 선택"에서 체크한 포트폴리오로 쓴다(AI가 다시 고르지 않는다).{% if job.status == 'DRAFTED' %} 지금 초안(고친 글 포함)은 기록에 남고 새 초안이 보인다.{% endif %} 끝나면 화면 위 알림(종)으로 알린다.</p>
+      {% else %}
       <form class="button-row draft-request" method="post" action="/jobs/{{ job.id }}/draft-request">
         <input type="hidden" name="version" value="{{ job.version }}">
         {% if template_names %}
         <select name="template" aria-label="템플릿">
-          {% for name in template_names %}<option value="{{ name }}" {% if name == default_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          {% for name in template_names %}<option value="{{ name }}" {% if name == current_template %}selected{% endif %}>{{ name }}</option>{% endfor %}
         </select>
         <button class="button" type="submit">{% if job.status == 'DRAFTED' %}초안 다시 만들기{% else %}초안 요청{% endif %}</button>
         {% else %}<span class="muted">템플릿 없음(data/templates)</span>{% endif %}
       </form>
-      {% if job.status == 'DRAFTED' %}<p class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. AI가 포트폴리오도 다시 고른다. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
+      {% if job.status == 'DRAFTED' %}<p class="muted">지금 초안(고친 글 포함)은 기록에 남고, 새 초안이 보인다. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
+      {% endif %}
       {% endif %}
       {# 초안을 만드는 동안(ADR-110): 끝나면 위 알림(종)으로 알린다. #}
       {% if job.status in ['DRAFT_REQUESTED', 'AUTO_DRAFT'] %}<p class="notice">새 초안을 만드는 중이다{% if detail.proposal %}. 아래는 이전 초안이다{% endif %}. 끝나면 화면 위 알림(종)으로 알린다.</p>{% endif %}
@@ -340,9 +357,8 @@
     {% set suggested_label = '직접 고름' if chosen_by_person else ('AI 추천' if ai_choice is not none else '기술 기준') %}
     <div class="portfolio-block">
       <header class="card-head"><h2>포트폴리오 선택</h2>{% if ai_choice is not none or picks %}<span class="card-meta"><span class="tag">{{ suggested_label }}</span></span>{% endif %}</header>
-      {% if (can_decide or can_request) and portfolio_options %}
+      {% if has_picker %}
       {# 정책 거절 공고에는 결재 폼이 없다. 고른 포트폴리오로 초안을 요청하는 폼을 따로 둔다(ADR-135). #}
-      {% set pick_form = 'decision-form' if can_decide else 'portfolio-draft-form' %}
       {% if not can_decide %}
       <form id="portfolio-draft-form" method="post" action="/jobs/{{ job.id }}/draft-request">
         <input type="hidden" name="version" value="{{ job.version }}">
