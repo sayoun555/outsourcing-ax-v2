@@ -39,6 +39,9 @@ class SkipReason(StrEnum):
     """목록에 지원 완료 표시가 있다."""
     REGISTERED = "registered"
     """이미 DB에 있는 공고다. 상세를 다시 열지 않는다(사이트 요청을 줄인다, S8)."""
+    TOO_OLD = "too_old"
+    """올라온 지 30일이 넘었는데 아직 모집 중이다(ADR-157). 상세를 열지 않고 목록은 계속 넘긴다:
+    최신순에서 이런 공고는 모집 중 구역의 끝에 있고, 그 뒤에 모집 마감 구역이 이어진다."""
 
 
 @dataclass(frozen=True)

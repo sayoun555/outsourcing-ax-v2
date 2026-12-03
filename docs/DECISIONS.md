@@ -4690,7 +4690,7 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **고칠 곳**: `docs/design/market-listings.md`(새 설계), `src/oax/infrastructure/collectors/base.py`(`ListItem` 필드 · `CollectRun.seen`), `src/oax/infrastructure/collectors/wishket_html.py`(목록 칸 읽기), `src/oax/infrastructure/db/models.py` · `migrations/versions/e1f3a5c7b9d2_market_listings.py`, `src/oax/application/market.py`(`record_seen` · `load_market`), `src/oax/application/collect.py`(`store_collected(today)`), `src/oax/domain/market.py`(집계), `src/oax/web/templates/dashboard.html`, `src/oax/web/api_routes.py`, 시험 4개 파일, `tests/fixtures/wishket/list_live.html`(실제 목록 10칸)
 
-### ADR-154 지원자 수는 모집 마감 칸에서 본 최종값만 남기고, 전부 쓸기의 최신순 판은 등록 30일 경계까지 마감 구역도 넘긴다 — 2026-12-02 확정 (ADR-153의 "마지막으로 본 지원자 수"를 대체)
+### ADR-154 지원자 수는 모집 마감 칸에서 본 최종값만 남기고, 전부 쓸기의 최신순 판은 등록 30일 경계까지 마감 구역도 넘긴다 — 2026-12-02 확정 (ADR-153의 "마지막으로 본 지원자 수"를 대체) · 최신순 판의 멈춤 조건은 고침 → ADR-157
 
 **배경**
 - ADR-153은 위시켓 목록 칸의 지원자 수를 "마지막으로 본 값"으로 남기고, 대시보드에 그 중앙값을 보였다.
@@ -4727,3 +4727,101 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_collect_wishket.py::test_closed_boxes_are_marked_apart_from_the_skip_reason`(실제 19 · 20 · 10쪽 칸 4개: 마감 80명 · 마감 월 단위 · 마감임박 · 비공개), `tests/test_market_listings.py::test_only_a_closed_box_gives_the_final_applicant_count`, `tests/test_collect_modes.py::test_the_newest_sweep_reads_closed_boxes_up_to_30_days`(마감 25칸을 다 보고 31일 칸에서 멈춤, 상세는 모집 중 3건만), 대시보드 · API 시험. 운영에서는 배포 뒤 첫 전부 쓸기의 목록 쪽 수가 60쪽 상한에 닿지 않는지 본다.
 
 **고칠 곳**: `docs/design/market-listings.md`(M3 · 3.1 · 4.1 · 5.1~5.3 · 6 · 8 · D7 · D8 · 10 · 12절), `src/oax/infrastructure/collectors/base.py`(`ListItem.recruitment_closed`), `src/oax/infrastructure/collectors/wishket_html.py`, `src/oax/infrastructure/db/models.py` · 이관 `e1f3a5c7b9d2`, `src/oax/application/market.py`, `src/oax/application/collect.py`(최신순 판 멈춤), `src/oax/domain/market.py`, `src/oax/web/templates/dashboard.html`, `src/oax/web/api_routes.py`, `tests/fixtures/wishket/list_live_closed.html`
+
+### ADR-155 공고 화면에 "시장 비교" 칸: 비슷한 공고의 금액 · 최종 지원자를 중앙 · 가운데 절반으로 보인다 — 2026-12-03 확정
+
+**배경**
+- 사용자(2026-12-02): "저렇게 데이터 수집하면 나중에 활용 가능해? 어떻게?" → 에이전트 추천: 결정할 때 옆에 숫자를 띄우는 "공고 상세 화면의 시장 비교 칸"(견적 근거 + 경쟁 크기) → 사용자(2026-12-03): "어차피 만드는데 얼마 안 걸리잖아 착수하자".
+- 같은 고민이 이미 있었다: 7번 공고 "이거 얼마로 하지?"(2026-12-02), "지원자수는 바로바로 크롤링하면 의미 없잖아"(ADR-154).
+- 위시켓 목록의 분야는 "개발" · "디자인" · "개발 · 디자인 · 기획"처럼 거칠다(2026-12-02 실제 목록 고정본). 분야만으로는 30일짜리와 180일짜리가 섞인다.
+- 설계: `docs/design/job-market-comparison.md`.
+
+**결정**
+1. 공고 화면의 예상 금액 · 기간 아래에 "시장 비교" 상자를 둔다. 금액 줄(중앙 · 가운데 절반 · 기준 · 이 공고 위치)과 최종 지원자 줄(중앙 · 가운데 절반 · 기준)이다.
+2. 비슷한 공고: 같은 사이트 · 같은 분야(글자 그대로) · 최근 90일(올라온 날) · 외주형, 그 공고 자신 제외.
+3. 기준은 좁은 것부터 고른다. 금액은 분야 + 같은 기간대, 최종 지원자는 분야 + 같은 금액대. 값이 5건 이상인 첫 기준을 쓰고 기준을 함께 적는다. 둘 다 모자라면 "아직 N건이라 비교하지 않는다(5건부터)".
+4. 금액을 자동으로 채우지 않는다. 지원 금액 칸 처음 값은 지금처럼 사이트 예산이다.
+
+**누가**: 사람 결정(착수: "착수하자"). 기준 · 수치(5건 · 90일 · 좁은 기준 먼저 · 중앙 + 가운데 절반)는 에이전트 결정(설계 E1~E6, COMMON §1).
+
+**이유**
+- 대시보드는 보러 가야 보인다. 견적 · 지원은 공고 화면에서 정하므로 숫자가 거기 있어야 쓰인다.
+- 기간 · 금액대로 좁혀야 "비슷한 공고"가 된다. 모자라면 넓혀서라도 보이되 어느 기준인지 적어서, 사람이 숫자의 무게를 안다.
+- 중앙 + 가운데 절반: 평균은 1억짜리 하나에 끌리고, 최소~최대는 극단값만 보인다. "이 안이면 무난"이라는 판단에는 가운데 절반이 맞다.
+- 5건 미만이면 숫자를 내지 않는다: 한두 건의 중앙값은 시장이 아니다(기본값을 채우지 않는다).
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 최소 1건 · 20건 | 1건이면 한 공고가 곧 "시장"이 된다. 20건이면 "개발" 밖의 분야는 몇 달 비어 있다 |
+| 분야만으로 견주기 | 기간이 다른 공고가 섞여 금액 범위가 넓어진다 |
+| 기술 태그 겹침으로 비슷한 공고 찾기 | 목록 기술 칩이 없는 칸이 많다(2026-12-02 목록 10칸 중 3칸) |
+| 두 사이트 합치기 | 분야 이름 체계가 다르고 프리모아는 지원자 수가 없다 |
+| 중앙값을 지원 금액 칸에 채우기 | 공고마다 사정이 다르다. 사람이 놓치면 그대로 제출된다 |
+| 우리 수주율까지 같이 보이기 | 지원 · 결과가 아직 적어 분야 · 금액대로 쪼개면 우연과 구별이 안 된다. 쌓이면 다음 단계 |
+
+**확인**: `tests/test_market_comparison.py` 16개(좁은 기준 먼저 · 넓은 기준으로 · 모자람 · 위치 4가지 · 월 단위 제외 · 분야 없음 · 금액대별 지원자 · 모집 중 제외 · 금액 모름 · 읽기 범위 · 손 등록 · 화면 2개). 임시 DB(비슷한 공고 6건)로 데스크톱(1440) · 앱(390) 화면을 확인했다: "중앙 1,750만 원 · 가운데 절반 1,275만 원 ~ 2,375만 원(개발 · 31~60일 6건)", "이 공고 금액(1,000만 원)은 가운데 절반보다 낮다", "최종 지원자 중앙 48명(개발 5건)". 운영은 원장이 막 쌓이기 시작해 처음에는 "아직 N건"이 맞다.
+
+**고칠 곳**: `docs/design/job-market-comparison.md`(새 설계), `src/oax/domain/market_comparison.py`(새), `src/oax/application/market.py`(`load_peer_comparison`, 기간 조건 · 읽기 공용화), `src/oax/web/inbox_routes.py`, `src/oax/web/templates/job.html`, `tests/test_market_comparison.py`
+
+### ADR-156 로그인 화면이 안 뜨거나 입력 칸을 못 찾은 것은 사이트 일을 멈추지 않고 다음 주기에 다시 한다(LoginPageError) — 2026-12-04 확정
+
+**배경**
+- 사용자(2026-12-04): "지금 크롤링이 안 돈다 서버용 pc ssh연결 해놨어".
+- 운영 로그: 12-03 00:37(한국 시각) 위시켓 마감 확인에서 "위시켓 로그인 폼을 채우지 못했다(TimeoutError) · wishket 일을 멈춘다". 그 뒤 다시 시작한 12-04 06:49까지 약 30시간 위시켓 수집 · 마감 확인 · 결과 확인이 돌지 않았다.
+- 같은 쿠키로 같은 길을 다시 밟으니 로그인 화면이 0.4초에 떴다. 한 번 느렸던 것으로 보인다(정확한 까닭은 확인하지 못함). 조사 전체는 `docs/troubleshooting/T18-login-timeout-paused-site.md`.
+- 입력 칸 시간 초과(계정을 보내기 전)가 틀린 비밀번호와 같은 `LoginFailedError`였다. 그래서 스케줄러가 그 사이트 일을 멈췄다(S3).
+
+**결정**
+1. 새 오류 `LoginPageError(CollectError)`: 로그인 화면 · 로그인 뒤 첫 화면이 안 뜨거나 입력 칸을 못 찾은 경우다. 스케줄러는 그 일만 실패로 적고 다음 주기에 다시 한다.
+2. `LoginFailedError`(멈춤)는 계정을 보냈고 화면도 떴는데 로그인되지 않은 경우만이다. 계정이 없는 설정 오류도 여기에 든다.
+3. 위시켓 · 프리모아 둘 다 같은 규칙이다.
+
+**누가**: 에이전트 결정. 사람이 준 문제("크롤링이 안 돈다")를 풀며, S3(계정 잠김 피하기)의 뜻은 그대로 두고 멈춤 조건만 좁혔다.
+
+**이유**
+- 멈춤은 "틀린 비밀번호로 거듭 들어가 계정이 잠기는 것"을 막으려고 있다. 계정을 보내기 전의 실패는 그 위험이 없다.
+- 한 번의 느린 응답으로 하루치 수집을 잃는 대가가 크다. 이번에는 12-03 오후 8시 수집 한 번과 마감 확인 약 30번이 빠졌다.
+- 다음 주기(마감 확인은 한 시간 뒤)에 다시 하면 화면 문제는 대개 풀린다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 멈춤을 몇 시간 뒤 저절로 풀기 | 진짜 틀린 비밀번호도 몇 시간마다 다시 보낸다. 위시켓 잠김 기준은 확인하지 못했다 |
+| 실패하면 곧바로 한 번 더 | 같은 시각에 느리면 또 실패한다 |
+| 시간 제한을 30초보다 늘리기 | 실패를 멈춤으로 다루는 문제는 그대로다 |
+| 로그인 실패를 아예 멈추지 않기 | 틀린 비밀번호로 한 시간마다 들어가 계정이 잠길 수 있다(S3) |
+
+**확인**: `tests/test_collect_wishket.py::test_a_login_form_that_never_appears_is_not_a_wrong_password`, `tests/test_scheduler.py::test_a_login_page_problem_does_not_stop_the_site`. 틀린 비밀번호 시험(`test_wrong_password_fails_without_retry` 등)은 그대로 통과한다. 운영: 12-04 06:49 컨테이너를 다시 시작해 멈춤을 풀었다.
+
+**고칠 곳**: `src/oax/infrastructure/collectors/base.py`(`LoginPageError`), `src/oax/infrastructure/collectors/wishket.py` · `freemoa.py`(`_log_in`), 시험 2개, `docs/troubleshooting/T18-login-timeout-paused-site.md`, `docs/workflows/scheduled-collection.md`
+
+### ADR-157 전부 쓸기의 최신순 판은 30일 넘은 "마감" 칸에서 멈추고, 30일 넘은 모집 중 칸은 상세만 열지 않고 넘긴다 — 2026-12-04 확정 (ADR-154의 멈춤 조건을 고침)
+
+**배경**
+- ADR-154는 최신순 판이 등록 30일 경계까지 마감 구역도 넘겨 최종 지원자 수를 모으게 했다. 멈춤 조건은 "30일 넘은 칸"이었다.
+- 운영 DB(2026-12-04): 원장 173행 중 `final_applicants`가 있는 행이 0이었다. 마감 행 19개는 모두 2012~2013년 공고였다(마감 임박순 판의 끝).
+- 로그인한 최신순 11쪽: `2026-11-04, 2026-09-16(30일 넘음, 모집 중), 2026-12-01(마감), …`. 모집 중 구역 끝의 오래 모집하는 공고에서 멈춰 마감 구역에 닿지 못했다. 조사 전체는 `docs/troubleshooting/T19-final-applicants-never-filled.md`.
+
+**결정**
+1. 전부 쓸기의 최신순 판 멈춤은 "30일 넘은 **마감** 칸"이다. 마감은 `recruitment_closed` 또는 거를 이유 `closed`로 본다.
+2. 30일 넘은 모집 중 칸은 새 거를 이유 `TOO_OLD`로 상세를 열지 않고 넘긴다. 원장에는 목록 값으로 남는다.
+3. 마감 임박순 판 · 새것만 · 손 수집의 멈춤은 그대로다.
+
+**누가**: 에이전트 결정. 사람이 정한 목표(ADR-154 "최종 지원자 수만")를 실제로 채우려고 멈춤 조건을 고쳤다. 수집 범위(30일, ADR-081)는 그대로다.
+
+**이유**
+- 마감 구역은 등록일 내림차순이다. 처음 나온 30일 넘은 마감 칸 뒤는 모두 더 오래됐다(12-04 12 · 13쪽, 12-02 공개 20 → 30쪽).
+- 모집 중 구역 끝의 오래된 칸은 몇 개일지 모른다. 그것으로 멈추면 마감 구역 전체를 잃는다.
+- 늘어나는 요청은 목록 쪽뿐이다. 12-04 기준 모집 중 약 11쪽 + 마감 30일치 약 12쪽 ≈ 24쪽으로, 상한 60쪽 안이다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 30일 넘은 칸이 N개 이어질 때 멈추기 | 오래된 모집 중 칸 수에 기대는 숫자 하나가 된다 |
+| 멈춤 없이 60쪽까지 | 날마다 옛 공고 쪽을 헛 넘긴다 |
+| 30일 넘은 모집 중 칸도 상세 열기 | 수집 범위가 바뀐다. 결재함에 오래된 공고가 든다 |
+
+**확인**: `tests/test_collect_modes.py::test_the_newest_sweep_reads_closed_boxes_up_to_30_days`(실제 11쪽 차례로 고침). 운영은 배포 뒤 첫 전부 쓸기에서 `final_applicants`를 다시 센다.
+
+**고칠 곳**: `src/oax/application/collect.py`(`sweep_and_store` · `is_closed_item`), `src/oax/infrastructure/collectors/base.py`(`collect(too_old=…)`), `src/oax/domain/listing.py`(`SkipReason.TOO_OLD`), `docs/design/market-listings.md`(D8 · 6절), `docs/workflows/scheduled-collection.md`(4단계)

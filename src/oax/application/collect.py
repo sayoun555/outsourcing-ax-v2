@@ -131,6 +131,10 @@ def sweep_and_store(
     # 넘긴다(ADR-154). 마감 칸은 상세를 열지 않아 목록 쪽 수만 는다. 마감 20칸 연속 멈춤은 끝없이
     # 옛 공고가 이어지는 마감 임박순에만 둔다. 등록일을 못 읽으면 목록 쪽 상한(SWEEP_MAX_LIST_PAGES)
     # 에서 멈춘다.
+    # 모집 중 구역의 끝에는 30일이 넘었는데 아직 모집 중인 공고가 있다(2026-12-04 로그인 목록 11쪽:
+    # "2026-11-04, 2026-09-16, 2026-12-01(마감) …"). 그 칸에서 멈추면 마감 구역에 닿지 못한다.
+    # 그래서 30일이 넘은 모집 중 칸은 상세만 열지 않고 넘기고, 30일이 넘은 마감 칸에서 멈춘다
+    # (ADR-157).
     first = collect(
         parser,
         pages,
@@ -138,7 +142,8 @@ def sweep_and_store(
         is_registered=registered,
         max_per_run=BACKFILL_MAX_PER_RUN,
         max_list_pages=SWEEP_MAX_LIST_PAGES,
-        stop_at=too_old,
+        stop_at=lambda item: too_old(item) and is_closed_item(item),
+        too_old=too_old,
     )
     report = store_collected(engine, first, today=today)
     incomplete = first.reached_limit
@@ -173,6 +178,12 @@ def is_too_old(item: ListItem, today: date) -> bool:
     if item.posted_on is not None:
         return (today - item.posted_on).days > DAYS_BACK
     return (item.posted_days_ago or 0) > DAYS_BACK
+
+
+def is_closed_item(item: ListItem) -> bool:
+    """목록 칸이 모집 마감이다. 월 단위 공고가 마감되면 거를 이유는 월 단위라서 마감 표시를 따로
+    본다(ADR-154)."""
+    return item.recruitment_closed or item.skip_reason is SkipReason.CLOSED
 
 
 def _closed_streak() -> Callable[[ListItem], bool]:

@@ -3,19 +3,21 @@
 - 쓰기(`record_seen`): 수집기가 목록에서 본 칸을 공고마다 한 행으로 넣거나 고친다. 거른 칸 · 이미
   가져온 칸도 넣는다. 예전에는 거른 칸을 세기만 하고 버려서, 대시보드가 "우리 조건을 통과한 공고"만
   보였다(ADR-153).
-- 읽기(`load_market`): 기간 안에 올라온 원장 행을 읽어 집계한다. 손으로 등록한 공고는 사이트
+- 읽기(`load_market`): 기간 안에 올라온 원장 행을 읽어 집계한다. 공고 화면의 시장 비교
+  (`load_peer_comparison`, ADR-155)도 같은 행을 읽는다. 손으로 등록한 공고는 사이트
   목록에서 본 것이 아니라 원장에 없다(시장 표본이 아니다).
 """
 
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import Engine, and_, or_, select
+from sqlalchemy import ColumnElement, Engine, and_, or_, select
 from sqlalchemy.orm import Session
 
 from oax.domain.job import Site
 from oax.domain.listing import SkipReason
 from oax.domain.market import MarketListing, MarketSummary, resolve_posted_on, summarize_market
+from oax.domain.market_comparison import PEER_WINDOW_DAYS, PeerComparison, compare_to_peers
 from oax.infrastructure.collectors.base import ListItem
 from oax.infrastructure.db.models import Job
 from oax.infrastructure.db.models import MarketListing as MarketListingRecord
@@ -113,9 +115,56 @@ def load_market(session: Session, *, today: date, days: int, site: Site | None) 
     """오늘까지 days일(오늘 포함) 동안 올라온 공고(올라온 날을 모르면 처음 본 날). site가 None이면
     두 사이트 모두다."""
     since = today - timedelta(days=days - 1)
+    sites = [site] if site is not None else list(Site)
+    listings = _listings(
+        session,
+        MarketListingRecord.site.in_([str(s) for s in sites]),
+        _listed_within(since, today),
+    )
+    return summarize_market(listings, sites=[str(s) for s in sites], since=since, until=today)
+
+
+def load_peer_comparison(session: Session, job: Job, *, today: date) -> PeerComparison | None:
+    """공고 화면의 시장 비교(ADR-155): 같은 사이트 · 같은 분야 · 최근 90일의 원장 행과 견준다. 그
+    공고 자신은 뺀다. 손으로 등록한 공고(사이트 정보 없음)는 None이다."""
+    meta = job.source_meta
+    if meta is None:
+        return None
+    category = _text(meta.get("category"))
+    price_text = _text(meta.get("price_text"))
+    period_text = _text(meta.get("period_text"))
+    peers: list[MarketListing] = []
+    if category is not None:
+        since = today - timedelta(days=PEER_WINDOW_DAYS - 1)
+        peers = _listings(
+            session,
+            MarketListingRecord.site == job.site,
+            MarketListingRecord.category == category,
+            MarketListingRecord.external_id != job.external_id,
+            _listed_within(since, today),
+        )
+    return compare_to_peers(
+        category=category, price_text=price_text, period_text=period_text, peers=peers
+    )
+
+
+def _listed_within(since: date, today: date) -> ColumnElement[bool]:
+    """올라온 날(모르면 처음 본 날)이 since~today(둘 다 포함)인 행(ADR-153 D5)."""
+    record = MarketListingRecord
     since_at = datetime.combine(since, time.min)
     until_at = datetime.combine(today + timedelta(days=1), time.min)
-    sites = [site] if site is not None else list(Site)
+    return or_(
+        and_(record.posted_on.is_not(None), record.posted_on.between(since, today)),
+        and_(
+            record.posted_on.is_(None),
+            record.first_seen_at >= since_at,
+            record.first_seen_at < until_at,
+        ),
+    )
+
+
+def _listings(session: Session, *conditions: ColumnElement[bool]) -> list[MarketListing]:
+    """조건에 맞는 원장 행. 집계에 쓰는 열만 고른다(제목 · 지역은 읽지 않는다)."""
     record = MarketListingRecord
     rows = session.execute(
         select(
@@ -131,24 +180,9 @@ def load_market(session: Session, *, today: date, days: int, site: Site | None) 
             Job.id,
         )
         .outerjoin(Job, and_(Job.site == record.site, Job.external_id == record.external_id))
-        .where(
-            record.site.in_([str(s) for s in sites]),
-            or_(
-                and_(record.posted_on.is_not(None), record.posted_on.between(since, today)),
-                and_(
-                    record.posted_on.is_(None),
-                    record.first_seen_at >= since_at,
-                    record.first_seen_at < until_at,
-                ),
-            ),
-        )
+        .where(*conditions)
     ).all()
-    return summarize_market(
-        [_listing(*row) for row in rows],
-        sites=[str(s) for s in sites],
-        since=since,
-        until=today,
-    )
+    return [_listing(*row) for row in rows]
 
 
 def _listing(

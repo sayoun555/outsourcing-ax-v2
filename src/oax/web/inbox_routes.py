@@ -21,6 +21,7 @@ from oax.application.inbox import (
     load_inbox,
     load_job_detail,
 )
+from oax.application.market import load_peer_comparison
 from oax.application.portfolio_catalog import load_catalog
 from oax.application.portfolio_choice import stored_choice
 from oax.application.portfolio_pick import recommend_portfolios
@@ -29,6 +30,7 @@ from oax.domain.budget import budget_ceiling_won
 from oax.domain.facts import Fact, FactGraph, InvalidFactsError, parse_facts_yaml
 from oax.domain.job import Site
 from oax.domain.market import period_days
+from oax.domain.market_comparison import MIN_PEERS, PEER_WINDOW_DAYS
 from oax.domain.ontology import InvalidOntologyError, Ontology, parse_ontology_yaml
 from oax.domain.portfolio import InvalidPortfolioError, Portfolio, PortfolioCatalog
 from oax.infrastructure.db.models import AuditLogEntry
@@ -184,6 +186,8 @@ def job_detail(request: Request, job_id: int) -> Response:
         if knowledge.catalog is not None:
             ai_choice = stored_choice(detail.proposal, knowledge.catalog)
         offered = ai_choice if ai_choice is not None else picks
+        # 비슷한 공고의 금액 · 최종 지원자(ADR-155). 견적 · 지원 결정의 근거로 보인다.
+        market_peer = load_peer_comparison(session, detail.job, today=request.app.state.today())
         by_person = bool(ai_choice) and all(chosen.by_person for chosen in ai_choice or ())
         response = templates.TemplateResponse(
             request,
@@ -208,6 +212,9 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
                 "bid_defaults": bid_defaults(detail.job.source_meta),
+                "market_peer": market_peer,
+                "min_peers": MIN_PEERS,
+                "peer_window_days": PEER_WINDOW_DAYS,
                 # 자동화하지 않는 사이트(위시켓, ADR-074)에는 자동 지원 단추를 두지 않는다.
                 "apply_enabled": settings.apply_enabled and settings.automates(detail.job.site),
                 "apply_mode": settings.apply_submit_mode,

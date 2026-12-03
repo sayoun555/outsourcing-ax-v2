@@ -18,6 +18,7 @@ from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+import oax.infrastructure.collectors.browser as browser_module
 from oax.application.collect import collect_and_store, run_collection, store_collected
 from oax.application.intake import COLLECT_ACTION, register_job
 from oax.cli import EXIT_INPUT_REFUSED, main
@@ -31,6 +32,7 @@ from oax.infrastructure.collectors.base import (
     ListItem,
     ListPage,
     LoginFailedError,
+    LoginPageError,
     LoginRequiredError,
     PageFetchError,
     PageGoneError,
@@ -516,6 +518,8 @@ class _FakeWishket(BaseHTTPRequestHandler):
                 "<button type='submit'>로그인</button></form></body></html>"
             ),
             "/no-button/": ('<html><body><img class="user-email"><p>지원 없음</p></body></html>'),
+            # 입력 칸이 뜨지 않은 로그인 화면(2026-12-03 00:37 운영의 시간 초과를 흉내, ADR-156).
+            "/login-empty": "<html><body><p>잠시 후 다시 시도해 주세요</p></body></html>",
         }
         path = self.path.split("?")[0]
         if path in routes:
@@ -602,6 +606,26 @@ def test_wrong_password_fails_without_retry(fake_site: str, tmp_path: Path) -> N
     assert "wrong" not in str(caught.value)
     assert USERNAME not in str(caught.value)
     assert not cookies.exists()
+
+
+def test_a_login_form_that_never_appears_is_not_a_wrong_password(
+    fake_site: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """로그인 화면에 입력 칸이 없어 시간 초과가 나면 계정을 보내기 전이다. 계정이 틀렸다는 증거가
+    아니므로 LoginFailedError(사이트 일 멈춤)가 아니라 LoginPageError(다음 주기에 다시)다
+    (ADR-156)."""
+    monkeypatch.setattr(browser_module, "PAGE_TIMEOUT_MS", 500)
+    urls = WishketUrls(
+        home=f"{fake_site}/", project_list=f"{fake_site}/project/", login=f"{fake_site}/login-empty"
+    )
+    with BrowserSession(tmp_path / "wishket.json") as session:
+        pages = WishketPages(session, SiteCredentials(USERNAME, PASSWORD), urls)
+        with pytest.raises(LoginPageError, match="로그인 폼을 채우지 못했다") as caught:
+            pages.ensure_logged_in()
+
+    assert not isinstance(caught.value, LoginFailedError)
+    assert _FakeWishket.login_posts == 0  # 계정은 보내지 않았다
+    assert PASSWORD not in str(caught.value) and USERNAME not in str(caught.value)
 
 
 def test_missing_credentials_fail_before_posting(fake_site: str, tmp_path: Path) -> None:

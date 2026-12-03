@@ -7,6 +7,9 @@
 
 이 파일은 둘을 이어 한 번의 수집을 만든다. 실패 규칙
 - 로그인 실패(LoginFailedError)는 수집 전체를 멈춘다. 다시 시도하지 않는다(계정 잠김 위험, S3).
+  계정을 보내고 화면이 떴는데도 로그인되지 않았을 때만 이것이다. 로그인 화면이 안 뜨거나 입력 칸을
+  못 찾은 것(LoginPageError)은 계정이 틀렸다는 증거가 아니라서 멈추지 않고 다음 주기에 다시 한다
+  (ADR-156).
 - 첫 목록 페이지를 못 읽으면 수집 전체가 실패다(CollectError). 사이트 구조가 바뀐 신호다.
 - 공고 하나의 상세를 못 읽으면 그 공고만 실패로 적고 다음 공고로 간다.
 - 실패 이유에는 공고 본문 · 계정을 넣지 않는다(COMMON §6, S9).
@@ -39,7 +42,17 @@ class CollectError(RuntimeError):
 
 
 class LoginFailedError(CollectError):
-    """로그인하지 못했다. 다시 시도하지 않는다(S3)."""
+    """계정을 보냈는데 로그인되지 않았다(계정 · 비밀번호 확인). 다시 시도하지 않는다(S3): 틀린
+    비밀번호로 거듭 들어가면 계정이 잠길 수 있다. 스케줄러는 그 사이트 일을 멈춘다."""
+
+
+class LoginPageError(CollectError):
+    """로그인 화면을 쓰지 못했다: 로그인 화면 · 로그인 뒤 첫 화면이 뜨지 않았거나 입력 칸을 못
+    찾았다(ADR-156). 계정이 틀렸다는 증거가 아니다. 사이트 일을 멈추지 않고 다음 주기에 다시 한다.
+
+    2026-12-03 00:37(한국 시각) 위시켓 마감 확인에서 입력 칸 시간 초과가 로그인 실패로 다뤄져,
+    위시켓 일이 다시 시작할 때까지 약 30시간 멈췄다(같은 쿠키 · 같은 화면을 뒤에 다시 열면 0.4초에
+    떴다)."""
 
 
 class PageFetchError(RuntimeError):
@@ -163,15 +176,17 @@ def collect(
     max_per_run: int = DEFAULT_MAX_PER_RUN,
     max_list_pages: int = DEFAULT_MAX_LIST_PAGES,
     stop_at: Callable[[ListItem], bool] | None = None,
+    too_old: Callable[[ListItem], bool] | None = None,
 ) -> CollectRun:
     """목록을 앞에서부터 넘기며 거르고, 남은 공고의 상세와 지원 폼을 읽는다.
 
     is_registered는 공고 번호를 받아 이미 DB에 있는지 답한다. 있는 공고는 상세를 열지 않는다.
     상한(max_per_run)은 상세를 여는 수다. 상세에서 걸러진 공고도 센다(사이트 요청 수 상한, S8).
     stop_at이 참인 칸을 만나면 그 뒤 목록을 넘기지 않는다(v1 days_back: 30일보다 오래된 공고 ·
-    30일보다 먼 마감, ADR-081).
+    30일보다 먼 마감, ADR-081). too_old가 참인 칸은 상세를 열지 않고(SkipReason.TOO_OLD) 목록은
+    계속 넘긴다(ADR-157).
     """
-    scan = _candidates(parser, pages, is_registered, max_per_run, max_list_pages, stop_at)
+    scan = _candidates(parser, pages, is_registered, max_per_run, max_list_pages, stop_at, too_old)
     seen = {item.listing_number: item for item in scan.seen}
     listings: list[CollectedListing] = []
     failures: list[ListingFailure] = []
@@ -231,6 +246,7 @@ def _candidates(
     max_per_run: int,
     max_list_pages: int,
     stop_at: Callable[[ListItem], bool] | None = None,
+    too_old: Callable[[ListItem], bool] | None = None,
 ) -> _Scan:
     """목록을 앞에서부터 넘기며 열 칸 · 거른 수 · 본 칸을 모은다."""
     scan = _Scan()
@@ -251,6 +267,8 @@ def _candidates(
             reason = item.skip_reason
             if reason is None and is_registered(item.listing_number):
                 reason = SkipReason.REGISTERED
+            if reason is None and too_old is not None and too_old(item):
+                reason = SkipReason.TOO_OLD
             if reason is not None:
                 scan.skipped[reason] += 1
                 continue

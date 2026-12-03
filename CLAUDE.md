@@ -10,16 +10,17 @@
 4. 필요할 때: `../docs/research/ax-experience-2026-11.md`(AX 요구 경험)
 
 ## 설계와 결정
-- 설계: `docs/design/a-v2-core.md`(0~2단계 + 평가, 기능 22개) · `docs/design/a-v2-v1features.md`(v1 기능 가져오기 + 시장 대시보드 + 공고 정리, 기능 14개) · `docs/design/market-listings.md`(시장 공고 원장: 목록에서 본 공고 전부 · 모집 마감 칸의 최종 지원자 수, ADR-153 · ADR-154)
+- 설계: `docs/design/a-v2-core.md`(0~2단계 + 평가, 기능 22개) · `docs/design/a-v2-v1features.md`(v1 기능 가져오기 + 시장 대시보드 + 공고 정리, 기능 14개) · `docs/design/market-listings.md`(시장 공고 원장: 목록에서 본 공고 전부 · 모집 마감 칸의 최종 지원자 수, ADR-153 · ADR-154) · `docs/design/job-market-comparison.md`(공고 화면의 시장 비교, ADR-155)
 - 결정 기록: `docs/DECISIONS.md`(ADR-001~). 선택지를 놓고 정한 것은 여기에 남긴다(상위 CLAUDE.md "결정은 이유와 함께 문서로 남긴다").
-- 트러블슈팅: `docs/troubleshooting.md`(증상 → 원인 → 해결). 문제를 풀면 여기에 한 줄 더한다.
+- 트러블슈팅: 새 항목은 `docs/troubleshooting/`에 문제 하나에 파일 하나(T18부터, 목차는 그 폴더 README). 2026-12-04 전 기록(1~17번)은 `docs/troubleshooting.md` 한 파일에 있다.
+- 워크플로우(기능이 실제로 어떻게 도는가, 사람이 읽는 문서): `docs/workflows/`(목차는 그 폴더 README). 흐름을 바꾼 커밋에서 함께 고친다.
 - 운영 노하우: `docs/knowhow.md`(모델 고르기 · 제안서 품질 · 온톨로지 함정 · 배포 순서). 같은 일을 다시 할 때 따라 한다.
 
 ## 상태 (2026-11-24)
 - **하네스는 쓰지 않는다**(사용자 지시, ADR-041). 기능은 메인 세션이 직접 짜고 시험한다. 기능 원장(`.harness/features.json`)은 2026-11-22 이후 갱신하지 않았다.
 - 1차 설계(`a-v2-core.md`) · 2차 설계(`a-v2-v1features.md`)의 기능을 모두 만들었다. 작업 브랜치는 `batch-build`이고, 일괄 검증(ADR-033 · ADR-041) 뒤 main에 합친다.
 - 명령: `oax add · collect · results · run · stats · schedule · apply · portfolio · facts · export-facts · eval · web · serve · service`(`results`: 위시켓 지원 결과 자동 갱신, ADR-132). 상시 실행은 `uv run oax service install`(`oax serve`: 웹 · 수집 · 마감 확인 · 처리) → http://127.0.0.1:8790. 배포 순서(맥북 → 미니 PC)는 `docs/deploy.md`(ADR-077)
-- 결정 기록은 `docs/DECISIONS.md` ADR-001~154. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
+- 결정 기록은 `docs/DECISIONS.md` ADR-001~157. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
 - **배포 = main에 푸시**: 이 PC(Windows)의 Jenkins가 1분 안에 시험 · 빌드 · 무중단 배포까지 한다. 결과는 GitHub 커밋 상태 `jenkins/deploy`. 설치 · 보기는 `ci/jenkins/README.md`(ADR-134)
 - **사람 작업**(코드로 대신할 수 없다)
   1. 위시켓 · 프리모아 계정 비밀번호 → `.env`

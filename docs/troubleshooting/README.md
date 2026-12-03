@@ -1,0 +1,11 @@
+# 트러블슈팅
+
+문제 하나에 파일 하나다. 번호는 한 번 주면 바꾸지 않는다.
+
+- 2026-12-04 전의 기록은 한 파일 `../troubleshooting.md`에 있다(1~17번). 나중에 이 폴더로 나눌 때도 같은 번호(T01~T17)를 쓴다.
+- 그래서 새 항목은 T18부터 시작한다.
+
+| 번호 | 한 줄 요약 | 파일 |
+|---|---|---|
+| T18 | 로그인 화면 시간 초과 한 번에 위시켓 수집이 약 30시간 멈췄다 → 화면 문제와 틀린 비밀번호를 나눔 | [T18-login-timeout-paused-site.md](T18-login-timeout-paused-site.md) |
+| T19 | 운영에서 최종 지원자 수가 0건 — 30일 넘은 모집 중 칸에서 목록 넘기기가 멈춰 마감 구역에 닿지 못함 | [T19-final-applicants-never-filled.md](T19-final-applicants-never-filled.md) |

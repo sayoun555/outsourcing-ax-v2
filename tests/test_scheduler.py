@@ -13,7 +13,12 @@ from oax.application.schedule_tasks import scheduled_tasks
 from oax.application.scheduler import Scheduler, Task, next_daily
 from oax.cli import EXIT_INPUT_REFUSED, main
 from oax.domain.job import JobStatus
-from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError, PageGoneError
+from oax.infrastructure.collectors.base import (
+    LoginFailedError,
+    LoginPageError,
+    PageFetchError,
+    PageGoneError,
+)
 from oax.infrastructure.collectors.freemoa_html import FreemoaParser
 from oax.infrastructure.collectors.wishket_html import WishketParser
 from oax.infrastructure.db.engine import create_db_engine
@@ -121,6 +126,42 @@ def test_login_failure_stops_every_task_of_that_site_until_restart(tmp_path: Pat
     assert calls.count("위시켓 수집") == 1
     assert calls.count("위시켓 마감") == 0
     assert calls.count("프리모아 마감") == 8
+
+
+def test_a_login_page_problem_does_not_stop_the_site(tmp_path: Path) -> None:
+    """로그인 화면이 한 번 안 뜬 것(입력 칸 시간 초과)은 계정이 틀린 게 아니다. 그 일만 실패로 적고
+    다음 주기에 다시 한다. 2026-12-03 운영에서는 이것이 로그인 실패로 다뤄져 위시켓 일이 약 30시간
+    멈췄다(ADR-156)."""
+    clock = Clock(datetime(2026, 12, 3, 15, 37))
+    calls: list[str] = []
+    outcomes = iter([LoginPageError("위시켓 로그인 폼을 채우지 못했다(TimeoutError)"), None, None])
+
+    def flaky_check() -> str:
+        calls.append("위시켓 마감")
+        outcome = next(outcomes)
+        if outcome is not None:
+            raise outcome
+        return "확인 19"
+
+    tasks = [
+        Task("위시켓 마감", timedelta(hours=1), flaky_check, group="wishket"),
+        Task(
+            "위시켓 수집",
+            timedelta(hours=24),
+            lambda: calls.append("위시켓 수집") or "",
+            group="wishket",
+        ),
+    ]
+    scheduler = Scheduler(tasks, tmp_path / "l", clock)
+
+    first = scheduler.run_due()
+    clock.now += timedelta(hours=1)
+    second = scheduler.run_due()
+
+    assert not first[0].ok and "멈춘다" not in first[0].line
+    assert first[0].line.startswith("위시켓 로그인 폼을 채우지 못했다")
+    assert second[0].ok  # 한 시간 뒤 다시 했다
+    assert calls == ["위시켓 마감", "위시켓 수집", "위시켓 마감"]
 
 
 def test_unknown_error_shows_only_its_type(tmp_path: Path) -> None:

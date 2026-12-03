@@ -141,25 +141,32 @@ def test_filtered_jobs_are_not_opened_during_the_sweep(engine: Engine) -> None:
     assert len(site.opened_details) == 1
 
 
+def closed_item(number: int, *, days_ago: int) -> ListItem:
+    return ListItem(
+        listing_number=str(number),
+        url=f"https://www.wishket.com/project/{number}/",
+        title=f"마감 {number}",
+        skip_reason=SkipReason.CLOSED,
+        posted_days_ago=days_ago,
+        applicants=number,
+        recruitment_closed=True,
+    )
+
+
 def test_the_newest_sweep_reads_closed_boxes_up_to_30_days(engine: Engine) -> None:
     """최신순은 모집 중 뒤에 모집 마감이 등록일 순으로 이어진다. 마감 칸에만 최종 지원자 수가 있어
-    마감 20칸 연속에서 멈추지 않고 30일 경계까지 넘긴다(ADR-154). 마감 칸은 상세를 열지 않는다."""
-    closed = [
-        ListItem(
-            listing_number=str(number),
-            url=f"https://www.wishket.com/project/{number}/",
-            title=f"마감 {number}",
-            skip_reason=SkipReason.CLOSED,
-            posted_days_ago=10,
-            applicants=number,
-            recruitment_closed=True,
-        )
-        for number in range(100, 125)  # 25칸: 예전 멈춤(20칸 연속)보다 길다
-    ]
-    newest = [item(1), item(2), item(3), *closed, item(9, days_ago=31), item(10, days_ago=40)]
+    마감 구역도 30일 경계까지 넘긴다(ADR-154). 마감 칸은 상세를 열지 않는다.
+
+    칸의 차례는 2026-12-04 로그인 목록 11쪽 그대로다: 모집 중(최근) → 30일 넘은 모집 중 하나
+    (2026-09-16) → 모집 마감(최근부터). 예전 시험은 30일 넘은 모집 중 칸을 마감 구역 뒤에 두어,
+    운영에서는 그 칸에서 멈춰 마감 구역에 닿지 못하는 것을 놓쳤다(ADR-157, 트러블슈팅 T19)."""
+    old_open = item(9, days_ago=79)  # 2026-09-16 등록, 아직 모집 중
+    recent_closed = [closed_item(n, days_ago=10) for n in range(100, 125)]  # 25칸 > 예전 20칸 멈춤
+    old_closed = [closed_item(n, days_ago=31) for n in range(200, 205)]
+    newest = [item(1), item(2), item(3), old_open, *recent_closed, *old_closed]
     site = FakeSite(newest)
 
-    collect_at(engine, site, NOW)
+    report = collect_at(engine, site, NOW)
 
     with Session(engine) as session:
         recorded = dict(
@@ -168,8 +175,10 @@ def test_the_newest_sweep_reads_closed_boxes_up_to_30_days(engine: Engine) -> No
     assert {str(n) for n in range(100, 125)} <= set(recorded)
     assert recorded["124"] == 124  # 마감 칸의 지원자 수가 최종값
     assert recorded["1"] is None  # 모집 중 칸은 최종값이 없다
-    assert "9" not in recorded and "10" not in recorded  # 30일이 넘으면 멈춘다
-    assert len(site.opened_details) == 3  # 마감 칸은 상세를 열지 않는다
+    assert "9" in recorded  # 30일 넘은 모집 중 칸에서 멈추지 않는다
+    assert not {str(n) for n in range(200, 205)} & set(recorded)  # 30일 넘은 마감 칸에서 멈춘다
+    assert site.opened_details == [f"https://www.wishket.com/project/{n}/" for n in (1, 2, 3)]
+    assert report.skipped["too_old"] == 1  # 상세는 열지 않았다
 
 
 def test_sweep_that_hits_its_safety_cap_is_partial_and_runs_again(

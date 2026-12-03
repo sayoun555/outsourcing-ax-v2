@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
-from oax.infrastructure.collectors.base import LoginFailedError, PageFetchError
+from oax.infrastructure.collectors.base import LoginFailedError, LoginPageError, PageFetchError
 from oax.infrastructure.collectors.browser import BrowserSession, SiteCredentials
 from oax.infrastructure.collectors.freemoa_html import (
     BASE_URL,
@@ -68,22 +68,28 @@ class FreemoaPages:
         self._logged_in = True
 
     def _log_in(self, credentials: SiteCredentials) -> None:
-        page = self._open(self._urls.login)
+        """화면 · 입력 칸 문제는 LoginPageError(다음 주기에 다시), 계정을 보낸 뒤 로그인 화면에
+        남거나 첫 화면이 로그인되지 않았으면 LoginFailedError(멈춤)다(ADR-156)."""
+        try:
+            page = self._open(self._urls.login)
+        except PageFetchError as error:
+            raise LoginPageError(f"프리모아 로그인 화면을 열지 못했다: {error}") from error
         try:
             page.fill("#loginIdInput", credentials.username)
             page.fill("#loginPwInput", credentials.password)
             page.click("#loginBtn")
             page.wait_for_load_state("domcontentloaded")
         except PlaywrightError as error:
-            raise LoginFailedError(
+            raise LoginPageError(
                 f"프리모아 로그인 폼을 채우지 못했다({type(error).__name__})"
+                " · 다음 주기에 다시 한다"
             ) from error
         if _LOGIN_PATH in page.url:
             raise LoginFailedError("프리모아 로그인에 실패했다(계정 · 비밀번호 확인)")
         try:
             page = self._open(self._urls.home)
         except PageFetchError as error:
-            raise LoginFailedError(f"프리모아 로그인 뒤 첫 화면을 열지 못했다: {error}") from error
+            raise LoginPageError(f"프리모아 로그인 뒤 첫 화면을 열지 못했다: {error}") from error
         if not _shows_logged_in(page):
             raise LoginFailedError("프리모아 로그인에 실패했다(계정 · 비밀번호 확인)")
 

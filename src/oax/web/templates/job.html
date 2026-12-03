@@ -76,6 +76,32 @@
       <div><span>예상 금액</span><strong class="price">{{ meta.price_text or '-' }}</strong></div>
       <div><span>예상 기간</span><strong>{{ meta.period_text or '-' }}</strong></div>
     </div>
+    {# 비슷한 공고와 견주기(ADR-155): 견적 · 지원 결정의 근거. 금액은 사람이 정한다. #}
+    {% if market_peer is not none %}
+    {% set peer = market_peer %}
+    <div class="info-box market-peer">
+      <h2>시장 비교 <span class="card-meta">같은 사이트 · 같은 분야 · 최근 {{ peer_window_days }}일 · 외주형</span></h2>
+      {% if peer.category is none %}
+      <p class="muted">분야를 모르는 공고라 비교하지 않는다.</p>
+      {% else %}
+      <dl class="cond-grid">
+        <div class="wide"><dt>비슷한 공고 금액</dt><dd>
+          {% if peer.budget %}
+          중앙 <strong>{{ peer.budget.median | won }}</strong> · 가운데 절반 {{ peer.budget.low | won }} ~ {{ peer.budget.high | won }}
+          <span class="muted">({{ peer.budget.basis }} {{ peer.budget.count }}건)</span>
+          {% if peer.position %}<br>이 공고 금액({{ peer.target_budget_won | won }})은 {% if peer.position == '낮음' %}가운데 절반보다 낮다{% elif peer.position == '높음' %}가운데 절반보다 높다{% else %}가운데 절반 안이다{% endif %}.{% endif %}
+          {% else %}<span class="muted">금액을 읽은 비슷한 공고가 아직 {{ peer.budget_seen }}건이라 비교하지 않는다({{ min_peers }}건부터).</span>{% endif %}
+        </dd></div>
+        <div class="wide"><dt>최종 지원자</dt><dd>
+          {% if peer.applicants %}
+          중앙 <strong>{{ peer.applicants.median }}명</strong> · 가운데 절반 {{ peer.applicants.low }} ~ {{ peer.applicants.high }}명
+          <span class="muted">({{ peer.applicants.basis }} {{ peer.applicants.count }}건, 모집 마감 때 수)</span>
+          {% else %}<span class="muted">모집 마감으로 본 비슷한 공고가 아직 {{ peer.applicants_seen }}건이라 비교하지 않는다({{ min_peers }}건부터).</span>{% endif %}
+        </dd></div>
+      </dl>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if meta.skills %}
     <h2 class="bar-head">요구 기술</h2>
     <div class="chips">{% for skill in meta.skills %}<span class="tag">{{ skill }}</span>{% endfor %}</div>
