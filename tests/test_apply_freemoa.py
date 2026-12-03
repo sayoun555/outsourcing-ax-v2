@@ -40,9 +40,19 @@ CATALOG = PortfolioCatalog(
     )
 )
 HUMAN_CLICKS_SUBMIT = (
-    "<script>setTimeout(() => document.getElementById('projectApplyProcess').click(), 700);"
+    "<script>"
+    "const waitForFill = setInterval(() => {"
+    "  const text = document.querySelector('#projectApplyText, textarea[name=\"text\"]');"
+    "  if (!text || !text.value) return;"
+    "  clearInterval(waitForFill);"
+    "  setTimeout(() => document.getElementById('projectApplyProcess').click(), 1500);"
+    "}, 100);"
     "</script></body>"
 )
+"""사람이 제출을 누른다: 자동 지원이 본문을 채운 뒤 1.5초 있다가 누른다. 예전에는 화면이 뜬 뒤
+0.7초에 눌렀다. Jenkins #14(2026-12-04, 시험 94초로 평소보다 느림)에서 채우는 사이에 눌러 "제출
+전부터 성공 표시가 보인다"로 실패했다(트러블슈팅 T21). 사람은 채운 글을 본 뒤 누르므로 이쪽이 실제에
+가깝다."""
 
 
 class _FakeFreemoa(BaseHTTPRequestHandler):
