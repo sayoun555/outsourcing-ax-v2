@@ -12,7 +12,7 @@
 """
 
 from collections import defaultdict, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -24,10 +24,13 @@ from oax.application.job_records import job_state, store_state
 from oax.application.templates import TemplateError, TemplateStore
 from oax.domain.job import Actor, JobStatus, TransitionNotAllowedError
 from oax.domain.proposal_text import body_text, parse_body, split_sentences
-from oax.infrastructure.db.models import AuditLogEntry, Job, Proposal
+from oax.infrastructure.db.models import Application, AuditLogEntry, Job, Proposal
 
 DRAFT_REQUEST_ACTION = "DRAFT_REQUEST"
 DECISION_ACTION = "DECISION"
+BID_CHANGE_ACTION = "BID_CHANGE"
+"""지원 결정 뒤 지원 금액 · 기간을 고친 기록(ADR-162). 자동 지원은 결정 뒤 가장 늦은 이 기록을
+쓴다."""
 RETRY_ACTION = "RETRY"
 PROPOSAL_EDIT_ACTION = "PROPOSAL_EDIT"
 HIDE_ACTION = "HIDE"
@@ -126,9 +129,14 @@ def decide(
     bid_price_won: int | None = None,
     bid_period_days: int | None = None,
     proposal_seen: tuple[int, int] | None = None,
+    requires_bid: Callable[[str], bool] | None = None,
 ) -> None:
     """결정을 기록한다. 지원이면 지원 폼에 넣을 금액(원) · 기간(일)을 함께 받는다. 자동 지원이 이
-    값을 쓰고, 사람이 직접 지원하면 비워 둘 수 있다(ADR-063)."""
+    값을 쓰고, 사람이 직접 지원하면 비워 둘 수 있다(ADR-063).
+
+    requires_bid(사이트)가 참이면(지원하자마자 자동 지원이 도는 사이트) 금액 · 기간 없이는 지원
+    결정을 받지 않는다(ADR-162). 받고 나서 자동 지원이 실패하면 "지원" 상태에서 되돌릴 길이
+    없었다."""
     if decision not in DECISIONS:
         raise ActionRefusedError(f"결정은 지원 · 거절 · 보류 가운데 하나다: {decision}")
     job = _job_at(session, job_id, version)
@@ -144,12 +152,8 @@ def decide(
             raise VersionConflictError(
                 "화면을 연 뒤 제안서가 바뀌었다. 새로고침해 지금 제안서를 확인한 뒤 지원한다"
             )
-        for name, value, upper in (
-            ("지원 금액", bid_price_won, MAX_BID_PRICE_WON),
-            ("기간", bid_period_days, MAX_BID_PERIOD_DAYS),
-        ):
-            if value is not None and not 0 < value <= upper:
-                raise ActionRefusedError(f"{name}은 1~{upper:,}이다: {value:,}")
+        required = requires_bid is not None and requires_bid(job.site)
+        _check_bid(bid_price_won, bid_period_days, required=required)
         detail |= {
             "ai_reviewed": ai_reviewed,
             "proposal_id": proposal.id if proposal else None,
@@ -158,6 +162,49 @@ def decide(
             "bid_period_days": bid_period_days,
         }
     _move(session, job, decision, DECISION_ACTION, detail)
+
+
+def _check_bid(price: int | None, period: int | None, *, required: bool) -> None:
+    if required and (price is None or period is None):
+        missing = " · ".join(
+            name for name, value in (("지원 금액", price), ("기간", period)) if value is None
+        )
+        raise ActionRefusedError(
+            f"자동 지원은 지원 금액 · 기간이 있어야 한다. {missing}을 적고 다시 누른다(ADR-162)"
+        )
+    for name, value, upper in (
+        ("지원 금액", price, MAX_BID_PRICE_WON),
+        ("기간", period, MAX_BID_PERIOD_DAYS),
+    ):
+        if value is not None and not 0 < value <= upper:
+            raise ActionRefusedError(f"{name}은 1~{upper:,}이다: {value:,}")
+
+
+def change_bid(
+    session: Session,
+    job_id: int,
+    *,
+    version: int,
+    bid_price_won: int | None,
+    bid_period_days: int | None,
+) -> None:
+    """지원 결정(APPLY) 뒤, 아직 제출하지 않은 공고의 지원 금액 · 기간을 고친다(ADR-162). 사용자:
+    "금액 안 적어서 실패했어 그러면 다시 되돌아가서 재지원할수 있어야지". 결정(상태)은 그대로 두고
+    고친 값을 기록에 남긴다. 자동 지원은 결정 뒤 가장 늦은 고침을 쓴다(`apply_choice`)."""
+    job = _job_at(session, job_id, version)
+    if job.status != JobStatus.APPLY:
+        raise ActionRefusedError("지원 결정을 받은 공고만 금액 · 기간을 고친다")
+    if session.scalar(select(Application.id).where(Application.job_id == job_id)) is not None:
+        raise ActionRefusedError("이미 제출 기록이 있다. 금액 · 기간을 고치지 않는다")
+    _check_bid(bid_price_won, bid_period_days, required=True)
+    session.add(
+        AuditLogEntry(
+            job_id=job_id,
+            actor=Actor.HUMAN,
+            action=BID_CHANGE_ACTION,
+            detail={"bid_price_won": bid_price_won, "bid_period_days": bid_period_days},
+        )
+    )
 
 
 def retry_job(session: Session, job_id: int, *, version: int) -> None:

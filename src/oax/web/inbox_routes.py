@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Request, Response
 from sqlalchemy.orm import Session
 
-from oax.application.applications import RESULTS, SUBMIT_MODES
+from oax.application.applications import RESULTS, SUBMIT_MODES, apply_choice
 from oax.application.auto_apply import APPLY_ATTEMPT_ACTION
 from oax.application.inbox import (
     DEFAULT_TAB,
@@ -188,6 +188,8 @@ def job_detail(request: Request, job_id: int) -> Response:
             ai_choice = stored_choice(detail.proposal, knowledge.catalog)
         offered = ai_choice if ai_choice is not None else picks
         current_template = requested_template(session, job_id, settings.default_template)
+        # 지원 결정 뒤 금액 · 기간을 고치는 칸의 처음 값(ADR-162): 지금 결정(고침 포함)의 값.
+        current_bid = apply_choice(session, job_id)
         # 비슷한 공고의 금액 · 최종 지원자(ADR-155). 견적 · 지원 결정의 근거로 보인다.
         market_peer = load_peer_comparison(session, detail.job, today=request.app.state.today())
         by_person = bool(ai_choice) and all(chosen.by_person for chosen in ai_choice or ())
@@ -214,6 +216,7 @@ def job_detail(request: Request, job_id: int) -> Response:
                 # 템플릿 칸의 처음 값: 지난번 초안 요청의 템플릿(없으면 기본). 초안 단추 둘 다 이
                 # 칸을 보내므로, 손대지 않으면 지난번 템플릿 그대로 다시 쓴다(ADR-158).
                 "current_template": current_template,
+                "current_bid": current_bid,
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
                 "bid_defaults": bid_defaults(detail.job.source_meta),

@@ -309,6 +309,23 @@ def edit_form(**overrides: Any) -> dict[str, Any]:
     return form | overrides
 
 
+def test_autosave_returns_the_new_version_without_leaving_the_page(
+    engine: Engine, client: TestClient
+) -> None:
+    """사용자(2026-12-05): "초안 되면 자동저장 해야지 또 저장을 요구하네 그리고 오토세이브도
+    있어야하고"(ADR-163). 자동 저장 스크립트는 화면을 옮기지 않고 새 version을 받아, 결재 폼의 "본
+    제안서" version을 바꾼다."""
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+    fetch = {**ORIGIN, "X-Requested-With": "fetch"}
+
+    saved = client.post(f"/jobs/{job_id}/proposal", data=edit_form(), headers=fetch)
+    stale = client.post(f"/jobs/{job_id}/proposal", data=edit_form(), headers=fetch)
+
+    assert saved.status_code == 200 and saved.json() == {"ok": True, "proposal_version": 2}
+    assert stale.status_code == 409 and stale.json()["ok"] is False
+    assert "새로고침" in stale.json()["message"]
+
+
 def test_edit_changes_texts_keeps_citations_and_audits_counts_only(
     engine: Engine, client: TestClient
 ) -> None:
@@ -640,16 +657,103 @@ def test_approving_does_not_start_while_auto_apply_is_off(engine: Engine, tmp_pa
     assert started == []
 
 
-def test_reason_is_shown_when_approval_cannot_start_auto_apply(
+def test_approval_without_a_bid_is_refused_when_auto_apply_follows(
     engine: Engine, tmp_path: Path
 ) -> None:
-    """결정은 저장되고, 시작하지 못한 이유(금액 없음)는 공고 화면에 보인다."""
+    """사용자(2026-12-05): "금액 안 적어서 실패했어". 운영 공고 61 · 66은 금액 없이 지원 결정을 받고
+    자동 지원이 실패한 채 "지원" 상태에 갇혔다. 이제 결정 자체를 받지 않는다(ADR-162)."""
     job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
     client, started = apply_client(engine, tmp_path, enabled=True)
     form = {key: value for key, value in APPROVE.items() if key != "bid_price"}
 
     response = client.post(f"/jobs/{job_id}/decision", data=form, headers=ORIGIN)
 
+    assert response.status_code == 409
+    assert "자동 지원은 지원 금액 · 기간이 있어야 한다. 지원 금액을 적고" in response.text
+    assert job_row(engine, job_id).status == "DRAFTED" and started == []
+
+
+def test_without_auto_apply_the_bid_stays_optional(engine: Engine, tmp_path: Path) -> None:
+    """자동 지원이 꺼져 있으면 사람이 사이트에서 직접 지원한다. 금액 · 기간은 비워도 된다
+    (ADR-063)."""
+    job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
+    client, _ = apply_client(engine, tmp_path, enabled=False)
+    form = {key: value for key, value in APPROVE.items() if key != "bid_price"}
+
+    response = client.post(f"/jobs/{job_id}/decision", data=form, headers=ORIGIN)
+
+    assert response.status_code == 303 and job_row(engine, job_id).status == "APPLY"
+
+
+def test_reason_is_shown_when_approval_cannot_start_auto_apply(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """결정은 저장되고, 시작하지 못한 이유(공고 주소 없음)는 공고 화면에 보인다."""
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+    client, started = apply_client(engine, tmp_path, enabled=True)
+
+    response = client.post(f"/jobs/{job_id}/decision", data=APPROVE, headers=ORIGIN)
+
     assert response.status_code == 303 and started == []
     assert job_row(engine, job_id).status == "APPLY"
     assert "자동 지원을 시작하지 않았다" in client.get(f"/jobs/{job_id}").text
+
+
+def test_a_bid_can_be_fixed_after_the_decision_and_auto_apply_runs_again(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """사용자: "그러면 다시 되돌아가서 재지원할수 있어야지 그게 있어?"(ADR-162). 예전 규칙으로
+    금액 없이 결정된 공고(운영 61 · 66)도 "지원 기록" 칸에서 금액 · 기간을 고쳐 다시 자동
+    지원한다."""
+    from oax.application.applications import apply_choice
+
+    job_id = add_job(engine, "DRAFTED", proposal=True, url="https://www.wishket.com/project/1/")
+    manual, _ = apply_client(engine, tmp_path, enabled=False)
+    no_price = {key: value for key, value in APPROVE.items() if key != "bid_price"}
+    manual.post(f"/jobs/{job_id}/decision", data=no_price, headers=ORIGIN)  # 예전처럼 금액 없이
+    client, started = apply_client(engine, tmp_path, enabled=True)
+
+    page = client.get(f"/jobs/{job_id}").text
+    assert f'action="/jobs/{job_id}/bid"' in page and "금액 · 기간 고쳐 다시 자동 지원" in page
+
+    version = job_row(engine, job_id).version
+    form = {"version": version, "bid_price": "12,000,000", "bid_period": "45"}
+    response = client.post(f"/jobs/{job_id}/bid", data=form, headers=ORIGIN)
+
+    assert response.status_code == 303 and started == [job_id]
+    with Session(engine) as session:
+        choice = apply_choice(session, job_id)
+    assert choice is not None
+    assert (choice.bid_price_won, choice.bid_period_days) == (12_000_000, 45)
+    assert job_row(engine, job_id).status == "APPLY"  # 상태(결정)는 그대로
+
+
+@pytest.mark.parametrize(
+    ("form", "message"),
+    [
+        ({"bid_price": "", "bid_period": "45"}, "지원 금액을 적고"),
+        ({"bid_price": "0", "bid_period": "45"}, "지원 금액은 1~"),
+    ],
+)
+def test_a_bid_fix_needs_both_values(
+    engine: Engine, tmp_path: Path, form: dict[str, str], message: str
+) -> None:
+    job_id = add_job(engine, "APPLY", proposal=True, url="https://www.wishket.com/project/1/")
+    client, started = apply_client(engine, tmp_path, enabled=True)
+
+    response = client.post(f"/jobs/{job_id}/bid", data={"version": 1, **form}, headers=ORIGIN)
+
+    assert response.status_code == 409 and message in response.text and started == []
+
+
+def test_a_bid_cannot_change_before_the_decision(engine: Engine, tmp_path: Path) -> None:
+    job_id = add_job(engine, "DRAFTED", proposal=True)
+    client, _ = apply_client(engine, tmp_path, enabled=True)
+
+    response = client.post(
+        f"/jobs/{job_id}/bid",
+        data={"version": 1, "bid_price": "1,000,000", "bid_period": "30"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 409 and "지원 결정을 받은 공고만" in response.text

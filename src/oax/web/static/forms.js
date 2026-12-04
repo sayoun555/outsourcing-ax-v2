@@ -1,17 +1,105 @@
-// 저장하지 않은 제안서 수정이 있으면 "지원"을 막는다(ADR-070). 서버도 사람이 본 제안서 version을
-// 확인하지만, 화면에만 있는 수정은 서버가 알 수 없다.
+// 제안서 자동 저장(ADR-163). 사용자: "초안 되면 자동저장 해야지 또 저장을 요구하네 그리고 오토세이브도
+// 있어야하고". 고치고 1.5초 쉬거나 칸을 벗어나면 저장한다. 저장하면 결재 폼의 "본 제안서" version도
+// 바꿔(ADR-070), 지원할 때 다시 저장하라고 하지 않는다. 지원 · 초안 단추를 누를 때 저장할 것이 남아
+// 있으면 먼저 저장하고 보낸다. 스크립트가 없으면 "지금 저장" 단추로 예전처럼 저장한다.
 (() => {
   const proposal = document.querySelector("[data-proposal-form]");
+  if (!proposal) return;
   const decision = document.querySelector("[data-decision-form]");
-  if (!proposal || !decision) return;
-  let dirty = false;
-  proposal.addEventListener("input", () => { dirty = true; });
-  proposal.addEventListener("submit", () => { dirty = false; });
-  decision.addEventListener("submit", (event) => {
-    if (dirty && event.submitter && event.submitter.value === "APPLY") {
-      event.preventDefault();
-      window.alert("저장하지 않은 제안서 수정이 있다. 아래 제안서의 \"저장\"을 먼저 누른다.");
+  const status = proposal.querySelector("[data-autosave-status]");
+  const DELAY_MS = 1500;
+  const content = () => {
+    const data = new FormData(proposal);
+    data.delete("proposal_version");
+    return new URLSearchParams(data).toString();
+  };
+  let saved = content(); // 서버에 저장된 글
+  let sent = saved; // 마지막으로 보낸 글(저장 중일 수 있다)
+  let timer = null;
+  let saving = null;
+  let failure = null;
+  const show = (text) => {
+    if (status) status.textContent = text;
+  };
+  const setVersion = (version) => {
+    document.querySelectorAll('input[name="proposal_version"]').forEach((input) => {
+      input.value = String(version);
+    });
+  };
+  async function post(text) {
+    sent = text;
+    show("저장 중…");
+    try {
+      const response = await fetch(proposal.action, {
+        method: "POST",
+        body: new FormData(proposal),
+        headers: { "X-Requested-With": "fetch" },
+        credentials: "same-origin",
+        keepalive: true, // 저장 중에 화면을 떠나도 끝까지 보낸다
+      });
+      const result = await response
+        .json()
+        .catch(() => ({ ok: false, message: `저장하지 못했다(${response.status})` }));
+      if (!response.ok || !result.ok) {
+        failure = result.message || "저장하지 못했다";
+        sent = saved;
+        show(`자동 저장 실패: ${failure}`);
+        return false;
+      }
+      setVersion(result.proposal_version);
+      saved = text;
+      failure = null;
+      const time = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+      show(content() === saved ? `자동 저장됨 ${time}` : "고치는 중…");
+      return true;
+    } catch (error) {
+      failure = "연결이 끊겼다";
+      sent = saved;
+      show("자동 저장 실패: 연결이 끊겼다");
+      return false;
     }
+  }
+  async function save() {
+    clearTimeout(timer);
+    timer = null;
+    while (saving) await saving;
+    const text = content();
+    if (text === saved) return true;
+    saving = post(text);
+    const ok = await saving;
+    saving = null;
+    return ok;
+  }
+  proposal.addEventListener("input", () => {
+    clearTimeout(timer);
+    show("고치는 중…");
+    timer = setTimeout(save, DELAY_MS);
+  });
+  proposal.addEventListener("focusout", () => {
+    if (content() !== saved) save();
+  });
+  proposal.addEventListener("submit", (event) => {
+    event.preventDefault(); // "지금 저장"도 같은 길로(화면을 옮기지 않는다)
+    save();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    // 아직 보내지도 않은 수정이 있을 때만 묻는다(보낸 것은 keepalive로 끝까지 간다).
+    if (content() !== sent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+  if (!decision) return;
+  decision.addEventListener("submit", async (event) => {
+    if (content() === saved && !saving) return; // 저장할 것이 없으면 그대로 보낸다
+    event.preventDefault();
+    const submitter = event.submitter;
+    if (!(await save())) {
+      window.alert(`제안서를 저장하지 못해 보내지 않았다: ${failure}`);
+      return;
+    }
+    if (decision.requestSubmit) decision.requestSubmit(submitter || undefined);
+    else decision.submit();
   });
 })();
 

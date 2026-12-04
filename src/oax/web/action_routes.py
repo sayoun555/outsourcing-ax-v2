@@ -9,7 +9,7 @@ import re
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request, Response, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -17,6 +17,7 @@ from oax.application.collect import utc_now
 from oax.application.decisions import (
     ActionRefusedError,
     EditedProposal,
+    change_bid,
     decide,
     edit_proposal,
     hide_job,
@@ -33,6 +34,7 @@ from oax.domain.registration import (
     InvalidRegistrationError,
     JobRegistration,
 )
+from oax.infrastructure.db.models import Proposal
 from oax.settings import Settings
 from oax.web.apply_routes import record_not_started, start_auto_apply
 from oax.web.render import templates
@@ -116,6 +118,7 @@ def decision(
         )
     except ValueError:
         return _refused(request, "결정 · 금액 · 기간의 형식이 맞지 않다(금액과 기간은 숫자)", 400)
+    settings: Settings = request.app.state.settings
     response = _act(
         request,
         job_id,
@@ -129,17 +132,48 @@ def decision(
             bid_price_won=price,
             bid_period_days=period,
             proposal_seen=seen,
+            # 지원하자마자 자동 지원이 도는 사이트는 금액 · 기간 없이 받지 않는다(ADR-162).
+            requires_bid=lambda site: settings.apply_enabled and settings.automates(site),
         ),
     )
-    settings: Settings = request.app.state.settings
     if response.status_code == 303 and target is JobStatus.APPLY and settings.apply_enabled:
-        # auto: 승인하면 제출까지(ADR-037). 시작하지 못한 이유는 공고 화면에 남긴다(결정은 저장됨).
-        refusal = start_auto_apply(request, job_id)
-        if refusal is not None:
-            request.app.state.apply_jobs.note(job_id, f"자동 지원을 시작하지 않았다: {refusal}")
-            record_not_started(
-                request.app.state.engine, job_id, refusal, settings.apply_submit_mode
-            )
+        _start_after_decision(request, job_id, settings)
+    return response
+
+
+def _start_after_decision(request: Request, job_id: int, settings: Settings) -> None:
+    """auto: 승인하면 제출까지(ADR-037). 시작하지 못한 이유는 공고 화면에 남긴다(결정은 저장됨)."""
+    refusal = start_auto_apply(request, job_id)
+    if refusal is not None:
+        request.app.state.apply_jobs.note(job_id, f"자동 지원을 시작하지 않았다: {refusal}")
+        record_not_started(request.app.state.engine, job_id, refusal, settings.apply_submit_mode)
+
+
+@router.post("/jobs/{job_id}/bid")
+def bid(
+    request: Request,
+    job_id: int,
+    version: Annotated[int, Form()],
+    bid_price: Annotated[str, Form()] = "",
+    bid_period: Annotated[str, Form()] = "",
+) -> Response:
+    """지원 결정 뒤 금액 · 기간을 고치고 다시 자동 지원한다(ADR-162). 사용자: "금액 안 적어서
+    실패했어 그러면 다시 되돌아가서 재지원할수 있어야지"."""
+    try:
+        price = _optional_number(bid_price)
+        period = _optional_number(bid_period)
+    except ValueError:
+        return _refused(request, "금액 · 기간의 형식이 맞지 않다(숫자와 쉼표만)", 400)
+    settings: Settings = request.app.state.settings
+    response = _act(
+        request,
+        job_id,
+        lambda session: change_bid(
+            session, job_id, version=version, bid_price_won=price, bid_period_days=period
+        ),
+    )
+    if response.status_code == 303 and settings.apply_enabled:
+        _start_after_decision(request, job_id, settings)
     return response
 
 
@@ -188,8 +222,34 @@ async def proposal(request: Request, job_id: int) -> Response:
             },
         )
     except (KeyError, ValueError):
+        if _wants_json(request):
+            return _json_refused("제안서 수정 폼이 깨졌다. 새로고침한 뒤 다시 한다", 400)
         return _refused(request, "제안서 수정 폼이 깨졌다. 새로고침한 뒤 다시 한다", 400)
-    return _act(request, job_id, lambda session: edit_proposal(session, job_id, edited))
+    if not _wants_json(request):
+        return _act(request, job_id, lambda session: edit_proposal(session, job_id, edited))
+    # 자동 저장(ADR-163): 화면을 옮기지 않고 새 version을 돌려준다. 화면은 이 version으로 결재 폼의
+    # "본 제안서" 값을 바꿔, 지원할 때 "제안서가 바뀌었다"(ADR-070)에 걸리지 않게 한다.
+    engine = request.app.state.engine
+    try:
+        with Session(engine) as session, session.begin():
+            edit_proposal(session, job_id, edited)
+        with Session(engine) as session:
+            saved = session.get_one(Proposal, edited.proposal_id)
+            version = saved.version
+    except ActionRefusedError as error:
+        return _json_refused(str(error), 409)
+    except StaleDataError:
+        return _json_refused("다른 곳에서 바뀌었다. 새로고침한 뒤 다시 한다", 409)
+    return JSONResponse({"ok": True, "proposal_version": version})
+
+
+def _wants_json(request: Request) -> bool:
+    """자동 저장 스크립트(forms.js)가 보낸 요청이다."""
+    return request.headers.get("x-requested-with") == "fetch"
+
+
+def _json_refused(message: str, status_code: int) -> JSONResponse:
+    return JSONResponse({"ok": False, "message": message}, status_code=status_code)
 
 
 @router.get("/jobs/new")

@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from oax.application.decisions import DECISION_ACTION
+from oax.application.decisions import BID_CHANGE_ACTION, DECISION_ACTION
 from oax.application.inbox import display_title
 from oax.application.retrieval import proposal_document
 from oax.domain.job import Actor, JobStatus
@@ -66,18 +66,27 @@ class ApplyChoice:
 
 
 def apply_choice(session: Session, job_id: int) -> ApplyChoice | None:
-    """가장 최근의 지원 결정. 지원 결정이 없으면 None이다."""
+    """가장 최근의 지원 결정. 지원 결정이 없으면 None이다. 결정 뒤에 금액 · 기간을 고쳤으면
+    (BID_CHANGE, ADR-162) 가장 늦은 고침의 값을 쓴다."""
     entries = session.scalars(
         select(AuditLogEntry)
-        .where(AuditLogEntry.job_id == job_id, AuditLogEntry.action == DECISION_ACTION)
+        .where(
+            AuditLogEntry.job_id == job_id,
+            AuditLogEntry.action.in_([DECISION_ACTION, BID_CHANGE_ACTION]),
+        )
         .order_by(AuditLogEntry.id.desc())
     )
+    changed: dict[str, Any] | None = None
     for entry in entries:
         detail = entry.detail or {}
+        if entry.action == BID_CHANGE_ACTION:
+            changed = changed or detail
+            continue
         if detail.get("decision") == str(JobStatus.APPLY):
             proposal_id = detail.get("proposal_id")
             portfolios = detail.get("portfolio_ids") or []
-            price, period = detail.get("bid_price_won"), detail.get("bid_period_days")
+            bid = changed or detail
+            price, period = bid.get("bid_price_won"), bid.get("bid_period_days")
             return ApplyChoice(
                 proposal_id if isinstance(proposal_id, int) else None,
                 tuple(str(item) for item in portfolios),
