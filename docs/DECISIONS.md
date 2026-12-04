@@ -4855,3 +4855,35 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_web_inbox.py::test_every_draft_button_sends_the_checked_portfolios`. 실제 브라우저(로컬): `booking-web`을 풀고 `lms`를 체크한 뒤 위 단추 → 기록 `{"template": "기본", "portfolio_ids": ["design-site", "lms"]}`.
 
 **고칠 곳**: `src/oax/web/templates/job.html`(초안 단추 · 템플릿 칸), `src/oax/web/inbox_routes.py`(`current_template`), `tests/test_web_inbox.py`, `docs/workflows/draft-with-portfolios.md`
+
+### ADR-159 Supabase는 공고 · 질문이 Supabase를 말할 때만 쓴다(경력 문장 포함, 코드 검사) — 2026-12-04 확정
+
+**배경**
+- 사용자(2026-12-04): "내가 슈퍼 베이스는 슈퍼 베이스 언급 할때만 나오도록 했지? 카페24나". 확인해 보니 그런 규칙은 없었다. 카페24 규칙(ADR-151)은 사이트 제작 플랫폼 10개만 보고, 경력 문장(claim)은 일부러 보지 않는다.
+- 운영 DB(2026-12-04, 읽기 전용): 제안서 75개 중 30개가 Supabase를 말했다. 그중 공고가 Supabase를 말한 것은 5개였다. 공고에 없는 25개는 대부분 경력 문장이었다. 예: "AWS·Google Cloud·Supabase 같은 클라우드로 서비스를 구성·배포해 왔습니다", "AWS·Google Cloud·Supabase 중 비용에 맞는 곳을 고르겠습니다".
+- 원천: 사실 `cloud-aws-gcp-supabase`("AWS · Google Cloud · Supabase 같은 클라우드를 바탕으로 서비스를 구성하고 배포한다", 출처는 사용자 메모 "클라우드를 원할시 AWS, 구글 클라우드, 슈퍼 베이스 등등 을 바탕으로 진행합니다"). 서버 · 배포를 말하는 공고마다 이 사실이 인용돼 Supabase가 따라 나왔다.
+- 막을 범위를 물었고(경력 문장까지 / 권하는 문장만 / 클라우드 이름 전부), 사용자 답: "왜냐하면 슈퍼베이스 저게 너무 강해서 툭하면 나와 심지어 출가만 슈퍼 베이스로 해놨는데 지목 안 해도 슈퍼 베이스가 나와".
+
+**결정**
+1. `ASKED_ONLY_NAMES`(지금은 Supabase 하나, 한글 표기 "수파베이스 · 슈퍼베이스 · 슈퍼 베이스" 포함): 공고 제목 · 본문 · 요구 · 질문이 그 이름을 말하지 않으면, 그 이름을 쓴 문장(경력 문장 · 소제목 포함)이 있을 때 한 번 다시 쓰게 한다. 제안서와 커스텀 답변 둘 다다.
+2. 지시에도 적는다: "Supabase는 공고나 질문이 Supabase를 말할 때만 쓴다. 지난 경력을 말하는 문장에서도 쓰지 않는다. 클라우드 경험은 'AWS · Google Cloud 같은 클라우드'로 쓴다."
+3. 사실 은행(`facts.yaml`)은 고치지 않는다. 사용자가 적은 경력의 원문이다.
+
+**누가**: 사람 결정(범위: 경력 문장 포함, 위 답). 검사 방식(코드 검사 + 지시, 한 번 다시 쓰기)은 에이전트 결정(ADR-151과 같은 길).
+
+**이유**
+- 사용자 말대로 Supabase를 쓴 프로젝트는 출가씨앗 하나다. 그런데 클라우드 경험 문장에 늘 묶여 나와, 공고와 상관없는 기술 이름이 제안서의 1/3에 들어갔다.
+- 카페24와 달리 경력 문장까지 막는 이유: 카페24는 경력으로 말하면 사실 그대로다. Supabase는 "AWS · Google Cloud · Supabase로 배포해 왔다"처럼 일반 경험에 끼어 과장되게 읽힌다.
+- 지시만으로는 사실 문장을 인용할 때 이름이 그대로 딸려 온다. 코드가 세어 다시 쓰게 해야 줄어든다(ADR-151에서 같은 결과).
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 권하는 문장만 막기(카페24와 같게) | 25건 대부분인 경력 문장이 그대로 나온다 |
+| 클라우드 이름(AWS · Google Cloud)까지 모두 막기 | 사용자는 Supabase만 짚었다. 클라우드 경험을 이름 없이 쓰면 근거가 흐려진다 |
+| 사실 문장에서 Supabase를 지우기 | 사용자가 적은 원문(사실 은행)을 바꾼다. 공고가 Supabase를 말할 때는 쓸 수 있어야 한다 |
+| 코드가 문장에서 이름만 지우기 | 문장이 어색해지고 인용 검사를 다시 거쳐야 한다. 다시 쓰게 하는 편이 자연스럽다 |
+
+**확인**: `tests/test_proposal.py::test_supabase_is_named_only_when_the_client_names_it`(경력 문장 · 소제목 · 한글 표기 · 공고가 말하면 통과), `tests/test_custom_questions.py::test_an_answer_naming_supabase_unasked_is_rewritten_once`(질문이 Supabase를 말하면 다시 쓰지 않음). 운영은 배포 뒤 새 초안에서 공고에 없는 Supabase 언급을 다시 센다.
+
+**고칠 곳**: `src/oax/domain/cited_text.py`(`ASKED_ONLY_NAMES` · `asked_only_issues`), `src/oax/application/proposal.py`(`_draft`), `src/oax/application/custom_questions.py`, `src/oax/application/cited_output.py`(문장 규칙), 시험 2개, `docs/knowhow.md` 2절, `docs/workflows/draft-with-portfolios.md`

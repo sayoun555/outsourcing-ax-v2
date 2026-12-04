@@ -437,3 +437,32 @@ def test_style_issues_name_positions_and_check_headings() -> None:
     assert issues[0].startswith("질문 1 답변의 3번째 문장이 회사에 없는 경험")
     assert issues[1].startswith("질문 1 답변의 2번째 문장(소제목 포함)이 지원자를 '팀'")
     assert "저희 팀" not in "".join(issues)  # 글은 넣지 않는다
+
+
+def test_an_answer_naming_supabase_unasked_is_rewritten_once() -> None:
+    """Supabase는 공고 · 질문이 말할 때만 쓴다(ADR-159). 답변도 제안서와 같은 규칙이다."""
+    names = with_answers(
+        {
+            "field_name": "question_1",
+            "sentences": [sentence("예약 데이터는 Supabase에 두고 배포하겠습니다.")],
+        },
+        GOOD_OUTPUT["answers"][1],
+    )
+    adapter = FakeLlmAdapter([names, GOOD_OUTPUT])
+
+    draft_custom_answers(adapter, INPUT, FACTS)
+
+    assert len(adapter.requests) == 2
+    note = adapter.requests[1].user_input.split("[이전 답변을 고칠 점]")[1]
+    assert "질문 1 답변의 1번째 문장(소제목 포함)이 공고에 없는 Supabase를 말했다" in note
+
+    asked = AnswerInput(
+        "예약 관리 웹",
+        "병원 예약 웹을 만든다.",
+        (CustomQuestion("Supabase를 다뤄 보셨나요?", "question_1", True), MAINTENANCE),
+    )
+    adapter = FakeLlmAdapter([names])
+
+    draft_custom_answers(adapter, asked, FACTS)
+
+    assert len(adapter.requests) == 1  # 질문이 Supabase를 말하면 다시 쓰지 않는다

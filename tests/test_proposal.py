@@ -614,6 +614,44 @@ def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
     assert "카페24 · 워드프레스 · 아임웹 · Wix 같은 사이트 제작 플랫폼은" in SYSTEM_PROMPT
 
 
+def test_supabase_is_named_only_when_the_client_names_it() -> None:
+    """사용자(2026-12-04): "슈퍼베이스 저게 너무 강해서 툭하면 나와 심지어 출가만 슈퍼 베이스로
+    해놨는데 지목 안 해도 슈퍼 베이스가 나와"(ADR-159). 운영 초안 75개 중 25개가 공고에 없는
+    Supabase를 말했고 대부분 경력 문장이었다. 그래서 카페24 규칙(ADR-151)과 달리 경력 문장도
+    본다."""
+    from oax.application.proposal import SYSTEM_PROMPT
+    from oax.domain.cited_text import CitedSentence, SentenceKind, asked_only_issues
+
+    name_drops = as_output(
+        [
+            *SENTENCES[:2],
+            sentence(
+                "AWS · Google Cloud · Supabase 같은 클라우드로 서비스를 배포해 왔습니다.",
+                "claim",
+                ["booking-api"],
+            ),
+            SENTENCES[2],
+        ]
+    )
+    adapter = FakeLlmAdapter([name_drops, GOOD])
+
+    draft = draft_proposal(adapter, INPUT, FACTS)
+
+    note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
+    assert "3번째 문장(소제목 포함)이 공고에 없는 Supabase를 말했다" in note
+    assert "AWS · Google Cloud" in note and "배포해 왔습니다" not in note  # 문장 글은 넣지 않는다
+    assert "Supabase" not in " ".join(s.text for s in draft.sentences)
+
+    claim = CitedSentence("Next.js와 Supabase로 웹앱을 납품했습니다.", SentenceKind.CLAIM, ("x",))
+    heading = CitedSentence(
+        "배포는 이렇게 합니다.", SentenceKind.GENERAL, heading="슈퍼베이스 배포"
+    )
+    assert asked_only_issues((claim,), "병원 예약 웹을 만든다") != ()  # 경력 문장도 본다
+    assert asked_only_issues((heading,), "병원 예약 웹을 만든다") != ()  # 소제목 · 한글 표기도
+    assert asked_only_issues((claim,), "백엔드는 supabase를 씁니다") == ()  # 공고가 말하면 괜찮다
+    assert "Supabase는 공고나 질문이 Supabase를 말할 때만 쓴다" in SYSTEM_PROMPT
+
+
 def test_quoted_policy_sentences_are_whole_polite_sentences() -> None:
     """지시 안 따옴표 예문을 AI가 그대로 옮긴다(knowhow 2절). 2026-12-02 7번 초안이 "… 저장소에서
     관리한다 오픈 후 6개월 …"처럼 반말 예문을 옮겨 다음 문장과 붙였다(ADR-152). 예문은 마침표로

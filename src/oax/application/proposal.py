@@ -33,6 +33,7 @@ from oax.domain.cited_text import (
     CitationRejectedError,
     CitedSentence,
     SentenceKind,
+    asked_only_issues,
     check_citations,
     style_issues,
 )
@@ -338,6 +339,7 @@ def _draft(adapter: LlmAdapter, proposal_input: ProposalInput, facts: FactGraph)
         *style_issues(draft.sentences),
         *opening_issues(draft.sentences),
         *platform_issues(draft.sentences, _posting_text(proposal_input)),
+        *asked_only_issues(draft.sentences, _posting_text(proposal_input)),
     )
     if not issues:
         return draft

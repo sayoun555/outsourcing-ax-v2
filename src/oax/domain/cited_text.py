@@ -224,3 +224,37 @@ def mentions_experience(text: str) -> bool:
     return any(
         _NEGATION.match(compact[match.end() :]) is None for match in _EXPERIENCE.finditer(compact)
     )
+
+
+ASKED_ONLY_NAMES: dict[str, tuple[str, ...]] = {
+    "Supabase": ("supabase", "수파베이스", "슈퍼베이스", "슈퍼 베이스"),
+}
+"""공고 · 질문이 그 이름을 말할 때만 쓰는 기술 이름(이름 → 찾을 말, 소문자, ADR-159). 경력
+문장(claim)도 본다.
+
+사용자: "슈퍼베이스 저게 너무 강해서 툭하면 나와 심지어 출가만 슈퍼 베이스로 해놨는데 지목 안
+해도 슈퍼 베이스가 나와". 2026-12-04 운영 초안 75개 중 30개가 Supabase를 말했고, 그중 25개는
+공고에 없었다. 대부분 사실 `cloud-aws-gcp-supabase`("AWS · Google Cloud · Supabase 같은
+클라우드…")를 인용한 경력 문장이었다. 사이트 제작 플랫폼(ADR-151)과 달리 경력 문장도 막는다: 쓴
+곳이 출가씨앗 하나뿐인데 클라우드 경험 문장에 늘 따라 나온다."""
+
+
+def asked_only_issues(
+    sentences: Iterable[CitedSentence], asked_text: str, where: str = ""
+) -> tuple[str, ...]:
+    """asked_text(공고 제목 · 본문 · 요구 · 질문)에 없는 ASKED_ONLY_NAMES 이름을 쓴 문장(ADR-159).
+    소제목도 본다. 문장 글 대신 번호만 적는다(ADR-071)."""
+    asked = asked_text.casefold()
+    allowed = {name for name, words in ASKED_ONLY_NAMES.items() if any(w in asked for w in words)}
+    found: dict[str, list[int]] = {}
+    for number, sentence in enumerate(sentences, start=1):
+        text = f"{sentence.heading or ''} {sentence.text}".casefold()
+        for name, words in ASKED_ONLY_NAMES.items():
+            if name not in allowed and any(word in text for word in words):
+                found.setdefault(name, []).append(number)
+    return tuple(
+        f"{where}{_ordinals(numbers)} 문장(소제목 포함)이 공고에 없는 {name}를 말했다. "
+        f"{name}는 공고 · 질문이 그 이름을 말할 때만 쓴다. 지난 경력 문장에서도 이름을 빼고, "
+        "클라우드 경험은 'AWS · Google Cloud 같은 클라우드'로 쓴다(ADR-159)."
+        for name, numbers in found.items()
+    )

@@ -23,6 +23,7 @@ from oax.application.cited_output import (
 from oax.domain.cited_text import (
     CitationRejectedError,
     CitedSentence,
+    asked_only_issues,
     check_citations,
     style_issues,
 )
@@ -156,7 +157,12 @@ def draft_custom_answers(
     issues = [
         issue
         for position, answer in enumerate(answers, start=1)
-        for issue in style_issues(answer.sentences, where=f"질문 {position} 답변의 ")
+        for issue in (
+            *style_issues(answer.sentences, where=f"질문 {position} 답변의 "),
+            *asked_only_issues(
+                answer.sentences, _asked_text(answer_input), where=f"질문 {position} 답변의 "
+            ),
+        )
     ]
     if not issues:
         return answers
@@ -170,6 +176,12 @@ def draft_custom_answers(
         return _checked_answers(answer_input.questions, answered, facts)
     except (CitationRejectedError, LlmCallError):
         return answers
+
+
+def _asked_text(answer_input: AnswerInput) -> str:
+    """의뢰인이 말한 글: 공고 제목 · 본문 · 질문(ADR-159의 "공고 · 질문이 그 이름을 말할 때")."""
+    labels = " ".join(question.label for question in answer_input.questions)
+    return f"{answer_input.title or ''}\n{answer_input.body}\n{labels}"
 
 
 def _request(user_input: str) -> LlmRequest:
