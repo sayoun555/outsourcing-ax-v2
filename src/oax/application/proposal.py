@@ -236,12 +236,13 @@ def gather_evidence(
     hits: Sequence[SearchHit],
     *,
     always: Sequence[str] = (),
+    preferred: Sequence[str] = (),
 ) -> tuple[tuple[Fact, ...], tuple[str, ...]]:
-    """(근거 사실, 참고 제안서 글). 늘 넣는 사실(팀 구성 등)이 먼저, 경로의 사실, 검색의 사실
-    차례다. 검수된 사실만. 팀 구성이 경로 · 검색에 안 걸려 제안서에서 빠지던 것을 막는다
-    (ADR-102)."""
+    """(근거 사실, 참고 제안서 글). 늘 넣는 사실(팀 구성 등) → preferred(사람이 고른 포트폴리오의
+    경험, ADR-160) → 경로의 사실 → 검색의 사실 차례다. 검수된 사실만. 팀 구성이 경로 · 검색에 안
+    걸려 제안서에서 빠지던 것을 막는다(ADR-102)."""
     reviewed = {fact.id: fact for fact in facts.reviewed_facts}
-    ordered_ids = [*always, *(path.fact_id for path in fit.paths)]
+    ordered_ids = [*always, *preferred, *(path.fact_id for path in fit.paths)]
     ordered_ids += [
         fact_id
         for hit in hits

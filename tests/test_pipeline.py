@@ -649,6 +649,48 @@ def test_a_redraft_with_portfolios_a_person_chose_uses_them_without_asking_the_a
     assert audit is not None and audit["by"] == "person"
 
 
+def test_a_person_choice_keeps_unchosen_projects_out_of_the_draft(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """사람이 디자인 포트폴리오만 골랐으면, 예약 웹 포트폴리오에만 묶인 경험(booking-api)은 근거로
+    주지 않고 인용하면 거부한다(ADR-160). 운영에서는 고르지 않은 출가씨앗 · 보험 안내자료 검토
+    경험이 본문에 들어갔다."""
+    job_id = to_approval(engine, templates, 1406)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {"portfolio_ids": ["design-site"]})
+    design_only = {
+        "paragraphs": [
+            PROPOSAL["paragraphs"][0],
+            {
+                "section": 2,
+                "heading": "수행 경험",
+                "sentences": [
+                    {
+                        "text": "브랜드 웹사이트 UI를 디자인했습니다.",
+                        "kind": "claim",
+                        "fact_ids": ["brand-ui"],
+                    }
+                ],
+            },
+            PROPOSAL["paragraphs"][2],
+        ]
+    }
+    adapter = FakeLlmAdapter([PROPOSAL, design_only])  # 첫 초안은 booking-api를 인용한다
+    context = context_for(adapter, templates, facts=CHOICE_FACTS, catalog=CATALOG)
+
+    report = run_pipeline(engine, context)
+
+    assert status_of(engine, job_id) is JobStatus.DRAFTED, report.failed
+    first, retry = adapter.requests
+    evidence = first.user_input.split("[경력 사실]\n", 1)[1].split("\n\n", 1)[0]
+    assert "booking-api" not in evidence  # 고르지 않은 포트폴리오의 경험은 근거로 주지 않는다
+    # 고른 포트폴리오의 경험은 공고 요구(Spring Boot)에 안 걸려도 근거에 넣는다.
+    assert evidence.startswith("- brand-ui: 브랜드 웹사이트 UI를 디자인했다")
+    assert "없는 사실 1개를 인용했다" in retry.user_input  # 고르지 않은 경험 인용은 거부된다
+    with Session(engine) as session:
+        sentences = session.scalars(select(Proposal)).one().sentences
+    assert [s["fact_ids"] for s in sentences if s["kind"] == "claim"] == [["brand-ui"]]
+
+
 @pytest.mark.parametrize(
     "failure",
     [

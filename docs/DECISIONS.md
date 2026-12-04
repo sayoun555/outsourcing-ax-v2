@@ -4887,3 +4887,36 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_proposal.py::test_supabase_is_named_only_when_the_client_names_it`(경력 문장 · 소제목 · 한글 표기 · 공고가 말하면 통과), `tests/test_custom_questions.py::test_an_answer_naming_supabase_unasked_is_rewritten_once`(질문이 Supabase를 말하면 다시 쓰지 않음). 운영은 배포 뒤 새 초안에서 공고에 없는 Supabase 언급을 다시 센다.
 
 **고칠 곳**: `src/oax/domain/cited_text.py`(`ASKED_ONLY_NAMES` · `asked_only_issues`), `src/oax/application/proposal.py`(`_draft`), `src/oax/application/custom_questions.py`, `src/oax/application/cited_output.py`(문장 규칙), 시험 2개, `docs/knowhow.md` 2절, `docs/workflows/draft-with-portfolios.md`
+
+### ADR-160 사람이 포트폴리오를 고르면 본문 경력도 그 포트폴리오에 맞춘다(고르지 않은 포트폴리오에만 묶인 사실은 근거 · 인용에서 뺀다) — 2026-12-04 확정
+
+**배경**
+- 사용자(2026-12-04): "아니 이상한데 고른걸로 초안 만들기 버튼 계속 선택도 안한 포폴이 들어가고".
+- 지원서에 붙는 포트폴리오는 체크한 그대로였다(요청 · 제안서 견줌, 화면 체크박스 중복 없음). 그런데 본문의 경력 문장이 고르지 않은 프로젝트를 인용했다. 공고 64의 제안서 73~76은 출가씨앗 · 보험 안내자료 검토를, 공고 50의 제안서 77은 출가씨앗을 인용했다.
+- 원인: 근거 사실이 공고 요구 · 검색으로만 골라지고, 사람이 고른 포트폴리오를 보지 않았다. 조사 전체는 `docs/troubleshooting/T22-draft-cites-unchosen-portfolios.md`.
+
+**결정**
+1. 사람이 고른 초안(요청에 `portfolio_ids`가 있음)은 고르지 않은 포트폴리오**에만** 묶인 사실을 뺀 사실 그래프로 근거를 모으고, 인용 검사도 그 그래프로 한다. 커스텀 답변도 같다.
+2. 남기는 사실: 어느 포트폴리오에도 안 묶인 사실(팀 구성 등), 고른 것 중 하나라도 묶인 사실(공통 기술), 늘 넣는 사실(`OAX_PROPOSAL_ALWAYS_FACTS`).
+3. AI가 고른 자동 초안은 지금처럼 거르지 않는다.
+4. 고른 포트폴리오에만 묶인 사실(그 프로젝트의 경험)은 공고 요구 · 검색에 안 걸려도 근거 앞쪽(늘 넣는 사실 다음)에 넣는다. 사용자(같은 날): "이제 체크한 포폴 데이터를 가지고 하는거지?" — 그때까지는 체크한 포트폴리오의 제목 · 설명만 넘어가고, 그 경험은 공고 요구에 걸릴 때만 근거에 들어갔다. 공통 기술은 경로 · 검색으로 들어온다. 근거 상한(12개)은 그대로다.
+
+**누가**: 사람이 원하는 결과("선택도 안한 포폴이 들어가"지 않게, "체크한 포폴 데이터를 가지고")를 정했다. 거르는 범위(에만 묶인 사실 · 늘 넣는 사실 예외 · AI 선택 제외)는 에이전트 결정.
+
+**이유**
+- 의뢰인은 붙은 포트폴리오와 본문을 함께 읽는다. 붙지 않은 프로젝트를 본문이 말하면 고른 뜻과 어긋난다.
+- 근거에서만 빼지 않고 인용 검사에서도 빼야 코드가 막는다(지시만으로는 섞인다).
+- 공통 기술은 여러 포트폴리오에 묶여 있어(운영 목록: main-stack은 LMS · 갓성비 · 출가씨앗), "묶인 것 모두 빼기"는 본문을 비운다.
+- AI 선택까지 거르면, AI가 덜 맞는 포트폴리오를 붙였을 때 더 맞는 경력이 빠진다(시험 `test_draft_attaches_the_portfolios_the_ai_chose`).
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 지시로만 막기 | 근거로 주면서 말하지 말라는 꼴이라 섞인다 |
+| AI 선택 초안까지 같은 규칙 | 맞는 경력이 빠진다 |
+| 포트폴리오에 묶인 사실 모두 빼기 | 공통 기술까지 빠진다 |
+| 늘 넣는 사실도 거르기 | 사람이 정한 설정을 덮는다 |
+
+**확인**: `tests/test_portfolio_choice.py::test_facts_tied_only_to_unchosen_portfolios_are_left_out` · `test_own_facts_of_the_chosen_portfolios_come_in_their_order`, `tests/test_pipeline.py::test_a_person_choice_keeps_unchosen_projects_out_of_the_draft`(고른 디자인 포트폴리오의 brand-ui가 공고 요구와 상관없이 근거 맨 앞, 예약 API는 없음). 운영은 배포 뒤 사람이 고른 새 초안에서 "고른 것 밖 사실"을 다시 센다.
+
+**고칠 곳**: `src/oax/application/portfolio_choice.py`(`facts_within` · `own_fact_ids`), `src/oax/application/proposal.py`(`gather_evidence(preferred=…)`), `src/oax/application/pipeline_steps.py`(`_draft_work`), 시험 2개, `docs/workflows/draft-with-portfolios.md`

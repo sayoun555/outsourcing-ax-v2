@@ -115,6 +115,53 @@ def person_choice(
     )
 
 
+def facts_within(
+    facts: FactGraph,
+    catalog: PortfolioCatalog,
+    attached: Sequence[Portfolio],
+    *,
+    keep: Sequence[str] = (),
+) -> FactGraph:
+    """사람이 고른 포트폴리오 밖의 경력 사실을 뺀다(ADR-160). 사용자: "고른걸로 초안 만들기 버튼
+    계속 선택도 안한 포폴이 들어가고". 붙는 포트폴리오는 체크한 그대로였는데, 본문은 경로 · 검색으로
+    고른 사실에서 다른 프로젝트(출가씨앗 · 보험 안내자료 검토)를 끌어왔다.
+
+    - 목록의 어느 포트폴리오에도 묶이지 않은 사실(팀 구성 등)은 둔다.
+    - 여러 포트폴리오에 묶인 사실(주력 스택 · 디자인 스택 등)은 그중 하나라도 붙으면 둔다.
+    - 붙지 않는 포트폴리오에만 묶인 사실(그 프로젝트의 경험)은 뺀다.
+    - keep(늘 넣는 사실, OAX_PROPOSAL_ALWAYS_FACTS)은 사람이 일부러 정한 것이라 둔다.
+    """
+    attached_ids = {portfolio.id for portfolio in attached}
+    owners: dict[str, set[str]] = {}
+    for portfolio in catalog.portfolios:
+        for fact_id in portfolio.fact_ids:
+            owners.setdefault(fact_id, set()).add(portfolio.id)
+    kept = tuple(
+        fact
+        for fact in facts.facts
+        if fact.id in keep or fact.id not in owners or owners[fact.id] & attached_ids
+    )
+    return FactGraph(kept)
+
+
+def own_fact_ids(catalog: PortfolioCatalog, attached: Sequence[Portfolio]) -> tuple[str, ...]:
+    """고른 포트폴리오에만 묶인 사실 id(그 프로젝트의 경험), 고른 차례대로(ADR-160). 사람이 고른
+    초안은 이것을 근거 앞쪽에 넣는다: 공고 요구 · 검색에 안 걸려도 고른 포트폴리오의 경험을 말할 수
+    있게. 여러 포트폴리오에 묶인 공통 기술은 경로 · 검색으로 들어온다."""
+    owners: dict[str, int] = {}
+    for portfolio in catalog.portfolios:
+        for fact_id in portfolio.fact_ids:
+            owners[fact_id] = owners.get(fact_id, 0) + 1
+    return tuple(
+        dict.fromkeys(
+            fact_id
+            for portfolio in attached
+            for fact_id in portfolio.fact_ids
+            if owners.get(fact_id) == 1
+        )
+    )
+
+
 def choice_candidates(
     rule_picks: Sequence[PortfolioPick], catalog: PortfolioCatalog
 ) -> tuple[Portfolio, ...]:

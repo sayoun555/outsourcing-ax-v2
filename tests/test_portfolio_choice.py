@@ -12,6 +12,8 @@ from oax.application.portfolio_choice import (
     ChoiceRequirement,
     choice_candidates,
     choose_portfolios,
+    facts_within,
+    own_fact_ids,
     stored_choice,
 )
 from oax.domain.facts import Fact, FactGraph
@@ -176,3 +178,39 @@ def test_stored_choice_follows_the_current_catalog() -> None:
     assert stored_choice(Proposal(job_id=1, sentences=[]), CATALOG) is None
     assert stored_choice(None, CATALOG) is None
     assert stored_choice(Proposal(job_id=1, sentences=[], portfolio_choice=[]), CATALOG) == ()
+
+
+def test_facts_tied_only_to_unchosen_portfolios_are_left_out() -> None:
+    """사용자(2026-12-04): "고른걸로 초안 만들기 버튼 계속 선택도 안한 포폴이 들어가고"(ADR-160).
+    운영 공고 64는 출가씨앗을 고르지 않았는데 본문이 출가씨앗 경험(event-mobile-webapp)을
+    인용했다."""
+    facts = FactGraph(
+        (
+            Fact("team", "프론트 · 백엔드 · 디자이너 3명이다", 1, "팀", True),
+            Fact("main-stack", "Spring Boot · Next.js가 주력이다", 2, "스택", True),
+            Fact("event-webapp", "출가씨앗 모바일 웹앱을 만들었다", 3, "출가씨앗", True),
+            Fact("app-two", "앱 외주 2건을 했다", 4, "앱 외주", True),
+        )
+    )
+    lms = Portfolio("lms", "LMS", None, {}, ("main-stack",))
+    chulga = Portfolio("chulga", "출가씨앗", None, {}, ("main-stack", "event-webapp"))
+    godsung = Portfolio("godsung", "갓성비", None, {}, ("app-two",))
+    catalog = PortfolioCatalog((lms, chulga, godsung))
+
+    kept = facts_within(facts, catalog, (lms,), keep=("app-two",))
+
+    assert [fact.id for fact in kept.facts] == ["team", "main-stack", "app-two"]
+    # 어느 포트폴리오에도 묶이지 않은 것(team)은 둔다. 여럿에 묶인 것(main-stack)은 하나라도 고르면
+    # 둔다. 늘 넣는 사실(app-two)은 고르지 않아도 둔다. 출가씨앗에만 묶인 경험은 뺀다.
+    assert [fact.id for fact in facts_within(facts, catalog, ()).facts] == ["team"]
+
+
+def test_own_facts_of_the_chosen_portfolios_come_in_their_order() -> None:
+    """고른 포트폴리오에만 묶인 경험을 고른 차례대로 근거 앞에 둔다. 공통 기술(여럿에 묶임)은 경로 ·
+    검색으로 들어오니 여기서 넣지 않는다(ADR-160)."""
+    lms = Portfolio("lms", "LMS", None, {}, ("main-stack", "lms-video"))
+    chulga = Portfolio("chulga", "출가씨앗", None, {}, ("main-stack", "event-webapp"))
+    catalog = PortfolioCatalog((lms, chulga))
+
+    assert own_fact_ids(catalog, (chulga, lms)) == ("event-webapp", "lms-video")
+    assert own_fact_ids(catalog, ()) == ()

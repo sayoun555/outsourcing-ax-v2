@@ -33,6 +33,8 @@ from oax.application.portfolio_choice import (
     ChoiceRequirement,
     ChosenPortfolio,
     choose_portfolios,
+    facts_within,
+    own_fact_ids,
     person_choice,
     record_choice_audit,
 )
@@ -470,8 +472,21 @@ def _draft_work(
         portfolios = tuple(c.portfolio for c in chosen)
     else:
         portfolios = tuple(pick.portfolio for pick in rule_picks)
+    # 사람이 포트폴리오를 골랐으면 본문이 말하는 프로젝트도 그것에 맞춘다(ADR-160): 고르지 않은
+    # 포트폴리오에만 묶인 사실은 근거에서도, 인용 검사에서도 뺀다. 다 풀었으면(빈 목록) 프로젝트
+    # 사실을 모두 뺀다. AI가 고른 자동 초안은 거르지 않는다: AI가 덜 맞는 포트폴리오를 고르면 더
+    # 맞는 경력까지 빠진다(시험 test_draft_attaches_the_portfolios_the_ai_chose의 예약 API 경험).
+    # 고른 포트폴리오의 경험은 공고 요구 · 검색에 안 걸려도 근거 앞쪽에 넣는다(사용자: "이제 체크한
+    # 포폴 데이터를 가지고 하는거지?").
+    facts = context.facts
+    preferred: tuple[str, ...] = ()
+    if person_ids is not None:
+        facts = facts_within(facts, context.catalog, portfolios, keep=context.always_facts)
+        preferred = own_fact_ids(context.catalog, portfolios)
     hits = context.search(search_query(title, requirements))
-    evidence, references = gather_evidence(fit, context.facts, hits, always=context.always_facts)
+    evidence, references = gather_evidence(
+        fit, facts, hits, always=context.always_facts, preferred=preferred
+    )
     proposal_input = ProposalInput(
         title=title,
         body=body,
@@ -483,8 +498,8 @@ def _draft_work(
         style_examples=examples,
         portfolios=portfolios,
     )
-    draft = draft_proposal(budget, proposal_input, context.facts)
-    answers, answers_failure = _answers(budget, AnswerInput(title, body, questions), context.facts)
+    draft = draft_proposal(budget, proposal_input, facts)
+    answers, answers_failure = _answers(budget, AnswerInput(title, body, questions), facts)
 
     def save(session: Session, job: Job) -> JobStatus:
         proposal_id = record_proposal(
