@@ -1,7 +1,7 @@
 """결재 화면(읽기) 시험(A-R10.2 · S7, ADR-056)."""
 
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -608,6 +608,54 @@ def test_inbox_constants_match_the_modules_it_cannot_import() -> None:
     assert set(inbox.APPLY_STATE_LABELS) == set(RESULTS)
     assert inbox.APPLY_ATTEMPT_ACTION == APPLY_ATTEMPT_ACTION
     assert inbox.FAILED_ATTEMPTS == {str(OutcomeKind.FAILED), str(OutcomeKind.NOT_SUBMITTED)}
+
+
+def test_applications_past_the_deadline_move_to_done_except_meetings(
+    engine: Engine, settings: Settings
+) -> None:
+    """사용자(2026-12-05): "마감 지난건 지원중에 있으면 안되지 마감 지난건 끝남으로 보내"
+    (ADR-164). 미팅은 마감 뒤에도 진행 중인 일이라 지원 중에 둔다."""
+    yesterday, tomorrow = TODAY - timedelta(days=1), TODAY + timedelta(days=1)
+    with Session(engine) as session, session.begin():
+        add_job(session, 1, "APPLY", title="마감 지난 제출 전", deadline=yesterday)
+        add_job(session, 2, "APPLY", title="오늘 마감 제출 전", deadline=TODAY)
+        for number, title, result, deadline in (
+            (3, "마감 지난 결과 대기", "submitted", yesterday),
+            (4, "마감 지난 미팅", "meeting", yesterday),
+            (5, "마감 전 결과 대기", "submitted", tomorrow),
+        ):
+            job = add_job(session, number, "APPLY", title=title, deadline=deadline)
+            session.add(
+                Application(
+                    job_id=job.id,
+                    submit_mode="auto",
+                    portfolio_ids=[],
+                    submitted_at=datetime(2026, 11, 27, 9, 0),
+                    result=result,
+                    version=FIRST_VERSION,
+                )
+            )
+        past_job_id = session.scalars(select(Job.id).where(Job.external_id == "1")).one()
+        open_job_id = session.scalars(select(Job.id).where(Job.external_id == "2")).one()
+    web = client(engine, settings)
+
+    applying = web.get("/inbox?tab=applying").text
+    done = web.get("/inbox?tab=done").text
+
+    assert "지원 중 3" in applying and "끝남 2" in applying
+    for title in ("오늘 마감 제출 전", "마감 지난 미팅", "마감 전 결과 대기"):
+        assert title in applying and title not in done
+    assert "마감 지난 제출 전" in done and "마감 · 제출 안 함" in done
+    assert "마감 지난 결과 대기" in done and "제출됨 · 결과 대기" in done
+
+    applying_on = client(engine, settings.model_copy(update={"apply_enabled": True}))
+    page = applying_on.get(f"/jobs/{past_job_id}").text
+    assert "이 지나 지원할 수 없다" in page
+    assert f'action="/jobs/{past_job_id}/auto-apply"' not in page
+    assert f'action="/jobs/{past_job_id}/bid"' not in page
+    open_page = applying_on.get(f"/jobs/{open_job_id}").text  # 오늘 마감은 아직 지원한다
+    assert f'action="/jobs/{open_job_id}/auto-apply"' in open_page
+    assert f'action="/jobs/{open_job_id}/bid"' in open_page
 
 
 def test_today_waiting_count_includes_finished_drafts(engine: Engine) -> None:

@@ -60,6 +60,7 @@ TABS: Mapping[str, tuple[str, tuple[JobStatus, ...]]] = {
     ),
     # 지원을 결정했지만 결과(수주 · 탈락 · 응답 없음)가 아직 없는 공고. 제출 전 · 자동 지원 실패 ·
     # 제출됨(결과 대기) · 미팅. 결과가 나면 "끝남"으로 간다(사용자: "지원중 칸도", ADR-118).
+    # 마감이 지나면 미팅 말고는 "끝남"으로 간다(사용자: "마감 지난건 끝남으로 보내", ADR-164).
     "applying": ("지원 중", (JobStatus.APPLY,)),
     "rejected": ("정책 거절", (JobStatus.POLICY_REJECTED,)),
     "failed": ("실패", (JobStatus.FAILED,)),
@@ -270,7 +271,7 @@ def load_inbox(
         # 그 쪽에 보이는 공고만 따로 읽는다, ADR-098).
         query = query.options(defer(Job.body))
     candidates = list(session.scalars(query).all())
-    applying = _applying_ids(session)
+    applying = _applying_ids(session, today)
     if tab == APPLYING_TAB:
         candidates = [job for job in candidates if job.id in applying]
     elif tab == "done":
@@ -288,7 +289,9 @@ def load_inbox(
     ids = [job.id for job in jobs]
     scores = _latest_scores(session, ids)
     urgent = _urgent_ids(session, ids)
-    apply_states = _apply_states(session, [job.id for job in jobs if job.status == JobStatus.APPLY])
+    apply_states = _apply_states(
+        session, [job for job in jobs if job.status == JobStatus.APPLY], today=today
+    )
     rows = tuple(
         InboxRow(
             id=job.id,
@@ -598,14 +601,32 @@ def load_today(session: Session, *, today: date) -> TodayCounts:
     )
 
 
-def _applying_ids(session: Session) -> set[int]:
-    """지원 중인 공고: 지원 결정(APPLY)을 했고, 지원 기록이 없거나 결과가 아직 안 났다."""
+def _applying_ids(session: Session, today: date) -> set[int]:
+    """지원 중인 공고: 지원 결정(APPLY)을 했고, 지원 기록이 없거나 결과가 아직 안 났다.
+
+    마감일이 지난 공고는 "끝남"이다(ADR-164). 사용자: "마감 지난건 지원중에 있으면 안되지 마감
+    지난건 끝남으로 보내". 제출 전이면 더 지원할 수 없고, 제출됨(결과 대기)이면 마감 뒤에는 결과를
+    기다리는 일만 남는다. 미팅은 마감 뒤에도 계약으로 이어지는 진행 중인 일이라 지원 중에 둔다."""
     rows = session.execute(
-        select(Job.id, Application.result)
+        select(Job.id, Job.deadline, Application.result)
         .outerjoin(Application, Application.job_id == Job.id)
         .where(Job.status == JobStatus.APPLY, Job.hidden_at.is_(None))
     ).all()
-    return {job_id for job_id, result in rows if result is None or result in OPEN_RESULTS}
+    return {
+        job_id
+        for job_id, deadline, result in rows
+        if (result is None or result in OPEN_RESULTS)
+        and (result == MEETING or not is_past_deadline(deadline, today))
+    }
+
+
+MEETING = "meeting"
+
+
+def is_past_deadline(deadline: date | None, today: date) -> bool:
+    """마감일이 오늘보다 앞이다(마감일 당일은 아직 열려 있다). 마감일을 모르면 지나지 않은 것으로
+    본다: 모르는 날짜로 끝났다고 하지 않는다."""
+    return deadline is not None and deadline < today
 
 
 APPLY_STATE_LABELS: Mapping[str, str] = {
@@ -617,10 +638,13 @@ APPLY_STATE_LABELS: Mapping[str, str] = {
 }
 
 
-def _apply_states(session: Session, job_ids: Sequence[int]) -> dict[int, str]:
-    """APPLY 공고의 지원 상태 글. 기록이 있으면 결과, 없으면 마지막 자동 지원이 실패였는지."""
-    if not job_ids:
+def _apply_states(session: Session, jobs: Sequence[Job], *, today: date) -> dict[int, str]:
+    """APPLY 공고의 지원 상태 글. 기록이 있으면 결과, 없으면 마지막 자동 지원이 실패였는지.
+    제출 기록 없이 마감이 지났으면 "마감 · 제출 안 함"이다(ADR-164)."""
+    if not jobs:
         return {}
+    job_ids = [job.id for job in jobs]
+    past = {job.id for job in jobs if is_past_deadline(job.deadline, today)}
     results = dict(
         session.execute(
             select(Application.job_id, Application.result).where(Application.job_id.in_(job_ids))
@@ -637,6 +661,8 @@ def _apply_states(session: Session, job_ids: Sequence[int]) -> dict[int, str]:
     for job_id in job_ids:
         if job_id in results:
             states[job_id] = APPLY_STATE_LABELS.get(results[job_id], results[job_id])
+        elif job_id in past:
+            states[job_id] = "마감 · 제출 안 함"
         elif last_attempt.get(job_id, {}).get("outcome") in FAILED_ATTEMPTS:
             states[job_id] = "지원 실패"
         else:

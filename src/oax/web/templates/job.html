@@ -241,7 +241,11 @@
       <label class="field">메모 <textarea name="memo" rows="2">{{ application.memo or '' }}</textarea></label>
     </form>
     {% else %}
+    {# 마감이 지난 공고(ADR-164): 사이트가 더 받지 않으니 자동 지원 · 금액 고치기를 두지 않는다.
+       사이트에서 이미 지원했다면 그 기록만 남긴다. #}
+    {% set past_deadline = job.deadline is not none and job.deadline < today %}
     <div class="stack">
+      {% if past_deadline %}<p class="notice">마감({{ job.deadline.isoformat() }})이 지나 지원할 수 없다. 결재함 "끝남"에 있다. 사이트에서 이미 지원했다면 아래에서 기록한다.</p>{% endif %}
       {% if applying %}<p class="notice">자동 지원 진행 중{% if apply_mode == 'manual' %} — 열린 브라우저 창에서 제출 버튼을 누른다{% endif %}. 끝나면 새로고침한다.</p>{% endif %}
       {% if apply_note %}<p class="notice warn">{{ apply_note }}</p>{% endif %}
       {% if last_attempt and last_attempt.outcome in ['failed', 'not_submitted'] %}
@@ -249,7 +253,7 @@
       {% endif %}
       {# 결정 뒤 금액 · 기간 고치기(ADR-162): 금액 없이 결정돼 자동 지원이 실패해도 여기서 고쳐 다시 한다.
          결정(상태)은 그대로고, 고친 값은 기록에 남아 자동 지원이 쓴다. #}
-      {% if apply_enabled and not applying and job.status == 'APPLY' %}
+      {% if apply_enabled and not applying and job.status == 'APPLY' and not past_deadline %}
       <form class="form bid-fix" method="post" action="/jobs/{{ job.id }}/bid">
         <input type="hidden" name="version" value="{{ job.version }}">
         <div class="two-fields">
@@ -260,7 +264,7 @@
       </form>
       {% endif %}
       <div class="button-row">
-        {% if apply_enabled and not applying %}
+        {% if apply_enabled and not applying and not past_deadline %}
         <form class="button-row" method="post" action="/jobs/{{ job.id }}/auto-apply">
           {% if last_attempt and last_attempt.outcome == 'failed' and last_attempt.submit_clicked %}
           <label class="check"><input type="checkbox" name="confirmed_not_submitted" value="true"> 사이트에서 지원 안 됨 확인</label>

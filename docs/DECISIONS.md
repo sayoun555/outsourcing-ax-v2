@@ -4982,6 +4982,8 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **확인**: `tests/test_web_actions.py`의 금액 거부 · 자동 지원 꺼짐 · 고쳐 다시 · 두 값 필요 · 결정 전 거부 시험. 전체 1,944개 통과. 운영 공고 61 · 66은 배포 뒤 이 폼으로 다시 한다.
 
+**추가 확인(2026-12-05)**: 사용자 "위시켓에 금액 협의인곳 무조건 금액 넣어야 지원하도록 되어 있는거야?" → 공고 61(공고 금액 "협의 후 결정")의 위시켓 지원 폼을 저장된 쿠키로 열어만 봤다(입력 · 제출 없음). 칸 제목이 "지원 금액 *" · "지원 기간 *" · "지원 내용 *" · "관련 포트폴리오 *"였다. 협의 공고도 지원 금액이 필수라, 결정 때 금액을 요구하는 이 규칙이 사이트와 맞다.
+
 **고칠 곳**: `src/oax/application/decisions.py`(`decide(requires_bid)` · `change_bid` · `_check_bid` · `BID_CHANGE_ACTION`), `src/oax/application/applications.py`(`apply_choice`), `src/oax/web/action_routes.py`(`decision` · `bid`), `src/oax/web/inbox_routes.py`(`current_bid`), `src/oax/web/templates/job.html`(지원 기록 칸), `docs/workflows/approve-and-apply.md`
 
 ### ADR-163 제안서 · 질문 답은 자동 저장하고, 지원 · 초안 단추는 저장 안 된 수정을 먼저 저장한 뒤 보낸다 — 2026-12-05 확정 (ADR-070 보완)
@@ -5013,3 +5015,36 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_web_actions.py::test_autosave_returns_the_new_version_without_leaving_the_page`(JSON version, 낡은 version은 409 JSON). 로컬 브라우저: 고침 → 2.8초 뒤 "자동 저장됨", 두 폼 version 2 → 다시 고치고 곧바로 "지원" → 먼저 저장(version 3) 뒤 결정 APPLY, 알림 창 없음.
 
 **고칠 곳**: `src/oax/web/static/forms.js`, `src/oax/web/action_routes.py`(`proposal` JSON 응답), `src/oax/web/templates/job.html`(자동 저장 표시), `docs/workflows/approve-and-apply.md`
+
+### ADR-164 마감일이 지난 지원 공고는 결재함 "끝남"에 두고(미팅 제외), 자동 지원 · 금액 고치기를 두지 않는다 — 2026-12-05 확정 (ADR-118 보완)
+
+**배경**
+- 사용자(2026-12-05): "마감 지난건 지원중에 있으면 안되지 마감 지난건 끝남으로 보내".
+- "지원 중" 탭은 "지원 결정(APPLY) + 제출 기록 없음 또는 결과가 제출됨 · 미팅"이었다(ADR-118). 마감일은 보지 않았다.
+- APPLY는 끝난 상태라 마감 처리(OVER)로 옮겨 가지 않는다(D14). 그래서 마감이 지나도 "지원 중"에 남았다.
+
+**결정**
+1. 마감일이 오늘보다 앞인 APPLY 공고는 "끝남"에 둔다. 마감일 당일은 아직 "지원 중"이다.
+2. 결과가 "미팅"인 공고는 마감이 지나도 "지원 중"에 둔다.
+3. 마감일을 모르는 공고는 지나지 않은 것으로 본다.
+4. 제출 기록 없이 마감이 지난 공고의 상태 글은 "마감 · 제출 안 함"이다. 공고 화면에는 "마감이 지나 지원할 수 없다"를 보이고, 자동 지원 · 금액 고치기 폼을 두지 않는다. "사이트에서 직접 지원했음" 기록은 남긴다.
+5. 공고 상태(APPLY)는 바꾸지 않는다. 결재함 분류만 바뀐다.
+
+**누가**: 사람 결정(마감 지난 것은 끝남). 미팅 예외 · 당일 처리 · 날짜 모름 처리는 에이전트 결정.
+
+**이유**
+- 마감이 지나면 제출 전 공고는 더 지원할 수 없고, 제출한 공고는 결과를 기다리는 일만 남는다. "지원 중"은 사람이 손댈 일이 있는 공고를 모으는 칸이다.
+- 미팅은 마감 뒤에 잡히고 계약으로 이어지는 진행 중인 일이다. 끝남에 섞이면 놓친다.
+- 상태를 바꾸지 않는 이유: 끝난 상태(APPLY)의 뜻과 지원 이력 · 결과 동기화(ADR-132)가 그대로 돈다. 결과가 나중에 오면 끝남 안에서 결과 글이 바뀐다.
+- 날짜를 모르면 끝났다고 하지 않는다(모르는 값을 지어내지 않는다).
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 미팅까지 모두 끝남 | 마감 뒤 진행 중인 미팅을 놓친다 |
+| 상태를 OVER로 옮기기 | 끝난 상태끼리 옮기는 전이가 생겨 D14가 바뀐다. 지원했다는 사실이 상태에서 사라진다 |
+| 마감일 당일도 끝남 | 당일까지는 사이트가 받는다 |
+
+**확인**: `tests/test_web_inbox.py::test_applications_past_the_deadline_move_to_done_except_meetings`. 지원 중 3(당일 마감 · 미팅 · 마감 전), 끝남 2. 상태 글 "마감 · 제출 안 함". 자동 지원을 켠 상태에서 마감 지난 공고 화면에는 자동 지원 · 금액 폼이 없고, 당일 마감 공고에는 있다. 전체 시험 통과.
+
+**고칠 곳**: `src/oax/application/inbox.py`(`_applying_ids(today)` · `is_past_deadline` · `_apply_states`), `src/oax/web/templates/job.html`(지원 기록 칸), `tests/test_web_inbox.py`, `docs/workflows/approve-and-apply.md`
