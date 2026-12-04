@@ -31,7 +31,7 @@ sequenceDiagram
      - 고른 포트폴리오에만 묶인 경험은 공고 요구에 안 걸려도 근거 앞쪽에 넣는다. `portfolio_choice.py:own_fact_ids`
      - 고르지 않은 포트폴리오에만 묶인 경험은 근거에서 빼고, 인용하면 거부해 다시 쓴다. `portfolio_choice.py:facts_within`
      - 공통 기술 · 회사 사실 · 늘 넣는 사실은 둔다.
-   - 초안은 코드 검사(말투 · 첫 문단 · 사이트 제작 플랫폼 · 공고가 말할 때만 쓰는 이름[Supabase])에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다. `application/proposal.py:_draft`, `domain/cited_text.py:asked_only_issues`(ADR-159)
+   - 초안은 코드 검사(말투 · 첫 문단 · 사이트 제작 플랫폼 · 공고가 말할 때만 쓰는 이름[Supabase] · 템플릿 목록 꼴[ADR-161])에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다. `application/proposal.py:_draft`, `domain/cited_text.py:asked_only_issues`(ADR-159)
 6. 처리 단계 → 제안서를 저장한다. 결과: 포트폴리오마다 `by=person`이 붙고, 화면 위 알림(종)이 온다.
 
 ## 갈림길

@@ -4920,3 +4920,35 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_portfolio_choice.py::test_facts_tied_only_to_unchosen_portfolios_are_left_out` · `test_own_facts_of_the_chosen_portfolios_come_in_their_order`, `tests/test_pipeline.py::test_a_person_choice_keeps_unchosen_projects_out_of_the_draft`(고른 디자인 포트폴리오의 brand-ui가 공고 요구와 상관없이 근거 맨 앞, 예약 API는 없음). 운영은 배포 뒤 사람이 고른 새 초안에서 "고른 것 밖 사실"을 다시 센다.
 
 **고칠 곳**: `src/oax/application/portfolio_choice.py`(`facts_within` · `own_fact_ids`), `src/oax/application/proposal.py`(`gather_evidence(preferred=…)`), `src/oax/application/pipeline_steps.py`(`_draft_work`), 시험 2개, `docs/workflows/draft-with-portfolios.md`
+
+### ADR-161 제안서 꾸밈(목록 · 핵심 먼저 · 기술 스택 목록)은 템플릿이 정하고, 말투 본보기는 존댓말 어미 · 문장 길이만 — 2026-12-04 확정 (ADR-122 · ADR-150 보완)
+
+**배경**
+- 사용자(2026-12-04): "학원별 QR 여기 초안 만들어 놨거든? 이젠 아에 템플릿을 안보는거야?". 공고 56의 제안서 80이 거의 줄글이었다. 템플릿 `기본`은 "- 라벨: 설명" 목록 · 기술 스택 목록 · 핵심 먼저로 쓴다.
+- 지시가 "말투 · 문장 길이 · 문장을 잇는 법은 [참고: 저희가 쓴 제안서]를 본보기로 삼아 그 글처럼 쓴다"였다. 들어간 본보기 3개(사람 수정본 1, 웹에서 고친 AI 초안 2)는 모두 목록 줄이 0이었다. 조사 전체는 `docs/troubleshooting/T23-drafts-ignore-template-style.md`.
+- 사용자에게 두 가지를 물었다.
+  - 꾸밈 기준: 템플릿 우선 / 고친 AI 초안만 본보기에서 빼기 / 본보기 끄기 → "템플릿 우선 (Recommended)"
+  - 기본 템플릿: 기본 그대로 / 새템플릿으로 → "기본 그대로"
+
+**결정**
+1. 지시: 꾸밈은 `[템플릿]`이 정한다. 핵심 먼저, 소제목, 기능 · 구현 방식 · 기술 스택 · 일정 · 유지보수의 "- 라벨: 설명" 목록, 기술 스택은 "- 영역: 기술 / 이유". 본보기는 존댓말 어미 · 문장 길이만 본뜨고, "본보기가 줄글이어도 꾸밈은 템플릿을 따른다".
+2. 코드 검사 `template_style_issues`: 템플릿에 "- 라벨: 설명"(• 포함) 줄이 3개 이상인데 초안은 3개 미만이면 한 번 다시 쓴다.
+3. 기본 템플릿은 `기본` 그대로다. 본보기도 그대로 쓴다.
+
+**누가**: 사람 결정(위 두 답). 검사 기준(라벨 목록 3줄)과 지시 문구는 에이전트 결정.
+
+**이유**
+- 사용자는 ADR-150 때부터 "스타일을 템플릿대로"를 원했다. 본보기가 꾸밈까지 정하면 그 뜻과 어긋난다.
+- 지시로만 주면 본보기 · 다른 규칙에 밀린다. 그래서 코드가 세어 다시 쓰게 한다(ADR-151 · ADR-159와 같은 길).
+- "목록 아무거나"가 아니라 "라벨: 설명" 꼴로 센다. 공고 56 초안은 "1) 2) 3)" 3줄로 통과할 뻔했다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 고친 AI 초안만 본보기에서 빼기 | 사람 본보기도 줄글이라 그대로다(사용자가 고르지 않음) |
+| 본보기 끄기 | 말투가 템플릿 한 편에 쏠려 문구를 빌려 쓴다(ADR-122 전, 사용자가 고르지 않음) |
+| 새템플릿을 기본으로 | 사용자가 "기본 그대로"를 골랐다 |
+
+**확인**: `tests/test_proposal.py::test_a_prose_draft_from_a_list_template_is_rewritten_once`, 지시 문구 시험. 전체 1,937개 통과. 배포 전 미리보기(고친 코드를 컨테이너 /tmp에, 운영 DB 사본, 실제 모델, 저장 안 함): 공고 56 초안의 "- 라벨: 설명" 줄 15개, 기술 스택 "- 프론트엔드: Next.js / …" 꼴.
+
+**고칠 곳**: `src/oax/application/proposal.py`(SYSTEM_PROMPT · `template_style_issues` · `_draft`), `tests/test_proposal.py`, `docs/knowhow.md` 2절, `docs/workflows/draft-with-portfolios.md`

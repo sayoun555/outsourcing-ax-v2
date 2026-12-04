@@ -240,7 +240,9 @@ def test_the_prompt_lists_the_request_outline_and_uses_the_template_for_style() 
     assert "[의뢰인 요청]\nR1: 수행 경험\nR2: 진행 방식" in user_input
     system = adapter.requests[0].system_prompt
     assert "[제안서 구성]은 첫 인사 뒤에 의뢰인 요청을 공고에 나온 차례대로" in system
-    assert "[템플릿]은 말투 · 꾸밈의 본보기다" in system and "템플릿 구성" not in system
+    assert "[템플릿]은 꾸밈의 기준이다" in system and "템플릿 구성" not in system
+    # 말투 본보기는 어미 · 길이만이다. 꾸밈(목록 · 핵심 먼저)은 템플릿이 정한다(ADR-161).
+    assert "본보기가 줄글이어도 꾸밈(목록 · 핵심 먼저)은 [템플릿]을 따른다" in system
 
 
 def outlined(**headings: str) -> dict[str, Any]:
@@ -650,6 +652,35 @@ def test_supabase_is_named_only_when_the_client_names_it() -> None:
     assert asked_only_issues((heading,), "병원 예약 웹을 만든다") != ()  # 소제목 · 한글 표기도
     assert asked_only_issues((claim,), "백엔드는 supabase를 씁니다") == ()  # 공고가 말하면 괜찮다
     assert "Supabase는 공고나 질문이 Supabase를 말할 때만 쓴다" in SYSTEM_PROMPT
+
+
+def test_a_prose_draft_from_a_list_template_is_rewritten_once() -> None:
+    """사용자(2026-12-04): "학원별 QR 여기 초안 만들어 놨거든? 이젠 아에 템플릿을 안보는거야?"
+    (ADR-161). 템플릿이 '- 라벨: 설명' 목록으로 쓰는데 초안이 줄글이면 한 번 다시 쓰게 한다."""
+    from oax.application.proposal import template_style_issues
+    from oax.domain.cited_text import CitedSentence, SentenceKind
+
+    list_template = (
+        "핵심 제안: 예약 웹을 만듭니다.\n"
+        "- **Frontend:** **Next.js** / 반응형\n"
+        "- **Backend:** Spring Boot / 안정성\n"
+        "• 구현 전략: 모듈로 나눕니다.\n"
+    )
+    prose = [CitedSentence("화면은 Next.js로 만들겠습니다.", SentenceKind.GENERAL)] * 4
+    labeled = [
+        CitedSentence(f"- {label}: 설명합니다.", SentenceKind.GENERAL)
+        for label in ("화면", "서버", "일정")
+    ]
+
+    (issue,) = template_style_issues(prose, list_template)
+    assert "'- 라벨: 설명' 꼴 목록이 0줄뿐이다" in issue
+    assert template_style_issues([*prose, *labeled], list_template) == ()
+    assert template_style_issues(prose, "안녕하세요.\n줄글로만 쓴 템플릿입니다.") == ()
+
+    adapter = FakeLlmAdapter([GOOD, GOOD])
+    draft_proposal(adapter, replace(INPUT, template=ProposalTemplate("목록", list_template)), FACTS)
+    assert len(adapter.requests) == 2  # GOOD에는 목록이 없어 한 번 다시 쓴다
+    assert "'- 라벨: 설명' 꼴 목록이 0줄뿐이다" in adapter.requests[1].user_input
 
 
 def test_quoted_policy_sentences_are_whole_polite_sentences() -> None:

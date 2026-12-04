@@ -12,3 +12,4 @@
 | T20 | 포트폴리오 체크를 풀어도 AI 추천으로 초안이 나옴 — 제안서 칸 위 "초안 다시 만들기"가 체크박스를 보내지 않음 | [T20-redraft-ignored-unchecked-portfolios.md](T20-redraft-ignored-unchecked-portfolios.md) |
 | T21 | Jenkins #14가 프리모아 "사람이 제출" 시험 하나로 실패 — 가짜 사람이 0.7초 고정 시간에 눌러 느린 실행에서 순서가 뒤집힘 | [T21-flaky-manual-submit-test.md](T21-flaky-manual-submit-test.md) |
 | T22 | 고른 포트폴리오로 초안을 만들어도 고르지 않은 프로젝트(출가씨앗 등) 경험이 본문에 들어감 — 근거 사실이 고른 포트폴리오를 보지 않음 | [T22-draft-cites-unchosen-portfolios.md](T22-draft-cites-unchosen-portfolios.md) |
+| T23 | 초안이 템플릿의 꾸밈(목록 · 핵심 먼저)을 따르지 않고 줄글로 나옴 — 줄글 말투 본보기 3개가 템플릿보다 앞섬 | [T23-drafts-ignore-template-style.md](T23-drafts-ignore-template-style.md) |
