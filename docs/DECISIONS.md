@@ -5048,3 +5048,32 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_web_inbox.py::test_applications_past_the_deadline_move_to_done_except_meetings`. 지원 중 3(당일 마감 · 미팅 · 마감 전), 끝남 2. 상태 글 "마감 · 제출 안 함". 자동 지원을 켠 상태에서 마감 지난 공고 화면에는 자동 지원 · 금액 폼이 없고, 당일 마감 공고에는 있다. 전체 시험 통과.
 
 **고칠 곳**: `src/oax/application/inbox.py`(`_applying_ids(today)` · `is_past_deadline` · `_apply_states`), `src/oax/web/templates/job.html`(지원 기록 칸), `tests/test_web_inbox.py`, `docs/workflows/approve-and-apply.md`
+
+### ADR-165 자동 지원의 제출 뒤 확인도 로그인이 풀린 화면이면 한 번 다시 로그인하고 본다 — 2026-12-05 확정 (ADR-115 · ADR-117 보완)
+
+**배경**
+- 사용자(2026-12-05): "두번 지원 실패떴어 확인해봐" → "내 위시켓 지원내역 보니 지원 됐는디".
+- 운영: 공고 48 · 66이 제출 버튼을 누른 뒤 "제출 뒤 지원 주소를 다시 열었는데 지원 표시가 없다"로 실패를 남겼다. 실패 화면 두 장 모두 로그인 안 된 새 상세(project.wishket.com)였다.
+- 지원 시작은 `open_logged_in`(로그인 풀리면 한 번 다시 로그인, ADR-115)으로 열지만, 제출 뒤 확인(`_confirmed`)은 주소를 그냥 열었다. 조사 전체는 `docs/troubleshooting/T25-false-apply-failure-logged-out-detail.md`.
+
+**결정**
+1. 제출 뒤 확인도 `open_logged_in`으로 연다. 로그인 안 된 화면이면 한 번 다시 로그인하고 "프로젝트 지원 완료"를 본다.
+2. 다시 로그인이 실패하면 확인 못 함으로 두고 예전처럼 "누른 뒤 실패"로 남긴다(사람이 사이트에서 확인).
+3. 이미 잘못 남은 공고 48 · 66은 "사이트에서 직접 지원했음"으로 기록한다(사람 작업).
+
+**누가**: 에이전트 결정(버그 수정). 사람이 사이트에서 제출을 확인해 줬다.
+
+**이유**
+- 로그인 처리를 여는 길마다 따로 두면 빠지는 길이 생긴다. 이미 있는 `open_logged_in`을 확인 단계도 쓰게 했다.
+- 한 실행에서 다시 로그인은 한 번뿐이라 계정 잠김 위험이 늘지 않는다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 새 상세로 돌려보내지면 제출로 보기 | 마감 · 자격 미달도 상세로 돌려보낸다 |
+| 확인 못 함을 제출로 기록 | 두 번 지원 막기(ADR-072)가 무너진다 |
+| 결과 확인(지원 내역)으로 나중에 맞추기 | 지금 읽는 화면에 "지원 중" 목록이 없다. 범위가 크다 |
+
+**확인**: `tests/test_apply_wishket.py::test_a_logged_out_detail_after_submitting_is_checked_again_after_logging_in`(다시 로그인 1번 → SUBMITTED). 확인 쪽을 예전 코드로 돌리면 운영과 같은 글로 실패한다.
+
+**고칠 곳**: `src/oax/infrastructure/appliers/wishket.py`(`_confirmed`), `tests/test_apply_wishket.py`, `docs/workflows/approve-and-apply.md`

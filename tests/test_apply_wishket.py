@@ -66,22 +66,39 @@ const human = setInterval(() => {
 </script></body>"""
 
 
+LOGGED_OUT_DETAIL = (
+    "<html><body><a class='btn-login'>로그인</a><button>프로젝트 지원하기</button>"
+    "<p>로그인하고 핵심 과업을 확인하세요.</p></body></html>"
+)
+"""2026-12-05 실패 화면(공고 48 · 66)처럼 로그인 표시가 없는 새 상세."""
+LOGIN_FORM = (
+    "<html><body><form method='post' action='/login'><input name='emailOrId'>"
+    "<input name='password' type='password'><button type='submit'>로그인</button></form>"
+    "</body></html>"
+)
+
+
 class _FakeWishket(BaseHTTPRequestHandler):
     posts: list[tuple[str, dict[str, list[str]]]] = []
     submitted: set[str] = set()
     """제출을 받은 공고 번호. 그 뒤 지원 주소를 열면 "제안서 수정" 화면이 나온다."""
+    logins = 0
     human_submits = False
 
     def log_message(self, format: str, *args: object) -> None:
         return
 
-    def _send(self, status: int, body: str = "", location: str | None = None) -> None:
+    def _send(
+        self, status: int, body: str = "", location: str | None = None, cookie: str | None = None
+    ) -> None:
         payload = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         if location:
             self.send_header("Location", location)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -96,6 +113,16 @@ class _FakeWishket(BaseHTTPRequestHandler):
         number = path.split("/")[2] if path.startswith("/project/") else ""
         if path == "/":
             self._send(200, '<html><body><img class="user-email"></body></html>')
+        elif path == "/project/11/proposal/apply/" and "11" in type(self).submitted:
+            # 2026-12-05 운영: 제출 뒤 다시 연 화면(새 상세)이 로그인 안 된 화면이다. 새로
+            # 로그인해야(쿠키 fresh) "프로젝트 지원 완료"가 보인다(ADR-165).
+            if "fresh=1" in (self.headers.get("Cookie") or ""):
+                applied = (FIXTURES / "applied_page_project.html").read_text(encoding="utf-8")
+                self._send(200, applied)
+            else:
+                self._send(200, LOGGED_OUT_DETAIL)
+        elif path == "/login":
+            self._send(200, LOGIN_FORM)
         elif path.endswith("/proposal/apply/") and number in type(self).submitted:
             applied = "applied_page_project.html" if number == "10" else "applied_page.html"
             self._send(200, (FIXTURES / applied).read_text(encoding="utf-8"))
@@ -122,6 +149,7 @@ class _FakeWishket(BaseHTTPRequestHandler):
             "/project/4/proposal/apply/",
             "/project/6/proposal/apply/",
             "/project/10/proposal/apply/",
+            "/project/11/proposal/apply/",
         ):
             self._send(200, self._apply_page())
         elif path == "/project/2/proposal/apply/":
@@ -136,6 +164,10 @@ class _FakeWishket(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         form = parse_qs(self.rfile.read(length).decode("utf-8"))
+        if self.path == "/login":
+            type(self).logins += 1
+            self._send(303, location="/", cookie="fresh=1; Path=/")
+            return
         type(self).posts.append((self.path, form))
         if self.path.startswith("/project/4/"):
             error = '<p class="form-error">필수 항목을 입력해 주세요</p></body>'
@@ -152,6 +184,7 @@ def site() -> Iterator[str]:
     _FakeWishket.posts = []
     _FakeWishket.submitted = set()
     _FakeWishket.human_submits = False
+    _FakeWishket.logins = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeWishket)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -818,6 +851,28 @@ def test_the_new_applied_button_confirms_the_submission(
     outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
 
     assert outcome.kind is OutcomeKind.SUBMITTED
+    assert application_of(engine, job_id) is not None
+
+
+def test_a_logged_out_detail_after_submitting_is_checked_again_after_logging_in(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """2026-12-05 공고 48 · 66: 제출은 됐는데 다시 연 새 상세가 로그인 안 된 화면이라 "지원 표시가
+    없다"로 실패를 남겼다(사용자가 위시켓 지원 내역에서 확인: "지원 됐는디"). 이제 확인하는
+    쪽도 한 번 다시 로그인하고 본다(ADR-165)."""
+    from oax.infrastructure.collectors.browser import SiteCredentials
+
+    job_id = approved_job(engine, f"{site}/project/11/")
+    urls = WishketUrls(home=f"{site}/", project_list=f"{site}/project/", login=f"{site}/login")
+    with BrowserSession(tmp_path / "cookies.json") as session:
+        pages = WishketPages(session, SiteCredentials("partner@example.com", "pw"), urls)
+        applier = WishketApplier(session, pages, tmp_path / "shots", 1_500)
+        outcome = run_auto_apply(
+            engine, job_id, applier, enabled=True, mode="auto", catalog=CATALOG, now=NOW
+        )
+
+    assert outcome.kind is OutcomeKind.SUBMITTED
+    assert _FakeWishket.logins == 1  # 확인하는 쪽에서 한 번 다시 로그인했다
     assert application_of(engine, job_id) is not None
 
 

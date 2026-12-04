@@ -26,7 +26,7 @@ flowchart TD
 3. 사람 → "지원"을 누른다. 결과: 저장 안 된 수정이 있으면 먼저 저장하고 보낸다. `forms.js`
 4. 웹 → 결정을 기록한다. 결과: 자동 지원이 켜진 사이트면 금액 · 기간이 있어야 받는다(ADR-162). `application/decisions.py:decide`
 5. 웹 → 자동 지원을 시작한다. 결과: 결정(또는 그 뒤 고친 값)의 금액 · 기간 · 제안서 · 포트폴리오로 폼을 채운다. `web/apply_routes.py:start_auto_apply`, `application/applications.py:apply_choice`
-6. 자동 지원 → 제출되면 지원 이력을 남긴다. `application/applications.py:record_submission`
+6. 자동 지원 → 제출 뒤 지원 주소를 다시 열어 "프로젝트 지원 완료"를 보고, 보이면 지원 이력을 남긴다. 확인 화면이 로그인 안 된 화면이면 한 번 다시 로그인하고 본다(ADR-165). `infrastructure/appliers/wishket.py:_confirmed`, `application/applications.py:record_submission`
 7. 사람 → 실패하면 "지원 기록" 칸에서 금액 · 기간을 고쳐 "금액 · 기간 고쳐 다시 자동 지원"을 누른다. 결과: `BID_CHANGE` 기록, 자동 지원 다시 시작. `decisions.py:change_bid`, `action_routes.py:bid`
 
 ## 갈림길

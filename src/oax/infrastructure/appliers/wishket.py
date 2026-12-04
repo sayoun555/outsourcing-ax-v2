@@ -104,11 +104,16 @@ class WishketApplier:
         return outcome
 
     def _confirmed(self, form: ApplyForm) -> bool:
-        """지원 주소를 다시 열어 이미 지원 표시가 보이는가."""
+        """지원 주소를 다시 열어 이미 지원 표시가 보이는가. 로그인이 풀린 화면이면 한 번 다시
+        로그인하고 본다(ADR-165, `open_logged_in`).
+
+        2026-12-05 공고 48 · 66: 제출은 됐는데(위시켓 지원 내역에 있음) 다시 연 지원 주소가 새
+        상세(project.wishket.com)로 가고, 그 화면이 로그인 안 된 화면이라 "프로젝트 지원 완료"
+        단추가 없었다. 예전에는 여기서 주소를 그냥 열어 "지원 표시가 없다"로 실패로 남겼다."""
         try:
-            page = self.session.goto(form.job_url.rstrip("/") + APPLY_PATH)
+            page = self.pages.open_logged_in(form.job_url.rstrip("/") + APPLY_PATH)
             return _shows_applied(page, wait_ms=_APPLIED_WAIT_MS)
-        except (PageFetchError, PlaywrightError):
+        except (CollectError, PageFetchError, PlaywrightError):
             return False
 
 
