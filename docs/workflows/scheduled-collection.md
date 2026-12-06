@@ -28,11 +28,12 @@ flowchart TD
 4. 수집기 → 목록을 넘긴다. 결과: 걸러지는 칸(월 단위 · 기간제 · 상주 · 전용 · 마감 · 지원 완료)과 이미 있는 칸은 세기만 한다. 나머지가 상세를 열 후보다. `infrastructure/collectors/base.py:collect`, `_candidates`
    - 전부 쓸기의 최신순 판은 모집 마감 구역까지 넘긴다(최종 지원자 수, ADR-154).
    - 30일 넘은 **마감** 칸에서 멈춘다. 30일 넘은 모집 중 칸은 상세만 열지 않고 넘긴다(ADR-157).
-   - 마감 임박순 판은 마감 20칸이 이어지면 멈춘다. `application/collect.py:sweep_and_store`
+   - 마감 임박순 판은 마감 칸이 20개 이어지면 멈춘다. 마감된 월 단위 · 기간제도 마감으로 센다(ADR-166). `application/collect.py:sweep_and_store`, `_closed_streak`
 5. 수집기 → 후보의 상세 · 지원 폼을 읽는다. 결과: 제목 · 본문 · 금액 · 기간 · 질문이 나온다. `base.py:_read_listing`
 6. 애플리케이션 → 공고를 넣는다. 결과: `jobs`에 새 공고가 들어가 결재함 처리(요약 · 초안)를 기다린다. `application/collect.py:store_collected`, `application/intake.py:register_collected`
 7. 애플리케이션 → 본 칸을 모두 시장 원장에 넣거나 고친다. 결과: 공고마다 한 행이다. 금액 · 분야 · 기술 · 모집 마감 때 지원자 수가 남는다. `application/market.py:record_seen`
 8. 애플리케이션 → 실행 기록 한 줄을 남기고 알림을 보낸다. 결과: `collect_runs` 기록, 새 공고 알림. `application/collect.py:_record_run`, `application/outbound.py:after_collection`
+   - 결과 줄 끝에 "사이트 최신 등록 12-04(금)"처럼 본 공고 가운데 가장 늦은 등록일을 붙인다. 새 공고 0건일 때 주말 등으로 사이트에 새 공고가 없었는지 가른다(ADR-166). `application/schedule_tasks.py:describe_collect`
 
 ## 갈림길
 

@@ -1099,6 +1099,29 @@ def test_a_long_run_of_closed_listings_ends_the_list(engine: Engine) -> None:
     assert report.skipped["closed"] == 3 + CLOSED_STREAK_TO_STOP - 1
 
 
+def test_closed_monthly_listings_count_toward_the_closed_run(engine: Engine) -> None:
+    """2026-12-06 운영: 마감 임박순 판이 60쪽 상한까지 넘겼다. 마감된 월 단위 칸은 거를 이유가
+    "월 단위"라 "마감 20칸 연속"을 끊었다(ADR-166). 마감 표시(recruitment_closed)로 센다."""
+    from oax.application.collect import CLOSED_STREAK_TO_STOP, collect_and_store
+
+    closed = [
+        ListItem(
+            str(n),
+            f"https://www.wishket.com/project/{n}/",
+            f"공고 {n}",
+            SkipReason.MONTHLY if n % 2 else SkipReason.CLOSED,  # 마감된 월 단위가 섞인다
+            recruitment_closed=True,
+        )
+        for n in range(100, 100 + CLOSED_STREAK_TO_STOP)
+    ]
+    items = [pass_item(1), *closed, pass_item(2)]
+    pages = _PassPages(items)
+    report = collect_and_store(engine, _RegistryParser(), pages, today=TODAY, max_per_run=30)
+
+    assert pages.opened == ["https://www.wishket.com/project/1/"]  # 20칸 연속에서 멈춘다
+    assert report.skipped["closed"] + report.skipped["monthly"] == CLOSED_STREAK_TO_STOP - 1
+
+
 # 로그인이 풀린 상세(ADR-115): 첫 화면은 옛 세션으로 로그인돼 보여도 옮긴 상세는 아니다
 
 

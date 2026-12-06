@@ -181,6 +181,20 @@ def test_the_newest_sweep_reads_closed_boxes_up_to_30_days(engine: Engine) -> No
     assert report.skipped["too_old"] == 1  # 상세는 열지 않았다
 
 
+def test_a_quiet_day_says_when_the_site_last_had_a_new_posting(engine: Engine) -> None:
+    """사용자(2026-12-06): "이번에 또 크롤러가 작동 안 했다". 실제로는 돌았고, 위시켓에 주말(12-05 ·
+    06) 새 공고가 없었다(최신 등록 12-04 금). 결과 줄에 사이트의 최신 등록일을 보인다(ADR-166)."""
+    from oax.application.schedule_tasks import describe_collect
+
+    site = FakeSite([item(1, days_ago=2, skip=SkipReason.MONTHLY), item(2, days_ago=5)])
+    collect_at(engine, site, NOW)  # 처음: 2번을 가져온다
+    report = collect_at(engine, site, NOW + timedelta(days=1))  # 다음 날: 새것 없음
+
+    assert report.new_job_ids == ()
+    assert report.newest_posted_on == TODAY - timedelta(days=2)
+    assert describe_collect(report).endswith("사이트 최신 등록 11-24(화)")
+
+
 def test_sweep_that_hits_its_safety_cap_is_partial_and_runs_again(
     engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

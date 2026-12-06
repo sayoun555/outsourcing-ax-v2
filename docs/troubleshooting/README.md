@@ -15,3 +15,4 @@
 | T23 | 초안이 템플릿의 꾸밈(목록 · 핵심 먼저)을 따르지 않고 줄글로 나옴 — 줄글 말투 본보기 3개가 템플릿보다 앞섬 | [T23-drafts-ignore-template-style.md](T23-drafts-ignore-template-style.md) |
 | T24 | 금액 없이 지원 결정 → 자동 지원 실패 → "지원" 상태에 갇힘(되돌릴 길 없음) | [T24-apply-stuck-without-bid.md](T24-apply-stuck-without-bid.md) |
 | T25 | 제출됐는데 "지원 표시가 없다"로 실패 기록 — 제출 뒤 확인 화면(새 상세)이 로그인 안 된 화면, 확인 단계에 다시 로그인이 없었음 | [T25-false-apply-failure-logged-out-detail.md](T25-false-apply-failure-logged-out-detail.md) |
+| T26 | "크롤러가 작동 안 했다" — 주말이라 위시켓에 새 공고가 없었음(최신 12-04 금), 마감 임박순 판은 마감된 월 단위가 "마감 20칸 연속"을 끊어 60쪽 상한까지 넘김 | [T26-weekend-zero-and-deadline-pass-cap.md](T26-weekend-zero-and-deadline-pass-cap.md) |

@@ -117,7 +117,15 @@ def describe_collect(report: CollectReport) -> str:
     )
     if report.mode is not None and report.mode is not CollectMode.MANUAL:
         line += f" · {MODE_LABELS[report.mode]}"
+    if report.newest_posted_on is not None:
+        # 새 공고 0건일 때 사이트에 새 공고가 없던 것인지 보인다(ADR-166, 2026-12-05 · 06 주말).
+        line += f" · 사이트 최신 등록 {posted_label(report.newest_posted_on)}"
     return line
+
+
+def posted_label(day: date) -> str:
+    """ "12-04(금)" 꼴."""
+    return f"{day:%m-%d}({'월화수목금토일'[day.weekday()]})"
 
 
 def check_action(

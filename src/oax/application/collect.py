@@ -16,6 +16,7 @@ from oax.application.intake import is_registered, register_collected
 from oax.application.market import record_seen
 from oax.domain.job import JobKey, Site
 from oax.domain.listing import ListingFailure, SkipReason, read_site_date
+from oax.domain.market import resolve_posted_on
 from oax.infrastructure.collectors.base import (
     DEFAULT_MAX_PER_RUN,
     CollectError,
@@ -45,6 +46,9 @@ class CollectReport:
     failures: tuple[ListingFailure, ...] = ()
     unreadable_list_items: int = 0
     mode: "CollectMode | None" = None
+    newest_posted_on: date | None = None
+    """목록에서 본 공고 가운데 가장 늦게 올라온 날(ADR-166). 새 공고가 0건일 때 사이트에 새 공고가
+    없었던 것인지(주말 등) 수집이 안 돈 것인지 가르는 데 쓴다."""
     """이번 수집의 방식(ADR-097). 끝까지 다 봤는지도 담는다(backfill · backfill_partial)."""
 
 
@@ -191,7 +195,9 @@ def _closed_streak() -> Callable[[ListItem], bool]:
 
     def stop(item: ListItem) -> bool:
         nonlocal streak
-        streak = streak + 1 if item.skip_reason is SkipReason.CLOSED else 0
+        # 마감된 월 단위 · 기간제 칸은 거를 이유가 월 단위라 마감 표시로 본다(ADR-166). 예전에는
+        # 그 칸들이 연속을 끊어, 마감 임박순 판이 60쪽 상한까지 넘겼다(2026-12-06 운영).
+        streak = streak + 1 if is_closed_item(item) else 0
         return streak >= CLOSED_STREAK_TO_STOP
 
     return stop
@@ -287,6 +293,10 @@ def merge_reports(first: CollectReport, second: CollectReport) -> CollectReport:
         skipped=dict(sorted(skipped.items())),
         failures=first.failures + second.failures,
         unreadable_list_items=first.unreadable_list_items + second.unreadable_list_items,
+        newest_posted_on=max(
+            (d for d in (first.newest_posted_on, second.newest_posted_on) if d is not None),
+            default=None,
+        ),
     )
 
 
@@ -308,7 +318,13 @@ def store_collected(
         else:
             already_registered += 1
     record_seen(engine, run.site, run.seen, today=today, seen_at=clock())
+    posted = [
+        day
+        for item in run.seen
+        if (day := resolve_posted_on(item.posted_on, item.posted_days_ago, today)) is not None
+    ]
     return CollectReport(
+        newest_posted_on=max(posted, default=None),
         site=run.site,
         new_job_ids=tuple(new_job_ids),
         already_registered=already_registered,

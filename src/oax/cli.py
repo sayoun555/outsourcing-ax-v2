@@ -439,6 +439,8 @@ def _describe_collect(report: CollectReport) -> str:
     ]
     if report.mode is not None and report.mode is not CollectMode.MANUAL:
         lines.append(f"방식: {MODE_LABELS[report.mode]}")
+    if report.newest_posted_on is not None:
+        lines.append(f"사이트 최신 등록: {report.newest_posted_on.isoformat()}(ADR-166)")
     if report.unreadable_list_items:
         lines.append(f"목록에서 주소를 못 읽은 칸 {report.unreadable_list_items}개(셀렉터 확인)")
     lines.extend(f"- 실패 {failure.url}: {failure.reason}" for failure in report.failures)

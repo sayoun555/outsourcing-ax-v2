@@ -5077,3 +5077,32 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_apply_wishket.py::test_a_logged_out_detail_after_submitting_is_checked_again_after_logging_in`(다시 로그인 1번 → SUBMITTED). 확인 쪽을 예전 코드로 돌리면 운영과 같은 글로 실패한다.
 
 **고칠 곳**: `src/oax/infrastructure/appliers/wishket.py`(`_confirmed`), `tests/test_apply_wishket.py`, `docs/workflows/approve-and-apply.md`
+
+### ADR-166 마감 임박순 판의 "마감 20칸 연속"은 마감 표시로 세고, 수집 결과에 사이트 최신 등록일을 보인다 — 2026-12-06 확정 (ADR-100 · ADR-154 보완)
+
+**배경**
+- 사용자(2026-12-06): "이번에 또 크롤러가 작동 안 했다".
+- 확인: 12-05 · 06 모두 20:00에 돌았고 새 공고 0건이었다. 위시켓 최신순 첫 칸들이 모두 12-04(금) 등록이었다(주말 12-05 · 06에 새 공고 없음).
+- 12-06 실행은 "전부 쓸기(상한에 닿음)"였다. 최신순 판은 13쪽에서 바르게 멈췄다(같은 코드로 다시 넘겨 확인). 마감 임박순 판의 "마감 20칸 연속"이 거를 이유 `closed`만 세어, 마감된 월 단위 칸(거를 이유 "월 단위")이 연속을 끊었다. 조사 전체는 `docs/troubleshooting/T26-weekend-zero-and-deadline-pass-cap.md`.
+
+**결정**
+1. `_closed_streak`은 `is_closed_item`(마감 표시 또는 거를 이유 `closed`)으로 센다. 최신순 판의 멈춤(ADR-157)과 같은 판정이다.
+2. 수집 결과(스케줄러 로그 · 웹 "지금 수집" 결과 · 명령줄)에 "사이트 최신 등록 MM-DD(요일)"을 붙인다. 본 칸 가운데 가장 늦은 등록일이다.
+3. 새 공고 0건을 경고로 다루지 않는다.
+
+**누가**: 에이전트 결정(문제 확인 · 고침). 사람이 "작동 안 했다"를 알렸다.
+
+**이유**
+- 마감 판정을 한 함수로 모아 두 판이 어긋나지 않게 한다(ADR-154에서 마감 여부를 거를 이유와 나눴는데 이 조건만 남아 있었다).
+- 0건이 "사이트에 없음"인지 "수집 안 됨"인지 사람이 바로 가를 수 있어야 한다. 등록일에 요일을 붙이면 주말이 보인다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 연속 기준을 크게 | 끊기는 까닭은 그대로다 |
+| 주말 수집 건너뛰기 | 주말 공고 여부 확인 안 됨, 원장의 마감 갱신이 멈춘다 |
+| 0건 알림 | 주말마다 소음이 된다 |
+
+**확인**: `tests/test_collect_wishket.py::test_closed_monthly_listings_count_toward_the_closed_run`(예전 코드로는 실패), `tests/test_collect_modes.py::test_a_quiet_day_says_when_the_site_last_had_a_new_posting`. 전체 시험 통과.
+
+**고칠 곳**: `src/oax/application/collect.py`(`_closed_streak` · `CollectReport.newest_posted_on` · `store_collected` · `merge_reports`), `src/oax/application/schedule_tasks.py`(`describe_collect` · `posted_label`), `src/oax/cli.py`(`_describe_collect`), 시험 2개, `docs/workflows/scheduled-collection.md`
