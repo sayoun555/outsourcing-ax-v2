@@ -5133,3 +5133,42 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_apply_wishket.py::test_a_popup_covering_the_form_is_removed_before_submitting`(창 빼기를 지우면 운영과 같은 TimeoutError로 실패). 운영: 공고 71 지원 폼에서 창을 빼기 전 · 뒤에 단추 자리 요소를 봤다(`DIV.term-modal` → `BUTTON#proposal_review_btn`).
 
 **고칠 곳**: `src/oax/infrastructure/appliers/wishket.py`(`_BLOCKING_POPUPS` · `_remove_popups` · `apply` · `_submit`), `tests/test_apply_wishket.py`, `docs/workflows/approve-and-apply.md`
+
+### ADR-168 관리자 페이지 경험을 갓성비 · Off The Screen(만듦) · 찍고머니(기획 · 디자인)에도 사실로 더한다 — 2026-12-08 확정
+
+**배경**
+- 사용자(2026-12-08): "기본적으로 출가가 관리자 페이지로 계속 잡히는데 갓성비도 그렇고 찍고머니 오프더스크린 싹다 기본이 관리자 페이지가 존재해".
+- 운영 사실 그래프(`data/facts.yaml`, 24개)에서 "관리자"가 들어간 사실은 출가씨앗의 `event-mobile-webapp` 하나였다. 온톨로지는 사실 글에서 개념을 찾는다(`fit._concept_mentions`, 개념 `admin-page`: 관리자 화면 · 관리자 페이지 · 어드민 · 백오피스). 그래서 공고가 관리자 페이지를 요구하면 근거 · 규칙 추천이 출가씨앗 하나로 갔다.
+- 갓성비 포트폴리오 설명에는 이미 "관리자 화면"이 있었지만, 설명은 사실이 아니라 근거로 쓰이지 않는다.
+- 찍고머니 포트폴리오 설명은 "UI/UX 디자인 · 서비스 기획 … 디자인 중심"이라 물었다. 사용자 답: "디자인 · 기획만 했다".
+
+**결정**
+1. `data/portfolio-notes/user-notes.md`에 "## 2026-12-08" 두 줄(14 · 15줄)을 사용자 말 그대로 적는다.
+2. 사실 3개를 더한다(검수함, 출처 14 · 15줄).
+   - `godsungbee-admin-page`: 갓성비 앱과 함께 관리자 페이지를 만들었다(갓성비).
+   - `offthescreen-admin-page`: Off The Screen 앱과 함께 관리자 페이지를 만들었다(Off The Screen).
+   - `jjikgo-money-admin-page`: 찍고머니 서비스의 관리자 페이지를 기획 · 디자인했다(찍고머니).
+3. 포트폴리오 관련 사실에 잇는다: 갓성비 ← `godsungbee-admin-page`, 찍고머니 ← `jjikgo-money-admin-page`. Off The Screen은 포트폴리오가 없어 묶지 않는다(`app-outsourcing-two` · `offthescreen-travel-app`과 같다).
+4. 바꾸기 전 파일은 운영 `data/backup-20261208-admin-facts/`에 둔다.
+5. 같은 날 구체화(사용자: "내 example.com 여기 내 사이트야 오프더스크린 보면 관리자페이지에서 뭘 한지 알수있을거야"): 사이트 사례 글의 관리자 화면 줄을 user-notes 17 · 18줄에 그대로 옮기고, 사실 글을 바꿨다(백업 `data/backup-20261208-admin-facts-2/`).
+   - `offthescreen-admin-page`: Off The Screen 관리자 화면을 만들어 작품 · 촬영지 등록과 수정, AI 자동완성, 공개 여부, 공지사항 · 알림, 문의 내역을 관리하게 했다.
+   - `godsungbee-admin-page`: 갓성비 관리자 화면을 만들어 운영자가 제보 검수, 장소 · 리뷰 · 회원 · 포인트, 배너와 알림 발송을 관리하게 했다.
+   - 찍고머니는 사이트에 사례 글이 없어 그대로 둔다.
+
+**누가**: 사람 결정(관리자 페이지가 세 프로젝트에도 있다, 찍고머니는 디자인 · 기획만). 사실 문장 · 묶음은 에이전트가 사용자 말대로 적었다.
+
+**이유**
+- 사실 그래프에 없는 경험은 근거로 쓰이지 않는다(knowhow 2절 "해 본 사례가 없다가 틀리게 나오면 사실 그래프가 빈 것이다").
+- 사용자가 고른 포트폴리오로 쓸 때(ADR-160) 출가씨앗을 고르지 않으면 관리자 경험을 말할 근거가 없었다.
+- 찍고머니는 한 일(기획 · 디자인)만 적는다. 사실 문장은 제안서에 그대로 인용된다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 포트폴리오 설명만 고치기 | 설명은 근거 경로에 쓰이지 않는다 |
+| 찍고머니도 "만들었다" | 사용자 답과 다르다(과장) |
+| 온톨로지 쪽만 고치기 | 사실이 없으면 개념이 닿을 곳이 없다 |
+
+**확인**: 운영 컨테이너에서 사실 파일을 다시 읽음(27개, 새 3개 검수됨). 요구 "관리자 페이지 개발(주문 · 회원 관리)" → 사실 `event-mobile-webapp` · `godsungbee-admin-page` · `jjikgo-money-admin-page` · `offthescreen-admin-page`, 규칙 추천 찍고머니 · 갓성비 · 출가씨앗(전에는 출가씨앗 하나).
+
+**고칠 곳**: 운영 `data/facts.yaml` · `data/portfolios.yaml` · `data/portfolio-notes/user-notes.md`(저장소 밖, 저장 즉시 반영, knowhow 3절)
