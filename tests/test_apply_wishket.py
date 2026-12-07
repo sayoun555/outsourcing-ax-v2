@@ -66,6 +66,14 @@ const human = setInterval(() => {
 </script></body>"""
 
 
+TERM_POPUP = (
+    '<div class="term-preference-register-modal" style="position:fixed;inset:0;z-index:9999;'
+    'background:rgba(0,0,0,.5)"><div class="term-modal" style="margin:30vh auto;width:300px;'
+    'height:200px;background:#fff">안녕하세요. 담당 매니저 OOO입니다. 희망 근무 시작일을 등록해 '
+    '주시면 … <input name="date_can_get_in" readonly><button class="submit-btn" disabled>희망 근무 '
+    "시작일 등록</button></div></div></body>"
+)
+"""2026-12-07 공고 71처럼 화면 전체를 덮는 위시켓 안내 창(닫는 단추 없음, ADR-167)."""
 LOGGED_OUT_DETAIL = (
     "<html><body><a class='btn-login'>로그인</a><button>프로젝트 지원하기</button>"
     "<p>로그인하고 핵심 과업을 확인하세요.</p></body></html>"
@@ -152,6 +160,8 @@ class _FakeWishket(BaseHTTPRequestHandler):
             "/project/11/proposal/apply/",
         ):
             self._send(200, self._apply_page())
+        elif path == "/project/12/proposal/apply/":
+            self._send(200, self._apply_page().replace("</body>", TERM_POPUP))
         elif path == "/project/2/proposal/apply/":
             self._send(200, (FIXTURES / "applied_page.html").read_text(encoding="utf-8"))
         elif path == "/project/3/proposal/apply/":
@@ -873,6 +883,20 @@ def test_a_logged_out_detail_after_submitting_is_checked_again_after_logging_in(
 
     assert outcome.kind is OutcomeKind.SUBMITTED
     assert _FakeWishket.logins == 1  # 확인하는 쪽에서 한 번 다시 로그인했다
+    assert application_of(engine, job_id) is not None
+
+
+def test_a_popup_covering_the_form_is_removed_before_submitting(
+    engine: Engine, site: str, tmp_path: Path
+) -> None:
+    """사용자(2026-12-07): "지원이 안된다". 공고 71은 "희망 근무 시작일 등록" 안내 창이 화면을 덮어
+    "프로젝트 지원" 단추를 누르지 못했다("제출 버튼을 누르지 못했다(TimeoutError)"). 창을 빼고
+    누른다(ADR-167)."""
+    job_id = approved_job(engine, f"{site}/project/12/")
+
+    outcome = apply_with_browser(engine, site, job_id, tmp_path, mode="auto")
+
+    assert outcome.kind is OutcomeKind.SUBMITTED, outcome.reason
     assert application_of(engine, job_id) is not None
 
 

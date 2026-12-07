@@ -44,6 +44,11 @@ _ALREADY_APPLIED = (
 )
 """이미 지원한 표시. 2026-11-27부터 지원한 공고의 지원 주소는 새 상세(project.wishket.com)로 가고
 단추가 "프로젝트 지원 완료"다. 옛 글만 찾아 제출이 됐는데도 "지원 표시가 없다"로 남겼다(ADR-117)."""
+_BLOCKING_POPUPS = (".term-preference-register-modal",)
+"""지원 폼 위를 덮는 위시켓 안내 창(ADR-167). 2026-12-07 공고 71: "안녕하세요. 담당 매니저 …
+기간제(상주) 프로젝트 희망 근무 시작일을 등록해 주시면 …"이 화면 전체를 덮어 "프로젝트 지원"
+단추 자리에 그 창(`div.term-modal`)이 있었다. 닫는 단추가 없다(단추는 꺼진 "희망 근무 시작일 등록"
+하나). 지원 폼 값과 상관없는 안내라 문서에서 뺀다."""
 _FORM_READY_MS = 10_000
 _MODAL_MS = 5_000
 _LEAVE_AFTER_SUBMIT_MS = 15_000
@@ -87,6 +92,8 @@ class WishketApplier:
             problem = f"폼을 채우지 못했다({type(error).__name__})"
         if problem is not None:
             return failed(page, self.screenshots_dir, label, problem)
+        # 사람이 제출하는 manual 방식도 이 창에 막힌다. 채운 뒤에 뺀다(ADR-167).
+        _remove_popups(page)
         if not submit:
             if not wait_to_leave(page, APPLY_PATH, self.human_wait_ms):
                 return ApplyOutcome(OutcomeKind.NOT_SUBMITTED, "기다리는 동안 제출하지 않았다")
@@ -307,7 +314,14 @@ def _choose_portfolios(page: Page, numbers: tuple[str, ...]) -> str | None:
     return None
 
 
+def _remove_popups(page: Page) -> None:
+    """지원 단추를 가리는 안내 창을 문서에서 뺀다(ADR-167). 창이 없으면 아무것도 하지 않는다."""
+    for selector in _BLOCKING_POPUPS:
+        page.evaluate("s => document.querySelectorAll(s).forEach(e => e.remove())", selector)
+
+
 def _submit(page: Page, screenshots_dir: Path, label: str) -> ApplyOutcome:
+    _remove_popups(page)  # 채우는 사이에 다시 뜬 창도 뺀다
     blocked = _site_blocks_submit(page)
     if blocked is not None:
         return failed(page, screenshots_dir, label, blocked)

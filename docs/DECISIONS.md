@@ -5106,3 +5106,30 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: `tests/test_collect_wishket.py::test_closed_monthly_listings_count_toward_the_closed_run`(예전 코드로는 실패), `tests/test_collect_modes.py::test_a_quiet_day_says_when_the_site_last_had_a_new_posting`. 전체 시험 통과.
 
 **고칠 곳**: `src/oax/application/collect.py`(`_closed_streak` · `CollectReport.newest_posted_on` · `store_collected` · `merge_reports`), `src/oax/application/schedule_tasks.py`(`describe_collect` · `posted_label`), `src/oax/cli.py`(`_describe_collect`), 시험 2개, `docs/workflows/scheduled-collection.md`
+
+### ADR-167 위시켓 지원 폼을 덮는 안내 창("희망 근무 시작일 등록")은 채운 뒤 · 제출 직전에 문서에서 뺀다 — 2026-12-07 확정
+
+**배경**
+- 사용자(2026-12-07): "지원이 안된다". 공고 71이 두 번 "제출 버튼을 누르지 못했다(TimeoutError)"로 실패했다(제출 단추는 누르지 않음).
+- 실패 화면 · 운영 확인: 위시켓의 "희망 근무 시작일 등록" 안내 창(`.term-preference-register-modal`)이 화면 전체를 덮어, "프로젝트 지원" 단추 자리에 창(`div.term-modal`)이 있었다. 닫는 단추가 없다. 창을 빼면 단추가 맨 위에 온다. 조사 전체는 `docs/troubleshooting/T27-apply-blocked-by-term-popup.md`.
+
+**결정**
+1. 지원 폼을 채운 뒤와 제출 직전에 알려진 안내 창(`_BLOCKING_POPUPS`)을 문서에서 뺀다. 자동 · manual 둘 다다.
+2. 새 창이 생기면 선택자를 목록에 더한다.
+
+**누가**: 에이전트 결정(버그 수정).
+
+**이유**
+- 닫는 단추가 없고, 창은 기간제(상주) 추천용 안내라 지원 내용과 상관없다. 빼도 제출 값이 바뀌지 않는다.
+- 희망 근무 시작일을 등록해 창을 없애는 것은 상주 일을 하지 않는 팀(ADR-088)에 거짓 정보다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| Esc · 바깥 누르기 | 닫히는지 확인하지 못했다. 다른 곳을 누를 위험 |
+| 스크립트로 단추 누르기 | 창이 떠 있는 채로 제출해 사이트 상태가 사람 화면과 달라진다 |
+| 희망 근무 시작일 등록 | 상주 일을 하지 않는데 거짓 정보 |
+
+**확인**: `tests/test_apply_wishket.py::test_a_popup_covering_the_form_is_removed_before_submitting`(창 빼기를 지우면 운영과 같은 TimeoutError로 실패). 운영: 공고 71 지원 폼에서 창을 빼기 전 · 뒤에 단추 자리 요소를 봤다(`DIV.term-modal` → `BUTTON#proposal_review_btn`).
+
+**고칠 곳**: `src/oax/infrastructure/appliers/wishket.py`(`_BLOCKING_POPUPS` · `_remove_popups` · `apply` · `_submit`), `tests/test_apply_wishket.py`, `docs/workflows/approve-and-apply.md`
