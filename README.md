@@ -97,6 +97,7 @@ src/oax/
   web/             결재 화면(FastAPI · Jinja2) · 로그인 · n8n 입구(/api)
   eval/            정답셋 · 지표 · LLM 심판 · 평가 실행기
 n8n/               흐름을 만드는 스크립트 · 흐름 JSON · 설치 안내
+docker/            컨테이너 진입점 · 앞단(Caddy) 설정 · claude-discord/(디스코드에서 부르는 Claude Code 이미지)
 tests/             시험(로컬 서버 · 가짜 LLM으로 실제 사이트 · 실제 LLM 없이 돈다)
 ```
 
