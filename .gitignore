@@ -41,3 +41,7 @@ eval/runs/
 .deploy-probe-stop
 # 볼륨으로 옮기기 전 DB(ADR-093)
 data/*.pre-volume-*
+
+# 서버 운영 폴더의 비밀값: claude 구독 토큰 · 디스코드 봇 토큰(ADR-169)
+docker.env
+discord.env

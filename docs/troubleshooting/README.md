@@ -17,3 +17,6 @@
 | T25 | 제출됐는데 "지원 표시가 없다"로 실패 기록 — 제출 뒤 확인 화면(새 상세)이 로그인 안 된 화면, 확인 단계에 다시 로그인이 없었음 | [T25-false-apply-failure-logged-out-detail.md](T25-false-apply-failure-logged-out-detail.md) |
 | T26 | "크롤러가 작동 안 했다" — 주말이라 위시켓에 새 공고가 없었음(최신 12-04 금), 마감 임박순 판은 마감된 월 단위가 "마감 20칸 연속"을 끊어 60쪽 상한까지 넘김 | [T26-weekend-zero-and-deadline-pass-cap.md](T26-weekend-zero-and-deadline-pass-cap.md) |
 | T27 | 자동 지원 "제출 버튼을 누르지 못했다(TimeoutError)" — 위시켓 "희망 근무 시작일 등록" 안내 창이 화면을 덮음 | [T27-apply-blocked-by-term-popup.md](T27-apply-blocked-by-term-popup.md) |
+| T28 | 디스코드용 Claude Code가 뜨지 않음 — 인증 값 숨기기(SCRUB)가 bubblewrap을 요구하고, Docker 기본 seccomp가 bubblewrap 네임스페이스를 막음 | [T28-env-scrub-needs-bubblewrap.md](T28-env-scrub-needs-bubblewrap.md) |
+| T29 | SSH로 서버에서 `docker build`가 바탕 이미지를 받지 못함("A specified logon session does not exist") → 서버에 있는 바탕 이미지로 바꿈 | [T29-ssh-docker-build-credentials.md](T29-ssh-docker-build-credentials.md) |
+| T30 | 디스코드 Claude Code가 `--permission-mode auto` · 설정 `defaultMode`를 줘도 Manual로 뜸 → 뜬 뒤 화면을 보며 Shift+Tab으로 자동 모드로 바꿈 | [T30-auto-mode-flag-ignored.md](T30-auto-mode-flag-ignored.md) |

@@ -112,9 +112,44 @@ services:
       - ./data/cloudflared-token:/etc/cloudflared/token:ro
     profiles: ["tunnel"]   # 바깥 주소로 열 때만: docker compose --profile tunnel up -d
 
+  # 디스코드 "Ai" 채널에서 부르는 Claude Code(ADR-169, docs/workflows/discord-claude.md).
+  # oax와 따로 둔다: oax 데이터 · DB · .env · Docker를 주지 않는다. 같은 구독 토큰(docker.env)만 쓴다.
+  # 배포 스크립트는 이 서비스를 건드리지 않는다. 올리기: docker compose --profile discord up -d --build claude-discord
+  claude-discord:
+    build: ./docker/claude-discord
+    image: oax-claude-discord:local
+    container_name: oax-claude-discord
+    restart: unless-stopped
+    env_file:
+      - docker.env    # CLAUDE_CODE_OAUTH_TOKEN(구독)
+      # DISCORD_BOT_TOKEN · DISCORD_OWNER_ID(운영 폴더에만, 커밋하지 않는다). 없어도 compose 전체가
+      # 깨지지 않게 required: false — 없으면 entrypoint가 이유를 찍고 멈춘다.
+      - path: discord.env
+        required: false
+    environment:
+      DISCORD_CHANNEL_ID: "<channel-id>"   # 주인 서버의 "Ai" 채널
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"        # Claude가 띄우는 명령 · MCP 서버 환경에서 인증 값을 뺀다
+      CLAUDE_PERMISSION_MODE: auto                 # 명령마다 묻지 않는다. 검사 모델이 위험 · 주입만 막는다(ADR-170)
+    volumes:
+      - claude_discord_home:/home/claude   # 플러그인 · 접근 설정 · 대화 기록 · 작업 폴더
+    # 위 SCRUB=1이면 Claude Code가 명령마다 bubblewrap 격리 공간을 만든다. Docker 기본 seccomp는 사용자
+    # 네임스페이스를 막아 bwrap이 실패한다("No permissions to create new namespace", 2026-12-08 실측).
+    # 이 컨테이너에는 호스트 폴더 · Docker 소켓이 없다(ADR-169 · T28).
+    security_opt:
+      - seccomp=unconfined
+    # 전용 네트워크: 기본 네트워크에 두면 edge(결재 화면) · n8n에 이름으로 닿는다. 바깥(Anthropic ·
+    # 디스코드 · 웹)으로만 나간다.
+    networks: [claude_discord]
+    stop_grace_period: 10s
+    profiles: ["discord"]
+
 volumes:
   n8n_data:
   oax_db:
   caddy_data:
   agy_home:
   codex_home:
+  claude_discord_home:
+
+networks:
+  claude_discord:

@@ -5172,3 +5172,104 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인**: 운영 컨테이너에서 사실 파일을 다시 읽음(27개, 새 3개 검수됨). 요구 "관리자 페이지 개발(주문 · 회원 관리)" → 사실 `event-mobile-webapp` · `godsungbee-admin-page` · `jjikgo-money-admin-page` · `offthescreen-admin-page`, 규칙 추천 찍고머니 · 갓성비 · 출가씨앗(전에는 출가씨앗 하나).
 
 **고칠 곳**: 운영 `data/facts.yaml` · `data/portfolios.yaml` · `data/portfolio-notes/user-notes.md`(저장소 밖, 저장 즉시 반영, knowhow 3절)
+
+### ADR-169 디스코드 "Ai" 채널에서 서버의 Claude Code를 부른다 — 공식 디스코드 채널 플러그인 · 같은 구독 토큰 · oax와 떨어진 컨테이너 — 2026-12-08 확정 (결정 6 권한 모드는 대체됨 → ADR-170)
+
+**배경**
+- 사용자(2026-12-08): "우린 ai가 3개잖아 그중 [디스코드 웹훅 주소] 여기랑 훅으로 연결해서 클로드 ai를 끌고 올 수 있어? Openclaw를 설치해야하나?" → "구독형을 쓰고 싶다고" → "oax에 붙은 클로드가 있잖아 그걸 가져오면 되지".
+- 웹훅은 채널에 글을 올리기만 하는 단방향 주소다. 디스코드에서 쓴 말을 받아 오려면 메시지를 읽는 봇(봇 토큰)이 있어야 한다.
+- Claude Code에는 공식 디스코드 채널 플러그인(`discord@claude-plugins-official`, 연구 미리보기)이 있다. 켜 둔 Claude Code 세션에 디스코드 메시지를 넣고, 답을 디스코드로 돌려준다. 명령 실행 허락(권한 확인)도 디스코드 DM 버튼으로 받는다(공식 문서 channels · 플러그인 server.ts의 `claude/channel/permission`).
+- 서버 oax 컨테이너에는 Claude Code(구독 토큰 `CLAUDE_CODE_OAUTH_TOKEN`, docker.env) · Codex · agy가 이미 로그인돼 있다(2026-12-08 확인). 같은 컨테이너에 위시켓 · 프리모아 비밀번호(.env), 로그인 쿠키(`data/cookies`), 터널 토큰 · 웹 세션 열쇠(`data/`), 운영 DB도 있다.
+- 범위는 사람이 골랐다. 질문: "봇이 할 수 있는 범위를 어디까지로 할까요?" 선택지 넷(대화 + oax 조회 / 대화만 / 대화 + oax 조작 / 서버 Claude Code 그대로) 가운데 답: **"서버 Claude Code 그대로"**(대가로 "별도 격리 컨테이너가 필요"를 함께 보였다). AI 고르는 법은 답: "내가 준 웹훅 거기서만 쓰면 되잖아".
+
+**결정**
+1. 공식 디스코드 채널 플러그인을 쓴다. 명령: `claude --channels plugin:discord@claude-plugins-official`(대화형 세션, tmux 안).
+2. 로그인은 oax와 같은 구독 토큰이다(docker.env의 `CLAUDE_CODE_OAUTH_TOKEN`). API 키는 쓰지 않는다.
+3. 서버에 **oax와 떨어진 컨테이너** `oax-claude-discord`를 둔다(`docker/claude-discord/`, compose 서비스 `claude-discord`, 프로필 `discord`).
+   - oax 데이터 · DB · .env · 쿠키 · Docker 소켓 · 호스트 폴더를 주지 않는다. 볼륨은 자기 집(`claude_discord_home:/home/claude`) 하나다.
+   - 전용 네트워크(`claude_discord`)에 둔다. 기본 네트워크면 결재 화면(edge) · n8n에 이름으로 닿는다.
+   - 사용자는 root가 아닌 `claude`(uid 1000)다.
+4. 부르는 곳은 사용자가 준 웹훅의 채널("Ai", ID `<channel-id>` — 웹훅 정보 조회로 알아냄, 글은 올리지 않음)과 DM이다. 웹훅 주소 자체는 쓰지 않는다.
+5. 부르는 사람은 주인 한 명이다(`allowFrom`). "Ai" 채널은 주인 전용이라 @멘션 없이 받는다(`requireMention: false`).
+   - 주인 디스코드 ID를 알기 전에는 채널을 열지 않고 DM 짝 맞추기만 받는다. 짝 맞추기로 ID를 얻어 `discord.env`의 `DISCORD_OWNER_ID`에 넣으면 entrypoint가 접근 설정을 다시 쓴다.
+6. 권한은 기본 모드다. 명령 실행 · 파일 수정은 주인 DM의 허용 · 거절 버튼으로 받는다. `--dangerously-skip-permissions`는 쓰지 않는다.
+   - **대체됨 → ADR-170**(같은 날): 자동 모드로 바꿨다. DM 버튼은 같은 일이 거듭 막힐 때만 온다.
+7. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`로 Claude가 띄우는 명령 · MCP 서버 환경에서 인증 값을 뺀다. 이 설정은 bubblewrap을 요구하고, Docker 기본 seccomp는 bubblewrap의 네임스페이스를 막는다 → 이미지에 bubblewrap을 넣고 이 컨테이너만 `seccomp=unconfined`로 띄운다(T28).
+8. 봇 토큰 · 주인 ID는 운영 폴더 `discord.env`에만 둔다. `.gitignore`에 `docker.env` · `discord.env`를, `.dockerignore`에 `discord.env`를 더한다(docker.env는 지금까지 git 무시 목록에 없었다).
+9. 배포 스크립트는 이 서비스를 건드리지 않는다(프로필 밖). 올리기: `docker compose --profile discord up -d --build claude-discord`.
+
+**누가**: 사람 결정 — 구독형("구독형을 쓰고 싶다고"), oax의 Claude를 쓴다("oax에 붙은 클로드가 있잖아 그걸 가져오면 되지"), 범위("서버 Claude Code 그대로"), 장소(웹훅의 채널). 에이전트 결정 — 3 · 5 · 6 · 7 · 8 · 9(근거: COMMON §2 "남의 요청을 내 구독으로 처리하지 않는다" · "제3자 앱이 Claude 로그인 토큰을 꺼내 쓰게 하지 않는다", 상위 CLAUDE.md 비밀값 규칙).
+
+**이유**
+- 공식 플러그인은 공식 CLI 안에서 돈다. 플러그인(MCP 서버)은 Claude 로그인 토큰을 받지 않는다(SCRUB이 MCP 서버 환경에서도 뺀다, 공식 env-vars 문서). COMMON §2의 "공식 CLI만"과 맞는다.
+- 떨어진 컨테이너: 디스코드에서 오는 글과 Claude가 읽는 웹 페이지는 신뢰할 수 없는 입력이다(COMMON §3). 명령 실행 권한을 가진 Claude가 위시켓 비밀번호 · 쿠키 · 운영 DB 곁에 있으면, 주입 한 번이나 디스코드 계정 도용 한 번에 그것들이 나간다.
+- SCRUB + bubblewrap: SCRUB만으로는 Claude가 띄운 명령이 `/proc/<부모>/environ`으로 토큰을 읽을 수 있다. Claude Code는 그래서 SCRUB=1일 때 bubblewrap 격리를 요구한다(실측 오류 문구 "bubblewrap is required for subprocess env scrubbing and isolation").
+- 권한 확인을 DM 버튼으로: 주입이 명령을 시켜도 주인이 버튼을 눌러야 돈다. 대가는 명령마다 버튼을 눌러야 한다는 것이다.
+- 주인 ID 전에는 채널을 닫는다: 플러그인은 채널의 `allowFrom`이 비면 "서버의 누구나"로 읽는다(ACCESS.md "Empty = any member"). 그 사이에 남이 내 구독으로 명령을 돌릴 수 있다.
+
+**확인(2026-12-08, 서버에서 가짜 봇 토큰으로)**
+- 봇 토큰이 없으면 안내를 찍고 끝난다(종료 코드 1).
+- 구독 토큰으로 Claude Code v2.1.339가 뜨고 온보딩 · 폴더 신뢰 창 없이 입력 상태가 된다.
+- 플러그인 설치 `discord@claude-plugins-official` 0.0.6(사용자 범위), 시작 알림 "Channels (experimental) messages from plugin:discord@claude-plugins-official inject directly in this session".
+- MCP 기록: "Successfully connected (transport: stdio)" · "Channel notifications registered". 그 뒤 실패 표시는 가짜 토큰 때문이다.
+- 확인하지 못함: 실제 봇 토큰으로 디스코드 로그인 · 메시지 주고받기 · DM 권한 버튼. 봇을 만든 뒤 워크플로우 문서 예시 절에 원문을 채운다.
+
+**대가**
+- oax 초안과 같은 구독 한도를 쓴다. 디스코드에서 많이 쓰면 oax의 Claude 단계가 한도에 걸린다(그때 oax는 ADR-109대로 다른 AI로 넘어간다).
+- 이 컨테이너만 seccomp 필터가 없다. 커널 공격면이 넓어진다. 호스트 폴더 · Docker 소켓 · 추가 권한(capability)이 없고 Docker Desktop의 리눅스 VM 안이라는 점으로 받아들였다.
+- 연구 미리보기다. `--channels` 형식 · 프로토콜이 바뀔 수 있다(공식 문서).
+- 세션이 떠 있는 동안만 받는다. 세션이 끝나면 컨테이너를 끝내 Docker가 다시 띄운다(`restart: unless-stopped`). 대화 맥락은 다시 뜰 때 이어지지 않는다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 웹훅만으로 연결 | 웹훅은 보내기만 한다. 메시지를 받을 수 없다 |
+| OpenClaw | 제3자 도구다. 2026-04부터 구독 로그인을 제3자 도구에서 막았다는 보도와 "다시 허용"이라는 OpenClaw 문서가 엇갈린다. COMMON §2(제3자 앱이 토큰을 꺼내 쓰지 않는다)와도 어긋난다 |
+| 맥에서 공식 플러그인 | 맥은 준비돼 있었다(Claude Code 2.1.332 · Bun 1.3.5). 사용자가 서버의 Claude를 쓰기로 했고, 맥은 늘 켜져 있지 않다 |
+| oax 컨테이너 안에서 띄우기 | 비밀번호 · 쿠키 · 운영 DB 곁에 명령 실행 권한이 생긴다 |
+| 서버 Windows 호스트에서 띄우기 | Docker · Jenkins · 운영 폴더 전체에 닿는다. claude도 깔려 있지 않다 |
+| 직접 만든 봇이 `claude -p`(도구 끔)를 부르기 | 안전하지만 사용자가 고른 "Claude Code 그대로"가 아니다(대화 + oax 조회 선택지로 보였다) |
+| `--dangerously-skip-permissions` | 버튼 없이 돌지만, 주입 · 계정 도용 때 막을 곳이 없다 |
+| `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0` | seccomp를 그대로 둘 수 있지만 Claude가 띄운 명령이 구독 토큰을 읽는다 |
+| seccomp 프로필을 직접 써서 네임스페이스만 허용 | 가장 좁지만 Docker 기본 프로필을 복사해 판마다 맞춰야 한다. 지금은 컨테이너 쪽 격리(폴더 · 소켓 · 네트워크)로 받친다. 필요하면 나중에 바꾼다 |
+| Codex · Gemini도 함께 | 공식 플러그인은 Claude만 된다. 사용자가 "그 채널에서만"을 골랐다. 셋을 붙이려면 직접 만든 봇이 필요하다(나중) |
+
+**고칠 곳**: `docker/claude-discord/`(Dockerfile · entrypoint.sh · workspace-CLAUDE.md) · `compose.yaml`(서비스 `claude-discord` · 볼륨 · 네트워크) · `.gitignore` · `.dockerignore` · `docs/workflows/discord-claude.md` · `docs/troubleshooting/T28` · `T29` · `README.md`(AI를 쓰는 곳) · `CLAUDE.md`(사람 작업 · ADR 범위)
+
+### ADR-170 디스코드 Claude Code의 권한은 자동 모드 — 명령마다 DM 버튼을 누르지 않는다 — 2026-12-08 확정 (ADR-169 결정 6 대체)
+
+**배경**
+- ADR-169는 명령 실행 · 파일 수정마다 주인 DM의 허용 버튼을 누르게 했다.
+- 사용자(2026-12-08, 설정을 마친 직후): "일일이 저 체크를 해야해? 그냥 질문 채팅창에서 안 벗어나면 되잖아".
+- Claude Code에는 자동 모드(`auto`)가 있다. 별도 검사 모델이 사람 대신 행동을 보고, 위험하다고 본 것만 막는다(공식 permission-modes). 용어집: "The classifier blocks scope escalation, untrusted infrastructure, and prompt injection."
+
+**결정**
+1. 세션을 자동 모드로 띄운다(`CLAUDE_PERMISSION_MODE=auto`, compose 환경 값 · entrypoint 기본값).
+2. 평범한 명령 · 파일 수정은 묻지 않는다. 대화는 "Ai" 채널 안에서 끝난다.
+3. 검사기가 같은 일을 거듭 막으면(연속 3번 · 모두 20번, 공식 문서 "Repeated blocks") 그때만 다시 묻는다. 그 물음은 ADR-169대로 주인 DM 버튼으로 간다.
+4. v2.1.339는 시작 옵션 · 설정 파일의 auto를 무시하고 Manual로 뜬다. entrypoint가 세션을 띄운 뒤 화면 아래 줄을 보며 auto가 보일 때까지 Shift+Tab을 누른다(T30). 바꾸지 못하면 로그에 남기고 Manual(버튼)로 둔다.
+
+**누가**: 사람 결정 — 명령마다 버튼을 누르지 않는다("일일이 저 체크를 해야해?"). 에이전트 결정 — 버튼을 없애는 방법으로 `bypassPermissions`가 아니라 자동 모드(근거: COMMON §3 신뢰할 수 없는 입력, ADR-169 이유의 주입 위험).
+
+**이유**
+- 사용자가 원한 것은 "채팅창에서 벗어나지 않는 것"이다. 자동 모드는 평범한 일에 묻지 않아 이것을 채운다.
+- 그래도 안전망이 하나 남는다. 디스코드 글 · 웹 페이지에 든 지시(주입)를 따르는 행동은 검사기가 막는다. `bypassPermissions`는 이 안전망도 없다.
+- 이 컨테이너에서 주입이 노릴 만한 것은 봇 토큰 파일(`~/.claude/channels/discord/.env`)과 서버의 네트워크다. 구독 토큰은 SCRUB · bubblewrap으로 명령 환경에서 빠진다(ADR-169 · T28).
+
+**대가**
+- 검사기가 정당한 일을 막을 수 있다. 그러면 Claude가 다른 방법을 찾거나 이유를 말한다(workspace CLAUDE.md).
+- 검사기도 모델 호출이다. 구독 사용량에 얼마나 더해지는지는 확인하지 못했다.
+- Shift+Tab으로 바꾸는 방법은 화면 문구("auto mode on" · "for shortcuts" · "to cycle")에 기댄다. 판이 바뀌어 문구가 달라지면 Manual로 남는다(로그 "권한 모드를 자동으로 바꾸지 못했다").
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 버튼 그대로(ADR-169) | 사용자가 거절했다 |
+| `bypassPermissions`(`--dangerously-skip-permissions`) | 버튼은 없지만 주입을 막을 곳도 없다. 봇 토큰 파일을 읽어 내보내는 일도 그대로 돈다 |
+| 자주 쓰는 명령만 허용 목록에 | 목록 밖 명령은 여전히 버튼이다. 무엇을 시킬지 미리 알 수 없다 |
+| 허락 버튼을 DM 대신 "Ai" 채널에 | 플러그인이 권한 요청을 `allowFrom` 사용자 DM으로만 보낸다(server.ts "Groups are intentionally excluded"). 플러그인을 고쳐야 한다 |
+| 설정 파일 `permissions.defaultMode: "auto"` | 시험했고 시작 옵션과 같이 Manual로 떴다(T30) |
+
+**확인(2026-12-08, 서버)**: 다시 띄운 세션의 아래 줄 "⏵⏵ auto mode on (shift+tab to cycle)", 디스코드 플러그인 프로세스 `bun server.ts` 살아 있음.
+
+**고칠 곳**: `docker/claude-discord/entrypoint.sh`(5 · 자동 모드 바꾸기) · `docker/claude-discord/workspace-CLAUDE.md`(자리) · `compose.yaml`(`CLAUDE_PERMISSION_MODE`) · `docs/workflows/discord-claude.md` · `docs/troubleshooting/T30` · `CLAUDE.md`(ADR 범위)

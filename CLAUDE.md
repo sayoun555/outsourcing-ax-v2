@@ -20,7 +20,7 @@
 - **하네스는 쓰지 않는다**(사용자 지시, ADR-041). 기능은 메인 세션이 직접 짜고 시험한다. 기능 원장(`.harness/features.json`)은 2026-11-22 이후 갱신하지 않았다.
 - 1차 설계(`a-v2-core.md`) · 2차 설계(`a-v2-v1features.md`)의 기능을 모두 만들었다. 작업 브랜치는 `batch-build`이고, 일괄 검증(ADR-033 · ADR-041) 뒤 main에 합친다.
 - 명령: `oax add · collect · results · run · stats · schedule · apply · portfolio · facts · export-facts · eval · web · serve · service`(`results`: 위시켓 지원 결과 자동 갱신, ADR-132). 상시 실행은 `uv run oax service install`(`oax serve`: 웹 · 수집 · 마감 확인 · 처리) → http://127.0.0.1:8790. 배포 순서(맥북 → 미니 PC)는 `docs/deploy.md`(ADR-077)
-- 결정 기록은 `docs/DECISIONS.md` ADR-001~168. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
+- 결정 기록은 `docs/DECISIONS.md` ADR-001~170. 결정마다 이유 · 버린 선택지를 남긴다(상위 CLAUDE.md).
 - **배포 = main에 푸시**: 이 PC(Windows)의 Jenkins가 1분 안에 시험 · 빌드 · 무중단 배포까지 한다. 결과는 GitHub 커밋 상태 `jenkins/deploy`. 설치 · 보기는 `ci/jenkins/README.md`(ADR-134)
 - **사람 작업**(코드로 대신할 수 없다)
   1. 위시켓 · 프리모아 계정 비밀번호 → `.env`
@@ -32,6 +32,7 @@
   8. 서비스 올리기(`uv run oax service install`). 미니 PC로 옮길 때는 `docs/deploy.md` 순서대로(한 번에 한 대)
   9. 웹사이트: 맥북에 터널 · Access · 사람별 로그인을 걸어 두었다(ADR-080 · ADR-085, `docs/deploy.md` 4절). 팀원은 Zero Trust → Access → Groups "oax 팀"에 이메일을 더한다. 서버 AI 구독을 팀이 쓰는 문제는 사용자가 고를 일이다(ADR-085 "아직 정하지 않은 것")
   10. n8n 연결(선택): `n8n/README.md` 순서대로(설치 → `oax service install --with-n8n` → 토큰 두 개 · 자격 증명 7개 → 흐름 가져오기 · CONFIG 고치기 · 켜기)
+  11. 디스코드 "Ai" 채널의 Claude Code(선택, ADR-169): 디스코드 봇을 만들어 운영 폴더 `discord.env`에 토큰을 넣고 띄운 뒤, 봇에게 DM으로 짝 맞추기 → 주인 ID를 `discord.env`에 넣는다. 순서는 `docs/workflows/discord-claude.md`
 
 ## 핵심
 - 실사용자는 사용자 본인과 팀원이다(외주를 다시 시작함). 팀원은 사람마다 자기 이메일로 들어오고 기록에 이메일이 남는다(ADR-085). 실제 공고로 쓰고 숫자를 잰다.
