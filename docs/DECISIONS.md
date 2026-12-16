@@ -5273,3 +5273,114 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 **확인(2026-12-08, 서버)**: 다시 띄운 세션의 아래 줄 "⏵⏵ auto mode on (shift+tab to cycle)", 디스코드 플러그인 프로세스 `bun server.ts` 살아 있음.
 
 **고칠 곳**: `docker/claude-discord/entrypoint.sh`(5 · 자동 모드 바꾸기) · `docker/claude-discord/workspace-CLAUDE.md`(자리) · `compose.yaml`(`CLAUDE_PERMISSION_MODE`) · `docs/workflows/discord-claude.md` · `docs/troubleshooting/T30` · `CLAUDE.md`(ADR 범위)
+
+### ADR-171 운영 서버는 자동 로그인 + 로그인 직후 화면 잠금 — Windows 업데이트 재부팅 뒤에도 Docker Desktop · Jenkins가 뜨게 — 2026-12-12 확정
+
+**배경**
+- oax는 서버 PC의 Docker Desktop 위에서 돌고, Docker Desktop과 Jenkins는 Windows 로그인 때 켜진다(ADR-093 · ADR-134, `ci/jenkins/README.md`).
+- Windows 업데이트가 05:30에 두 번 재부팅했다. 2026-12-10에는 약 2시간 45분, 2026-12-12에는 약 18시간 동안 외주 사이트 · 스케줄러 · 자동 배포 · 디스코드 Claude가 멈췄다(T31).
+- 질문: "어떻게 막을까요?" 선택지와 대가: 자동 로그인 + 잠금(비밀번호를 LSA에 암호화 저장, 잠기기 전 잠깐 화면이 열림) / 로그인 없이 켜지는 예약 작업(Jenkins의 GitHub 로그인을 못 읽을 수 있음, 미확인) / 업데이트 자동 재시작 끄기(보안 패치 밀림) / 둘 다.
+
+**결정**
+1. 자동 로그인: Windows 기본 방식(`netplwiz` "사용자 이름과 암호를 입력해야 이 컴퓨터를 사용할 수 있음" 해제). 비밀번호는 사용자가 서버 PC 앞에서 직접 넣는다. 에이전트는 비밀번호를 받지도 저장하지도 않는다.
+2. 그 전제로 "보안 강화를 위해 이 디바이스에서 Microsoft 계정에 대해 Windows Hello 로그인만 허용"을 끈다(`HKLM\...\PasswordLess\Device\DevicePasswordLessBuildVersion` 2 → 0). 계정이 Microsoft 계정이고 이 설정이 켜져 있으면 비밀번호 자동 로그인이 되지 않는다.
+3. 로그인 5초 뒤 화면을 잠그는 예약 작업 "oax lock after autologon"(로그인 트리거, `rundll32.exe user32.dll,LockWorkStation`). Docker Desktop · Jenkins는 잠긴 채로 돈다.
+4. 12-10에 임시로 만든 S4U 작업 "oax-start-docker-desktop-test"는 지운다.
+5. 업데이트 자동 재시작은 그대로 둔다(보안 패치를 미루지 않는다).
+
+**누가**: 사람 결정 — "자동 로그인 + 잠금". 2 · 3 · 4 · 5의 방법은 에이전트 결정(근거: 계정 종류 확인, 설계를 바꾸지 않는 쪽).
+
+**이유**
+- 지금 설계(로그인 때 Docker Desktop · Jenkins)를 바꾸지 않고 재부팅 뒤 몇 분 안에 돌아온다. Jenkins가 쓰는 git · gh 자격 증명도 로그인 세션 그대로다.
+- 서버 PC는 절전이 꺼져 있다(AC 대기 전환 0 = 안 함, 2026-12-12 확인). 로그인 화면에 머물러 잠드는 일은 없었다.
+
+**대가**
+- Microsoft 계정 비밀번호가 서버 PC에 LSA 비밀로 저장된다(평문 레지스트리가 아님).
+- 자동 로그인 뒤 잠기기 전 약 5초 동안 화면이 열린다. 서버 PC 앞에 다른 사람이 있으면 볼 수 있다.
+- Windows Hello만 허용을 끄면 그 기기에서 비밀번호 로그인이 다시 가능해진다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 로그인 없이 켜지는 예약 작업(S4U) | Docker Desktop은 12-10에 됐지만 Jenkins의 GitHub 자격 증명(자격 증명 관리자)을 못 읽을 수 있다(T29와 같은 꼴, 미확인). 사람이 로그인하면 Docker Desktop이 두 번 뜰 수 있다(미확인) |
+| 업데이트 자동 재시작 끄기 | 보안 패치가 사람이 재부팅할 때까지 밀린다. 정전 · 고장 재부팅은 여전히 멈춘다 |
+| Sysinternals Autologon | 같은 LSA 저장이다. Windows 기본 `netplwiz`로 충분해 따로 받은 도구는 쓰지 않는다(서버 `%USERPROFILE%\tools\autologon`에 받아 둠, Microsoft 서명 확인) |
+| 레지스트리에 `DefaultPassword` 평문 | 비밀번호가 평문으로 남는다 |
+
+**고칠 곳**: 운영 서버 설정(저장소 밖) · `docs/troubleshooting/T31` · `docs/deploy.md` · `ci/jenkins/README.md`
+
+### ADR-172 포트폴리오에 "이 말이 있을 때만" 조건(`only_when`) — 출가씨앗은 공고가 Supabase를 말할 때만 추천 · 근거에 쓴다 — 2026-12-16 확정
+
+**배경**
+- 사용자(2026-12-16): "우리 출가씨앗은 무조건 슈퍼베이스에서만 반응 되도록 한거 맞아?" → "왜 자꾸 관리자 화면에서 출가씨앗이 나오는건데".
+- 그런 규칙은 없었다. ADR-159는 "Supabase라는 낱말을 공고가 말할 때만 제안서에 쓴다"이고, 포트폴리오를 고르는 것과는 상관이 없다.
+- 원인(운영 데이터 2026-12-16, 읽기 전용): 출가씨앗에 묶인 사실 `event-mobile-webapp`의 글이 "… 사찰별 참가자 · 통계 관리자 화면을 Next.js · Supabase로 만들어 납품했다(출가씨앗)"다. 온톨로지는 사실 글에서 "관리자 화면"을 찾아 `admin-page` 개념에 잇는다. 그래서 관리자 페이지 공고마다 출가씨앗이 근거 경로 · 규칙 추천 · AI 후보에 올랐다. ADR-168(관리자 사실 3개 더함) 확인 때도 "찍고머니 · 갓성비 · 출가씨앗"이었다.
+- 출가씨앗 사실 5개 중 출가씨앗에만 묶인 것은 `event-mobile-webapp` 하나다. 클라우드(`cloud-aws-gcp-supabase`) · 주력 스택 · DB는 LMS · 갓성비 등과 함께 묶여 있다.
+
+**결정**
+1. 포트폴리오에 선택 칸 `only_when`(낱말 목록)을 둔다. 있으면 공고 제목 · 본문 · 요구 · 질문(ADR-159와 같은 범위) 가운데 하나에 그 낱말이 있을 때만(대소문자 무시):
+   - 규칙 추천(`pick_portfolios`) · AI 선택 후보(`choose_portfolios`) · 결재 화면 추천(`recommend_portfolios`)에 든다.
+   - 그 포트폴리오에만 묶인 사실을 근거 · 적합도 경로 · 인용 허용 사실로 쓴다.
+2. 다른 포트폴리오와 함께 묶인 사실과 늘 넣는 사실(`OAX_PROPOSAL_ALWAYS_FACTS`)은 그대로 둔다.
+3. 사람이 결재 화면에서 직접 체크하면 막지 않는다(ADR-130 · ADR-160 그대로).
+4. 운영 `data/portfolios.yaml`의 출가씨앗에 `only_when: [supabase, 수파베이스, 슈퍼베이스, 슈퍼 베이스]`를 넣는다. 배포 뒤에 넣는다(옛 코드는 모르는 키로 파일 전체를 거부한다).
+
+**누가**: 사람 결정 — "출가씨앗은 무조건 슈퍼베이스에서만". 칸 이름 · 범위(추천 + 그 포트폴리오에만 묶인 사실, 사람 선택은 막지 않음)는 에이전트 결정(근거: 원인이 사실 경로였다, ADR-160의 "묶인 사실" 규칙과 같은 꼴).
+
+**이유**
+- 추천만 막으면 출가씨앗 경험(관리자 화면)이 근거로 계속 본문에 나온다. 사실까지 막아야 "반응"이 사라진다.
+- 사실 글에서 "관리자 화면"을 지우면 출가씨앗을 쓸 때(Supabase 공고) 그 경험을 말할 수 없다. 사용자가 적은 원문(사실 은행)도 바꾸게 된다.
+- 낱말 목록을 데이터에 두어, 다른 포트폴리오도 같은 조건을 코드 수정 없이 걸 수 있다.
+
+**대가**
+- Supabase를 말하지 않는 관리자 페이지 · 모바일 웹앱 공고에서는 출가씨앗 경험을 자동으로 쓰지 않는다(갓성비 · 찍고머니 · Off The Screen 관리자 사실이 대신한다, ADR-168).
+- 낱말이 공고에 우연히 들어가면(예: "Supabase는 쓰지 않습니다") 열린다. 부정문은 가리지 않는다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 추천만 막기 | 출가씨앗 사실이 근거로 남아 본문에 계속 나온다 |
+| 사실 글에서 "관리자 화면" 지우기 | Supabase 공고에서도 그 경험을 못 쓴다. 사용자 원문을 바꾼다 |
+| 온톨로지에서 출가씨앗을 관리자 개념에서 떼기 | 온톨로지는 사실 글을 보고 개념을 잇는다. 사실 하나만 따로 떼는 규칙이 없다 |
+| ASKED_ONLY_NAMES(Supabase)를 그대로 끌어다 쓰기 | 포트폴리오와 코드 사전이 묶인다. 포트폴리오마다 다른 낱말을 걸 수 없다 |
+| 사람이 체크해도 막기 | 사람이 일부러 고른 것을 코드가 뒤집는다(ADR-130) |
+
+**확인**: `tests/test_portfolio_catalog.py::test_only_when_is_optional_matches_any_word_and_round_trips` · `test_bad_only_when_rejects_the_whole_file`, `tests/test_portfolio_choice.py::test_a_gated_portfolio_and_its_own_facts_stay_out_unless_the_posting_asks` · `test_question_labels_count_as_the_posting`, `tests/test_portfolio_pick.py::test_recommendation_leaves_out_a_gated_portfolio_unless_the_posting_asks`, `tests/test_pipeline.py::test_a_gated_portfolio_is_not_offered_to_the_ai_unless_the_posting_asks`(AI 후보 · 스키마에 없음, 빠진 사실을 인용하면 다시 쓰게 함). 전체 1,957개 통과.
+
+**고칠 곳**: `src/oax/domain/portfolio.py`(`only_when` · `is_open_for` · `open_for`) · `src/oax/application/portfolio_choice.py`(`posting_text` · `open_for_posting`) · `src/oax/application/pipeline_steps.py:_draft_work` · `src/oax/application/portfolio_pick.py:recommend_portfolios` · `src/oax/web/inbox_routes.py` · `docs/workflows/draft-with-portfolios.md` · 운영 `data/portfolios.yaml`(배포 뒤)
+
+### ADR-173 통합 차량 관제 시스템 · 바퀴벌레 아카이브 · 이끼잡을 포트폴리오로 더한다 — 개인 사이트 사례 글을 사실로 — 2026-12-17 확정
+
+**배경**
+- 사용자(2026-12-16): "넣지 않은 내 포폴 나열해봐" → 위시켓 포트폴리오 10개는 모두 등록돼 있고, example.com 사례 글에만 있는 프로젝트가 8개였다. 사용자: "통합차량관제 바퀴벌레아카이브 이끼잡 3개도 넣어".
+- 셋 다 사실 그래프에 사실이 없었다. 포트폴리오는 관련 사실이 하나 이상 있어야 등록된다(`Portfolio.fact_ids`).
+- 셋 다 위시켓 포트폴리오에 없다(번호 없음).
+
+**결정**
+1. 사례 글(https://www.example.com/ko/case-studies/vehicle-control · roach-archive · ikkijob, 2026-12-16 열람)의 문장을 운영 `data/portfolio-notes/user-notes.md` 22~28줄에 그대로 옮긴다(ADR-168과 같은 방법).
+2. 그 줄을 출처로 사실 7개를 적고 검수 표시(`reviewed: true`)한다. 사이트에 적힌 범위만 쓴다.
+   - 통합 차량 관제: `vehicle-control-roles` · `vehicle-control-ble-can` · `vehicle-control-bcm-tests`
+   - 바퀴벌레 아카이브: `roach-archive-service` · `roach-archive-backend-design`
+   - 이끼잡: `ikkijob-service` · `ikkijob-k6-load-test`
+3. 포트폴리오 3개를 등록한다: `vehicle-control` · `roach-archive` · `ikkijob`. 링크는 사례 글, 사이트 번호는 없음, 설명(summary)은 사례 글 요약.
+4. 바꾸기 전 파일은 운영 `data/backup-20261217-new-portfolios/`에 둔다.
+
+**누가**: 사람 결정(이 셋을 넣는다). 사실 문장 · 포트폴리오 설명은 에이전트가 사례 글에서 옮겼다.
+
+**이유 · 주의**
+- 차량 관제는 팀 프로젝트다. 사이트 글대로 "BCM 펌웨어와 Android 앱을 맡았다"로만 쓰고, 통신 모듈(ESP32)을 만들었다고 쓰지 않는다.
+- 바퀴벌레 아카이브는 진행 중(2026.09 ~)이라 "만들고 있다"로 쓴다. 무중단 배포는 사이트 글이 "설계했습니다"라 사실에 넣지 않았다.
+
+**대가**: 위시켓 번호가 없어 자동 지원은 이 셋을 지원 폼에서 고르지 못한다. 제안서 본문 경력 · 추천 링크로만 쓰인다. 붙이려면 위시켓에 올린 뒤 번호를 넣는다(`oax portfolio edit --wishket`).
+
+**확인(운영, 2026-12-17)**: 사실 34개 · 포트폴리오 13개로 다시 읽힘(검사 통과). 웹 컨테이너에서 규칙 추천: 요구 "Android 앱 · BLE" → vehicle-control 100점, "임베디드 C · FreeRTOS" → vehicle-control, "채용 공고 크롤링 · AI 생성" → ikkijob 75점.
+
+**고칠 곳**: 운영 `data/portfolio-notes/user-notes.md` · `data/facts.yaml` · `data/portfolios.yaml`(저장소 밖, 저장 즉시 반영)
+
+**이어서 — 위시켓에도 올림(2026-12-17)**
+- 사용자: "안되어 있으면 넣어 기존 위시켓 포폴 보고 디자인 응용해서". 기존 위시켓 포트폴리오(출가씨앗 332213 등)의 표지(브랜드 색 그라데이션 · 큰 흰 제목 · 기기 화면)와 긴 상세 이미지(히어로 → 개요 문제 · 목표 · 주안점 → 주요 화면 → 핵심 기능 → 구성 · 흐름 → 데이터 → 결과)를 따라 HTML로 다시 만들어 Chrome으로 찍었다. 재료는 사이트 소스의 스크린샷 · 구성도 · 흐름도 · 데이터 표, 글은 사이트 사례 글만 썼다.
+- 사람이 정한 값: 차량 관제 참여율 "100%", 바퀴벌레 아카이브 종료 "이번달 까지만"(2026.12, 상세 글에 진행 중 표기), 올리는 방식 "바로 공개".
+- 등록: 340391 통합 차량 관제 시스템 · 340395 바퀴벌레 아카이브 · 340397 이끼잡(모두 공개 · 플러스). 운영 `data/portfolios.yaml`에 위시켓 번호를 넣었다(백업 `portfolios.before-wishket-numbers.yaml`). 이제 자동 지원이 지원서에 첨부할 수 있다.
+- 등록은 서버의 위시켓 로그인 세션으로 사람이 누르는 순서대로 했다(표지 파일 → 자르기 창 등록 완료 → 상세 이미지 → 칸 채움 → 등록). 제출 전 필수 칸 검사 0건 · 표지 잘림 · 이미지 첨부 · 분야 선택 · 공개를 확인한 뒤에만 눌렀다.
+- 문제 하나(T33): 이끼잡은 프로젝트 배경 299자가 저장되지 않아 플러스가 빠졌다. 사이트 글의 한 줄을 더해 345자로 다시 저장했다.
+- 이미지 생성기 · 등록 스크립트는 저장소 밖(사용자 다운로드 폴더 `위시켓-포트폴리오-초안/도구`)에 둔다. 위시켓 계정 이름과 개인 프로젝트 글이 들어 있어 공개 저장소에 넣지 않는다.

@@ -144,6 +144,28 @@ def facts_within(
     return FactGraph(kept)
 
 
+def posting_text(
+    title: str | None, body: str, requirements: Sequence[str] = (), questions: Sequence[str] = ()
+) -> str:
+    """포트폴리오 only_when · 이름 규칙(ADR-159)이 보는 공고 글: 제목 · 본문 · 요구 · 질문."""
+    return "\n".join([title or "", body, *requirements, *questions])
+
+
+def open_for_posting(
+    catalog: PortfolioCatalog, facts: FactGraph, text: str, *, keep: Sequence[str] = ()
+) -> tuple[PortfolioCatalog, FactGraph]:
+    """이 공고에 자동으로 쓸 포트폴리오 · 사실(ADR-172). only_when 낱말이 공고에 없는 포트폴리오를
+    빼고, 그 포트폴리오에만 묶인 사실(그 프로젝트의 경험)도 근거에서 뺀다.
+
+    사용자: "왜 자꾸 관리자 화면에서 출가씨앗이 나오는건데" — 출가씨앗 사실 event-mobile-webapp의
+    "관리자 화면"이 관리자 페이지 공고마다 경로를 만들었다. 다른 포트폴리오와 함께 묶인 사실
+    (클라우드 · 주력 스택)은 둔다."""
+    opened = catalog.open_for(text)
+    if len(opened.portfolios) == len(catalog.portfolios):
+        return catalog, facts
+    return opened, facts_within(facts, catalog, opened.portfolios, keep=keep)
+
+
 def own_fact_ids(catalog: PortfolioCatalog, attached: Sequence[Portfolio]) -> tuple[str, ...]:
     """고른 포트폴리오에만 묶인 사실 id(그 프로젝트의 경험), 고른 차례대로(ADR-160). 사람이 고른
     초안은 이것을 근거 앞쪽에 넣는다: 공고 요구 · 검색에 안 걸려도 고른 포트폴리오의 경험을 말할 수

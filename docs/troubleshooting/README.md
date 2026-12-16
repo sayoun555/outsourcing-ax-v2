@@ -20,3 +20,6 @@
 | T28 | 디스코드용 Claude Code가 뜨지 않음 — 인증 값 숨기기(SCRUB)가 bubblewrap을 요구하고, Docker 기본 seccomp가 bubblewrap 네임스페이스를 막음 | [T28-env-scrub-needs-bubblewrap.md](T28-env-scrub-needs-bubblewrap.md) |
 | T29 | SSH로 서버에서 `docker build`가 바탕 이미지를 받지 못함("A specified logon session does not exist") → 서버에 있는 바탕 이미지로 바꿈 | [T29-ssh-docker-build-credentials.md](T29-ssh-docker-build-credentials.md) |
 | T30 | 디스코드 Claude Code가 `--permission-mode auto` · 설정 `defaultMode`를 줘도 Manual로 뜸 → 뜬 뒤 화면을 보며 Shift+Tab으로 자동 모드로 바꿈 | [T30-auto-mode-flag-ignored.md](T30-auto-mode-flag-ignored.md) |
+| T31 | 외주 사이트 접속 오류 — Windows 업데이트 재부팅(12-10 · 12-12 05:30) 뒤 아무도 로그인하지 않아 Docker Desktop · Jenkins가 안 떴다 → 자동 로그인 + 잠금(ADR-171) | [T31-windows-update-reboot-no-logon.md](T31-windows-update-reboot-no-logon.md) |
+| T32 | 디스코드 Claude가 다시 뜬 뒤 수동 모드로 남음 — 새 판(2.1.340)의 안내 창이 자동 모드 전환 30초를 가림 → 살아 있는 동안 계속 지킴 | [T32-claude-update-dialog-blocks-auto-mode.md](T32-claude-update-dialog-blocks-auto-mode.md) |
+| T33 | 위시켓 포트폴리오 플러스 칸이 조용히 버려짐 — 프로젝트 배경 299자는 저장 안 되고 345자는 저장됨 | [T33-wishket-plus-background-min-length.md](T33-wishket-plus-background-min-length.md) |

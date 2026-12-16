@@ -157,3 +157,13 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
   - Caddyfile을 고쳤을 때만 앞단을 다시 만든다(몇 초 끊긴다): `docker compose --profile tunnel up -d --force-recreate edge n8n tunnel`
 - 절전 · 최대 절전은 끈다. Docker Desktop은 Windows에 로그인해야 켜지므로, 재부팅에 대비해 자동 로그인을 켠다.
 - 문제가 생기면 먼저 `docs/troubleshooting.md`를 본다(겪은 증상 · 원인 · 해결, 시험 돌리는 법).
+
+## 운영 서버(Windows) 재부팅 대비
+
+- Docker Desktop과 Jenkins는 Windows 로그인 때 켜진다. 그래서 서버 PC는 자동 로그인 + 로그인 5초 뒤 화면 잠금이다(ADR-171).
+  - 자동 로그인: 서버 앞에서 `Win+R` → `netplwiz` → "사용자 이름과 암호를 입력해야 이 컴퓨터를 사용할 수 있음" 해제 → Microsoft 계정 비밀번호(PIN 아님) 두 번.
+  - 잠금: 예약 작업 "oax lock after autologon".
+  - 전제: "Windows Hello 로그인만 허용"을 끈다(`DevicePasswordLessBuildVersion`=0).
+- 사이트가 Cloudflare 오류를 내면: 서버 `LastBootUpTime` · 이벤트 1074 · `query user` · `docker ps` 순서로 본다(T31).
+- 맥에서 Tailscale 주소로 닿지 않으면 맥의 다른 VPN이 경로를 가로챘는지 본다(`route -n get <tailscale-ip>`, T31 7-1).
+

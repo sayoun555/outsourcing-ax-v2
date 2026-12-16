@@ -814,3 +814,32 @@ def test_run_command_stops_when_another_run_holds_the_lock(
     with run_lock(tmp_path / "data" / "oax-run.lock"):
         assert main(["run"]) == EXIT_RUN_LOCKED
     assert "다른 실행이 돌고 있다" in capsys.readouterr().err
+
+
+def test_a_gated_portfolio_is_not_offered_to_the_ai_unless_the_posting_asks(
+    engine: Engine, templates: TemplateStore
+) -> None:
+    """출가씨앗처럼 only_when이 있는 포트폴리오는 공고가 그 낱말을 말하지 않으면 AI 후보에도, 근거
+    사실에도 들지 않는다(ADR-172). 사용자: "왜 자꾸 관리자 화면에서 출가씨앗이 나오는건데"."""
+    gated = replace(BOOKING_WEB, only_when=("supabase",))
+    job_id = to_approval(engine, templates, 1411)
+    human_move(engine, job_id, JobStatus.DRAFT_REQUESTED, {})
+    choice = {"picks": [{"portfolio_id": "design-site", "reason": DESIGN_REASON}]}
+    adapter = FakeLlmAdapter([choice, PROPOSAL])
+    context = context_for(
+        adapter, templates, facts=CHOICE_FACTS, catalog=PortfolioCatalog((DESIGN_SITE, gated))
+    )
+
+    run_pipeline(engine, context)
+
+    choice_request, proposal_request = adapter.requests[:2]
+    assert "booking-web" not in choice_request.user_input
+    assert "booking-web" not in str(choice_request.output_schema)
+    assert "병원 예약 API" not in proposal_request.user_input
+    # 가짜 제안서(PROPOSAL)가 빠진 사실 booking-api를 인용하자 인용 검사가 한 번 다시 쓰게 했다:
+    # 근거 목록뿐 아니라 인용 검사에서도 그 사실이 막힌다.
+    assert [r.purpose for r in adapter.requests] == [
+        PORTFOLIO_CHOICE_PURPOSE,
+        "proposal_draft",
+        "proposal_draft",
+    ]

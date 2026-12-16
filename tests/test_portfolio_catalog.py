@@ -83,6 +83,42 @@ def test_summary_is_optional_and_written_only_when_set() -> None:
     assert parse_portfolios_yaml(text).get("b").summary == "브랜드 웹 UI를 디자인했다"
 
 
+def test_only_when_is_optional_matches_any_word_and_round_trips() -> None:
+    """출가씨앗은 공고가 Supabase를 말할 때만(ADR-172). 대소문자 · 한글 표기 어느 것이든."""
+    chulga = Portfolio(
+        "chulga-seed",
+        "출가씨앗",
+        None,
+        {},
+        ("event-webapp",),
+        only_when=("supabase", "수파베이스", "슈퍼베이스", "슈퍼 베이스"),
+    )
+    plain = Portfolio("lms", "LMS", None, {}, ("x",))
+    catalog = PortfolioCatalog((plain, chulga))
+
+    text = portfolios_yaml_text(catalog)
+
+    assert parse_portfolios_yaml(text) == catalog
+    assert text.count("only_when:") == 1
+    assert chulga.is_open_for("백엔드는 Supabase(PostgreSQL)로")
+    assert chulga.is_open_for("DB는 슈퍼베이스를 씁니다")
+    assert not chulga.is_open_for("관리자 화면에서 회원 · 주문을 관리")
+    assert plain.is_open_for("무엇이든")
+    assert [p.id for p in catalog.open_for("관리자 화면").portfolios] == ["lms"]
+    assert [p.id for p in catalog.open_for("SUPABASE 인증").portfolios] == ["lms", "chulga-seed"]
+
+
+@pytest.mark.parametrize(
+    ("only_when", "message"),
+    [("[]", "only_when은 낱말"), ("supabase", "only_when은 낱말"), ("['  ']", "빈 낱말")],
+)
+def test_bad_only_when_rejects_the_whole_file(only_when: str, message: str) -> None:
+    base = "id: a, title: t, link: null, site_numbers: {}, fact_ids: [x]"
+    item = f"{{{base}, only_when: {only_when}}}"
+    with pytest.raises(InvalidPortfolioError, match=message):
+        parse_portfolios_yaml(f"portfolios:\n  - {item}\n")
+
+
 @pytest.mark.parametrize(
     ("summary", "message"),
     [

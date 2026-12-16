@@ -15,6 +15,12 @@
         fact_ids:
           - booking-api-spring
 
+`only_when`(없어도 된다)은 낱말 목록이다. 있으면 공고 제목 · 본문 · 요구 · 질문에 그 낱말 중 하나가
+있을 때만 이 포트폴리오를 추천하고, 이 포트폴리오에만 묶인 사실을 근거로 쓴다(ADR-172). 사람이 결재
+화면에서 직접 고르면 막지 않는다. 예: 출가씨앗은 공고가 Supabase를 말할 때만.
+
+      only_when: [supabase, 수파베이스, 슈퍼베이스, 슈퍼 베이스]
+
 사실 그래프와 같은 원칙으로 읽는다: 키가 빠지거나 모르는 키가 있거나 형이 다르면 파일 전체를
 거부하고 기본값을 채우지 않는다. 링크가 없으면 `link: null`, 사이트 번호가 없으면
 `site_numbers: {}`로 적는다. `summary`만은 없어도 된다(키를 뺀다, ADR-101). 관련 사실은 하나
@@ -42,7 +48,7 @@ MAX_SUMMARY_CHARS = 600
 
 _PORTFOLIOS_KEY = "portfolios"
 _FIELDS = ("id", "title", "link", "site_numbers", "fact_ids")
-_OPTIONAL_FIELDS = ("summary",)
+_OPTIONAL_FIELDS = ("summary", "only_when")
 """없어도 되는 키. 예전 목록 파일에는 없다."""
 
 FILE_HEADER = (
@@ -65,6 +71,8 @@ class Portfolio:
     fact_ids: tuple[str, ...] = ()
     summary: str | None = None
     """무엇을 만든 포트폴리오인지 짧은 설명(ADR-101). AI 선택이 읽는다. 없으면 None이다."""
+    only_when: tuple[str, ...] = ()
+    """공고가 이 낱말 중 하나를 말할 때만 자동 추천 · 근거에 쓴다(ADR-172). 비면 늘 쓴다."""
 
     def __post_init__(self) -> None:
         if PORTFOLIO_ID_PATTERN.fullmatch(self.id) is None:
@@ -91,6 +99,16 @@ class Portfolio:
             raise InvalidPortfolioError("fact_ids가 비었다. 관련 사실을 하나 이상 적는다")
         if len(set(self.fact_ids)) != len(self.fact_ids):
             raise InvalidPortfolioError("fact_ids에 같은 사실이 두 번 있다")
+        if any(not word.strip() for word in self.only_when):
+            raise InvalidPortfolioError("only_when에 빈 낱말이 있다")
+
+    def is_open_for(self, posting_text: str) -> bool:
+        """공고 글(제목 · 본문 · 요구 · 질문)이 이 포트폴리오를 불러내는가. only_when이 없으면
+        늘 그렇다. 대소문자를 가리지 않는다."""
+        if not self.only_when:
+            return True
+        posting = posting_text.casefold()
+        return any(word.casefold() in posting for word in self.only_when)
 
     def as_yaml_item(self) -> dict[str, Any]:
         """파일에 적을 묶음. summary는 있을 때만 적는다(없으면 키가 없다)."""
@@ -101,6 +119,7 @@ class Portfolio:
             "link": self.link,
             "site_numbers": {str(site): number for site, number in self.site_numbers.items()},
             "fact_ids": list(self.fact_ids),
+            **({"only_when": list(self.only_when)} if self.only_when else {}),
         }
 
 
@@ -136,6 +155,12 @@ class PortfolioCatalog:
             if portfolio.id == portfolio_id:
                 return portfolio
         raise InvalidPortfolioError(f"없는 포트폴리오다: {portfolio_id}")
+
+    def open_for(self, posting_text: str) -> Self:
+        """이 공고에 자동으로 쓸 수 있는 포트폴리오만 남긴 목록(only_when, ADR-172)."""
+        return replace(
+            self, portfolios=tuple(p for p in self.portfolios if p.is_open_for(posting_text))
+        )
 
     def added(self, portfolio: Portfolio) -> Self:
         return replace(self, portfolios=(*self.portfolios, portfolio))
@@ -201,6 +226,7 @@ def _portfolio_from(position: int, item: object) -> Portfolio:
             site_numbers=_site_numbers(item["site_numbers"]),
             fact_ids=_fact_ids(item["fact_ids"]),
             summary=_text(item, "summary") if "summary" in item else None,
+            only_when=_words(item["only_when"]) if "only_when" in item else (),
         )
     except InvalidPortfolioError as error:
         raise InvalidPortfolioError(f"{label}: {error}") from error
@@ -250,6 +276,12 @@ def _site_numbers(value: object) -> dict[Site, str]:
 def _fact_ids(value: object) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(type(item) is str for item in value):
         raise InvalidPortfolioError("fact_ids는 사실 id 문자열 목록이어야 한다")
+    return tuple(value)
+
+
+def _words(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value or not all(type(item) is str for item in value):
+        raise InvalidPortfolioError("only_when은 낱말 문자열 목록이어야 한다(없으면 키를 뺀다)")
     return tuple(value)
 
 

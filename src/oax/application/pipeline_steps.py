@@ -34,8 +34,10 @@ from oax.application.portfolio_choice import (
     ChosenPortfolio,
     choose_portfolios,
     facts_within,
+    open_for_posting,
     own_fact_ids,
     person_choice,
+    posting_text,
     record_choice_audit,
 )
 from oax.application.portfolio_pick import load_fit_requirements
@@ -458,8 +460,14 @@ def _draft_work(
         person_ids = requested_portfolio_ids(session, job_id)
     template = context.templates.read(template_name)
     requirements = tuple(ProposalRequirement(row.kind, row.value) for row in rows)
-    fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, context.facts)
-    rule_picks = pick_portfolios(fit, context.catalog)
+    # only_when 포트폴리오(출가씨앗 = Supabase)는 공고가 그 낱말을 말할 때만 추천 · 근거에 쓴다
+    # (ADR-172). 사람이 직접 고른 초안은 아래 facts_within이 고른 것 그대로 다룬다.
+    text = posting_text(title, body, [r.value for r in requirements], [q.label for q in questions])
+    catalog, auto_facts = open_for_posting(
+        context.catalog, context.facts, text, keep=context.always_facts
+    )
+    fit: OntologyFit = fit_by_ontology(fit_requirements, context.ontology, auto_facts)
+    rule_picks = pick_portfolios(fit, catalog)
     choice_input = ChoiceInput(
         title, body, tuple(ChoiceRequirement(r.kind, r.value) for r in requirements)
     )
@@ -467,7 +475,9 @@ def _draft_work(
         # 사람이 결재 화면에서 고른 포트폴리오로 쓴다. AI는 고르지 않는다(ADR-130).
         chosen, choice_failure = person_choice(person_ids, context.catalog), None
     else:
-        chosen, choice_failure = _choose(budget, context, choice_input, rule_picks)
+        chosen, choice_failure = _choose(
+            budget, context, choice_input, rule_picks, catalog=catalog, facts=auto_facts
+        )
     if chosen is not None:
         portfolios = tuple(c.portfolio for c in chosen)
     else:
@@ -478,9 +488,10 @@ def _draft_work(
     # 맞는 경력까지 빠진다(시험 test_draft_attaches_the_portfolios_the_ai_chose의 예약 API 경험).
     # 고른 포트폴리오의 경험은 공고 요구 · 검색에 안 걸려도 근거 앞쪽에 넣는다(사용자: "이제 체크한
     # 포폴 데이터를 가지고 하는거지?").
-    facts = context.facts
+    facts = auto_facts
     preferred: tuple[str, ...] = ()
     if person_ids is not None:
+        facts = context.facts
         facts = facts_within(facts, context.catalog, portfolios, keep=context.always_facts)
         preferred = own_fact_ids(context.catalog, portfolios)
     hits = context.search(search_query(title, requirements))
@@ -558,19 +569,22 @@ def _choose(
     context: PipelineContext,
     choice_input: ChoiceInput,
     rule_picks: Sequence[PortfolioPick],
+    *,
+    catalog: PortfolioCatalog,
+    facts: FactGraph,
 ) -> tuple[tuple[ChosenPortfolio, ...] | None, str | None]:
     """(AI가 고른 것, 실패 이유). 목록이 비었으면 부르지 않는다(None, None). AI 선택이 실패하면
     초안을 멈추지 않고 규칙 추천을 쓴다(None, 이유, ADR-101). AI를 지금 못 쓰거나 시간이 넘었으면
     단계를 멈추고 나중에 다시 한다(ADR-096)."""
-    if not context.catalog.portfolios:
+    if not catalog.portfolios:
         return None, None
     try:
         chosen = choose_portfolios(
             budget,
             choice_input,
             rule_picks=rule_picks,
-            catalog=context.catalog,
-            facts=context.facts,
+            catalog=catalog,
+            facts=facts,
         )
     except (LlmUnavailableError, LlmTimeoutError):
         raise

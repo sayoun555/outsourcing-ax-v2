@@ -181,6 +181,7 @@ def job_detail(request: Request, job_id: int) -> Response:
                 catalog=knowledge.catalog,
                 ontology=knowledge.ontology,
                 facts=knowledge.facts,
+                keep=settings.proposal_always_facts,
             )
         # 초안 단계에서 AI가 고른 것이 있으면 그것을 보이고 결재 폼에서도 고른다(ADR-101).
         ai_choice = None

@@ -12,7 +12,7 @@ from oax.domain.ontology import Ontology
 from oax.domain.portfolio import PortfolioCatalog
 from oax.domain.portfolio_pick import PortfolioPick, pick_portfolios
 from oax.domain.requirement import RequirementKind
-from oax.infrastructure.db.models import Requirement
+from oax.infrastructure.db.models import Job, Requirement
 
 
 def load_fit_requirements(session: Session, job_id: int) -> tuple[FitRequirement, ...]:
@@ -30,6 +30,17 @@ def recommend_portfolios(
     catalog: PortfolioCatalog,
     ontology: Ontology,
     facts: FactGraph,
+    keep: tuple[str, ...] = (),
 ) -> tuple[PortfolioPick, ...]:
-    fit = fit_by_ontology(load_fit_requirements(session, job_id), ontology, facts)
-    return pick_portfolios(fit, catalog)
+    """결재 화면의 추천. only_when 포트폴리오는 공고가 그 낱말을 말할 때만 든다(ADR-172) — 초안
+    단계와 같은 규칙이다(open_for_posting)."""
+    from oax.application.custom_questions import questions_of
+    from oax.application.portfolio_choice import open_for_posting, posting_text
+
+    requirements = load_fit_requirements(session, job_id)
+    job = session.get_one(Job, job_id)
+    labels = [question.label for question in questions_of(job)]
+    text = posting_text(job.title, job.body, [r.value for r in requirements], labels)
+    opened, opened_facts = open_for_posting(catalog, facts, text, keep=keep)
+    fit = fit_by_ontology(requirements, ontology, opened_facts)
+    return pick_portfolios(fit, opened)

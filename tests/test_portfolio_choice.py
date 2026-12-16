@@ -13,7 +13,9 @@ from oax.application.portfolio_choice import (
     choice_candidates,
     choose_portfolios,
     facts_within,
+    open_for_posting,
     own_fact_ids,
+    posting_text,
     stored_choice,
 )
 from oax.domain.facts import Fact, FactGraph
@@ -214,3 +216,36 @@ def test_own_facts_of_the_chosen_portfolios_come_in_their_order() -> None:
 
     assert own_fact_ids(catalog, (chulga, lms)) == ("event-webapp", "lms-video")
     assert own_fact_ids(catalog, ()) == ()
+
+
+def test_a_gated_portfolio_and_its_own_facts_stay_out_unless_the_posting_asks() -> None:
+    """사용자(2026-12-16): "왜 자꾸 관리자 화면에서 출가씨앗이 나오는건데"(ADR-172). 출가씨앗
+    사실의 "관리자 화면"이 관리자 페이지 공고마다 경로를 만들었다. 출가씨앗에만 묶인 경험은 빼고,
+    다른 포트폴리오와 함께 묶인 클라우드 사실은 둔다."""
+    facts = FactGraph(
+        (
+            Fact("team", "팀 3명", 1, "팀", True),
+            Fact("cloud", "AWS · Google Cloud · Supabase로 배포한다", 2, "클라우드", True),
+            Fact("event-webapp", "행사 웹앱과 관리자 화면을 Supabase로 만들었다", 3, "출가", True),
+        )
+    )
+    lms = Portfolio("lms", "LMS", None, {}, ("cloud",))
+    chulga = Portfolio(
+        "chulga-seed", "출가씨앗", None, {}, ("cloud", "event-webapp"), only_when=("supabase",)
+    )
+    catalog = PortfolioCatalog((lms, chulga))
+
+    admin = posting_text("관리자 페이지 개발", "회원 · 주문 관리자 화면", ["관리자 페이지"], [])
+    opened, kept = open_for_posting(catalog, facts, admin, keep=("team",))
+    assert [p.id for p in opened.portfolios] == ["lms"]
+    assert [f.id for f in kept.facts] == ["team", "cloud"]
+
+    asked = posting_text("관리자 페이지", "백엔드는 Supabase", [], ["Supabase 써 보셨나요?"])
+    opened, kept = open_for_posting(catalog, facts, asked)
+    assert (opened, kept) == (catalog, facts)
+
+
+def test_question_labels_count_as_the_posting() -> None:
+    chulga = Portfolio("chulga-seed", "출가씨앗", None, {}, ("x",), only_when=("슈퍼베이스",))
+    text = posting_text("웹앱", "본문", [], ["슈퍼베이스 경험이 있나요?"])
+    assert chulga.is_open_for(text)

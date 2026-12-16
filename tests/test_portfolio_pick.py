@@ -160,3 +160,49 @@ def test_recommendation_reads_stored_requirements(engine: Engine) -> None:
         RequirementKind.DOMAIN,
     ]
     assert [(pick.portfolio.id, pick.score) for pick in picks] == [("booking-web", 90)]
+
+
+def test_recommendation_leaves_out_a_gated_portfolio_unless_the_posting_asks(
+    engine: Engine,
+) -> None:
+    """결재 화면 추천도 초안과 같은 규칙(ADR-172): only_when 낱말이 공고에 없으면 그 포트폴리오도,
+    그 포트폴리오에만 묶인 사실의 경로도 빠진다."""
+    gated = Portfolio(
+        "booking-web", "병원 예약 웹", None, {}, ("booking-api",), only_when=("supabase",)
+    )
+
+    def stored_job(number: str, body: str) -> int:
+        with Session(engine) as session, session.begin():
+            job = Job(
+                site="wishket",
+                external_id=number,
+                body=body,
+                status="SCORED",
+                version=FIRST_VERSION,
+            )
+            session.add(job)
+            session.flush()
+            session.add(
+                Requirement(
+                    job_id=job.id,
+                    kind="technology",
+                    value="Spring Boot 백엔드",
+                    evidence_quote="Spring Boot 백엔드",
+                    evidence_location={"source": "body"},
+                )
+            )
+            return job.id
+
+    def picks_for(job_id: int) -> list[str]:
+        with Session(engine) as session:
+            picks = recommend_portfolios(
+                session,
+                job_id,
+                catalog=PortfolioCatalog((gated,)),
+                ontology=ONTOLOGY,
+                facts=FACTS,
+            )
+        return [pick.portfolio.id for pick in picks]
+
+    assert picks_for(stored_job("1", "Spring Boot 백엔드 개발")) == []
+    assert picks_for(stored_job("2", "Spring Boot 백엔드, DB는 Supabase")) == ["booking-web"]

@@ -91,29 +91,40 @@ tmux new-session -d -s claude -x 200 -y 50 -c "$WORK" \
   "claude --channels plugin:$PLUGIN --permission-mode $MODE"
 echo "claude 세션을 띄웠다(tmux 세션 claude). 화면 보기: docker exec oax-claude-discord tmux capture-pane -pt claude"
 
-# 자동 모드로 바꾸기(T30): v2.1.339는 --permission-mode auto · 설정 defaultMode=auto를 줘도 Manual로 뜬다.
-# 뜬 뒤 Shift+Tab 순환(Manual → accept edits → plan → auto)에서는 auto가 켜진다. 화면 아래 줄을 보며
-# auto가 보일 때까지 누른다. 시작 옵션이 먹는 판이 오면 처음부터 auto라 누르지 않는다.
-if [ "$MODE" = "auto" ]; then
-  tries=0
-  while [ "$tries" -lt 30 ]; do
-    footer=$(tmux capture-pane -pt claude 2>/dev/null | tail -n 3 || true)
-    case "$footer" in
-      *"auto mode on"*) echo "권한 모드: 자동"; break ;;
-      # 다른 모드의 아래 줄: "manual mode on · ? for shortcuts" · "accept edits on (shift+tab to cycle)" ·
-      # "plan mode on (shift+tab to cycle)". 아직 그려지지 않았으면 둘 다 없어 기다린다.
-      *"for shortcuts"* | *"to cycle"*) tmux send-keys -t claude BTab ;;
-    esac
-    tries=$((tries + 1))
-    sleep 1
-  done
+# 자동 모드 지키기(T30 · T32): v2.1.339~340은 --permission-mode auto · 설정 defaultMode=auto를 줘도 Manual로
+# 뜬다. 뜬 뒤 Shift+Tab 순환(Manual → accept edits → plan → auto)에서는 auto가 켜진다.
+# 세션이 살아 있는 동안 5초마다 화면 아래 줄을 보고, 다른 모드면 한 번 누른다. 처음 30초만 보던 때(T30)는
+# Claude Code가 새 판으로 올라가며 띄운 안내 창("Auto now compacts near 400k tokens", 2026-12-10)이 그 30초를
+# 다 가려 Manual로 남았다(T32).
+auto_seen=0
+keep_auto() {
+  [ "$MODE" = "auto" ] || return 0
+  footer=$(tmux capture-pane -pt claude 2>/dev/null | tail -n 3 || true)
   case "$footer" in
-    *"auto mode on"*) ;;
-    *) echo "권한 모드를 자동으로 바꾸지 못했다. 명령마다 주인 DM에 허락 버튼이 간다" >&2 ;;
+    *"auto mode on"*)
+      if [ "$auto_seen" -eq 0 ]; then
+        echo "권한 모드: 자동"
+        auto_seen=1
+      fi
+      ;;
+    # 다른 모드면 auto까지 남은 횟수만큼 한 번에 누른다. 한 번씩 5초 간격으로 누르면 그사이 일하던 Claude가
+    # plan 모드(읽기만)에 걸린다. 아직 그려지지 않았거나 안내 창이면 아래 줄에 이 문구가 없어 기다린다.
+    *"manual mode on"*) press_btab 3 ;;
+    *"accept edits on"*) press_btab 2 ;;
+    *"plan mode on"*) press_btab 1 ;;
   esac
-fi
+}
+press_btab() {
+  n=$1
+  while [ "$n" -gt 0 ]; do
+    tmux send-keys -t claude BTab
+    sleep 0.3
+    n=$((n - 1))
+  done
+}
 while tmux has-session -t claude 2>/dev/null; do
-  sleep 15
+  keep_auto
+  sleep 5
 done
 echo "claude 세션이 끝났다. 컨테이너를 끝내 Docker가 다시 띄우게 한다." >&2
 exit 1

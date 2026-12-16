@@ -33,6 +33,7 @@ powershell -ExecutionPolicy Bypass -File ci\jenkins\install.ps1
 ```
 - Java 21 JRE(Temurin zip) · Jenkins LTS war · 플러그인(pipeline · git · timestamper · stage view)을 받아 SHA-256으로 확인한다. 관리자 권한은 필요 없다.
 - 작업 스케줄러 작업 **"oax Jenkins"**가 Windows 로그인 때 띄운다. Docker Desktop처럼 사용자가 로그인해 있는 동안 돈다. 윈도 서비스로 돌리지 않는 이유: 서비스 계정은 사용자의 docker · gh · git 자격 증명을 못 쓴다.
+- 그래서 서버 PC는 **자동 로그인 + 로그인 5초 뒤 화면 잠금**이다(ADR-171). Windows 업데이트가 재부팅해도 로그인 세션이 다시 생겨 Jenkins · Docker Desktop이 뜬다. 자동 로그인이 없을 때 05:30 재부팅으로 두 번 멈췄다(T31).
 - 127.0.0.1:8080에서만 듣는다. 웹훅 대신 1분마다 확인(poll)하는 것도 Jenkins를 인터넷에 열지 않기 위해서다.
 - 힙 512MB(`-Xmx512m`). 떠 있을 때 400MB 안팎이다.
 
