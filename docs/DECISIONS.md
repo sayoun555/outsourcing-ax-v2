@@ -5384,3 +5384,39 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 - 등록은 서버의 위시켓 로그인 세션으로 사람이 누르는 순서대로 했다(표지 파일 → 자르기 창 등록 완료 → 상세 이미지 → 칸 채움 → 등록). 제출 전 필수 칸 검사 0건 · 표지 잘림 · 이미지 첨부 · 분야 선택 · 공개를 확인한 뒤에만 눌렀다.
 - 문제 하나(T33): 이끼잡은 프로젝트 배경 299자가 저장되지 않아 플러스가 빠졌다. 사이트 글의 한 줄을 더해 345자로 다시 저장했다.
 - 이미지 생성기 · 등록 스크립트는 저장소 밖(사용자 다운로드 폴더 `위시켓-포트폴리오-초안/도구`)에 둔다. 위시켓 계정 이름과 개인 프로젝트 글이 들어 있어 공개 저장소에 넣지 않는다.
+
+### ADR-174 새 포트폴리오 3개를 온톨로지에 잇는다 — 개념 14개 추가 · 사실 문장 보강 · 기술 스택 사실 2개 — 2026-12-17 확정
+
+**배경**
+- 사용자(2026-12-17): "추가된 것들 마무리해 온톨로지화 하고".
+- 운영 온톨로지(개념 78개)에 새 사실 7개(ADR-173)를 대 보니 비어 있는 곳이 있었다. 개념은 사실 문장 안의 말로만 잇는다(`Ontology.concepts_in`).
+  - 공고에 흔한 "임베디드" · RTOS · MCU 개념이 없었다. 차량 사실은 펌웨어 · CAN FD · UART · BLE에는 닿았지만 "임베디드 개발" 요구에는 닿지 않았다.
+  - 바퀴벌레 아카이브 설계 사실(헥사고날 · 도메인 모델 · ArchUnit · 낙관적 잠금 · 요구사항 추적 · 설계 결정)이 어떤 개념에도 닿지 않았다.
+  - "시험 110개"는 테스트 개념에, 이끼잡 "공고를 모으고"는 크롤러 개념에 닿지 않았다.
+  - 두 프로젝트의 기술 스택(PostgreSQL · Redis · Next.js · Nginx · Playwright)은 사실에 없었다.
+
+**결정**
+1. 개념 14개를 더한다(운영 `data/ontology.yaml`): 임베디드 · RTOS · FreeRTOS · MCU · S32K144 · BCM · Jetpack Compose · 헥사고날 아키텍처 · 도메인 모델 · ArchUnit · 낙관적 잠금 · 요구사항 추적 · 설계 결정 기록 · Nginx. 펌웨어의 상위 개념에 임베디드를 둔다.
+   - 상위 관계: FreeRTOS ⊂ RTOS ⊂ 임베디드, S32K144 ⊂ MCU ⊂ 임베디드, BCM ⊂ 차량 · 임베디드, Jetpack Compose ⊂ Android, 헥사고날 · 도메인 모델 ⊂ 백엔드, ArchUnit ⊂ 테스트, 낙관적 잠금 ⊂ 데이터베이스, 요구사항 추적 · 설계 결정 기록 ⊂ 문서, Nginx ⊂ 배포.
+2. 사실 문장 3개를 보강한다(뜻은 그대로, 공고가 쓰는 말을 괄호로): "시험(테스트) 110개", "자동으로 모으고(크롤링)", "요구사항 451개를 설계 · 검증까지 잇는 요구사항 추적".
+3. 사실 2개를 더한다: `roach-archive-stack` · `ikkijob-stack`. 사이트 사례 글의 기술 스택 줄을 user-notes 29 · 30줄에 옮겨 출처로 둔다. 바퀴벌레 아카이브의 앱(Kotlin · SwiftUI)은 사용자가 맡지 않았으므로 "웹 · 앱이 같은 API를 쓰며"로만 쓴다(Android · iOS 개념에 닿지 않게). 이끼잡의 Next.js는 맡은 역할(기획 · 백엔드 · 배포)이 아니라 빼고 쓴다.
+4. 바꾸기 전 파일은 운영 `data/backup-20261217-ontology/`에 둔다.
+
+**누가**: 사람 결정(온톨로지화). 개념 · 관계 · 문장은 에이전트 결정(근거: 온톨로지 머리말 "개념을 더할 때 그 경험을 말하는 검수된 사실이 있는지 먼저 본다" — 새 개념마다 그 말을 담은 검수된 사실이 있다).
+
+**확인(운영, 2026-12-17)**: 개념 92개 · 사실 36개로 다시 읽힘. 사실 → 개념:
+- `vehicle-control-roles` → android · bcm · c-language · firmware · freertos · jetpack-compose · kotlin · requirements-document · s32k144 · vehicle
+- `vehicle-control-bcm-tests` → bcm · firmware · testing · vehicle
+- `roach-archive-backend-design` → adr · archunit · domain-model · hexagonal-architecture · java · optimistic-locking · spring-boot · testing · traceability
+- `roach-archive-stack` → api · deployment · docker · java · jenkins · nextjs · nginx · postgresql · redis · spring-boot
+- `ikkijob-service` → ai · backend · crawler · deployment · java · recruiting · spring-boot
+- `ikkijob-stack` → deployment · discord · java · nginx · playwright · postgresql · redis · spring-boot
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| "시험" · "수집"을 동의어로 | "시험 운영" · "데이터 수집" 같은 공고 말에 잘못 붙는다. 사실 문장에 공고 말을 괄호로 더하는 편이 좁다 |
+| 바퀴벌레 스택 사실에 Android · iOS를 그대로 | 앱을 만들지 않았는데 Android · iOS 경험 경로가 생긴다 |
+| 개념만 더하고 스택 사실은 두지 않기 | PostgreSQL · Redis · Nginx 공고에서 두 프로젝트가 근거로 나오지 않는다 |
+
+**고칠 곳**: 운영 `data/ontology.yaml` · `data/facts.yaml` · `data/portfolios.yaml` · `data/portfolio-notes/user-notes.md`(저장소 밖)
