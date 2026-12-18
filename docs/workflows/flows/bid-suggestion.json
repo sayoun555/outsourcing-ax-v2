@@ -1,0 +1,73 @@
+{
+  "title": "협의 공고의 지원 금액 추천",
+  "summary": "사람이 공고 화면을 열면, 금액 칸에 적힌 금액이 먼저 들어가고, 금액이 협의뿐이면 비슷한 공고의 시장 값과 난이도로 계산한 추천 금액과 근거 한 줄이 들어간다(ADR-175).",
+  "lanes": [
+    {"id": "user", "label": "사람", "color": "orange", "human": true},
+    {"id": "web", "label": "웹 화면", "color": "blue"},
+    {"id": "calc", "label": "추천 계산", "color": "purple"},
+    {"id": "db", "label": "DB · 시장 원장", "color": "cyan"}
+  ],
+  "steps": [
+    {
+      "lane": "user",
+      "title": "공고 열기",
+      "text": "결재함에서 공고를 연다(GET /jobs/{id}).",
+      "why": "견적 · 지원 결정은 공고 화면에서 한다. 금액도 같은 화면에서 정해야 한 번에 결재한다(ADR-162).",
+      "out": "공고 번호"
+    },
+    {
+      "lane": "web",
+      "title": "적힌 금액 찾기",
+      "text": "사이트 금액 칸(source_meta.price_text) → 본문에서 뽑은 예산 요구(requirements.kind = budget) 차례로 금액을 읽는다. 범위면 큰 쪽이다.",
+      "why": "사용자: \"기본적인 금액이 적혀 있으면 그게 가장 먼저 나와야해\". 의뢰인이 적은 금액이 시장 추정보다 정확하다. 시험 test_a_written_amount_comes_first.",
+      "code": ["src/oax/application/market.py:stated_budget_won", "src/oax/web/inbox_routes.py:bid_defaults"],
+      "out": "금액 또는 없음"
+    },
+    {
+      "lane": "db",
+      "title": "비교 대상 읽기",
+      "text": "적힌 금액이 없을 때만, 같은 사이트 · 최근 90일 원장 행(그 공고 자신 제외)과 공고 요구를 읽는다.",
+      "why": "분야로 미리 거르지 않는다. 위시켓 분야는 \"개발\"처럼 거칠어서, 유형(제목)으로 먼저 고르고 모자랄 때만 분야로 넓힌다. 90일은 시장 비교와 같은 창이다(ADR-155).",
+      "code": ["src/oax/application/market.py:load_bid_suggestion", "src/oax/application/market.py:_listings"],
+      "out": "시장 행 · 요구"
+    },
+    {
+      "lane": "calc",
+      "title": "유형 · 기준 고르기",
+      "text": "제목으로 유형(카페24 → … → 홈페이지)을 가르고, 유형 + 기간대(10건부터) → 유형(5건부터) → 다음 유형 → 분야 → 외주형 전체 차례로 첫 기준을 쓴다.",
+      "why": "요구까지 보면 \"관리자\"가 흔해 서버 점검(#89)이 관리자 시스템 2,500만으로 갔다. 7건뿐인 기간대의 중앙이 1억이라 MVP(#90)에 1억이 나왔다. 그래서 제목만 · 기간대 10건.",
+      "code": ["src/oax/domain/bid_suggestion.py:work_types", "src/oax/domain/bid_suggestion.py:_choices"],
+      "out": "기준 · 금액들"
+    },
+    {
+      "lane": "calc",
+      "title": "난이도 · 금액",
+      "text": "연동 묶음 · 웹 + 앱 · 안드로이드 + iOS · 기능 수로 점수를 매겨 25% · 중앙 · 75% 지점을 고르고 10만 원 단위로 반올림한다.",
+      "why": "사용자: \"서버라도 난이도에 따라 달라야하고\". 시험 test_harder_work_sits_higher_in_the_same_range(같은 범위에서 400만 / 800만). 10만 원 반올림은 지원서에 계산 티가 나지 않게.",
+      "code": ["src/oax/domain/bid_suggestion.py:difficulty", "src/oax/domain/bid_suggestion.py:suggest_bid"],
+      "out": "추천 금액 · 근거"
+    },
+    {
+      "lane": "web",
+      "title": "금액 칸 · 근거 줄",
+      "text": "금액 칸 처음 값: 사이트 금액 칸 → 본문 예산(안내 한 줄) → 추천(근거 한 줄). 이미 결정한 금액이 있으면 고치는 칸은 그 값이 앞선다.",
+      "why": "숫자만 넣으면 사람이 믿을지 판단할 수 없다. 기준 · 건수 · 가운데 절반 · 난이도 이유를 함께 보여야 고칠 수 있다. 시험 test_job_page_prefills_the_suggested_bid.",
+      "code": ["src/oax/web/inbox_routes.py:job_detail", "src/oax/web/templates/job.html"],
+      "out": "화면"
+    },
+    {
+      "lane": "user",
+      "title": "확인하고 결정",
+      "text": "금액을 확인 · 고쳐 지원 결정을 누른다(POST /jobs/{id}/decision). 그 값이 지원 금액이다.",
+      "why": "추천은 보조다. 위시켓 금액 칸은 숫자만 받고 0이면 제출 단추가 꺼지므로 사람이 정한 숫자가 들어가야 한다.",
+      "next": false
+    }
+  ],
+  "edges": [
+    {"from": 2, "to": 6, "label": "적힌 금액 있음"}
+  ],
+  "exits": [
+    {"from": [4], "title": "비슷한 공고 모자람", "text": "모든 기준이 5건 미만이면 추천하지 않는다. 금액 칸은 비고 근거 줄도 없다.", "label": "5건 미만"},
+    {"from": [2], "title": "손으로 등록한 공고", "text": "source_meta가 없으면 추천하지 않는다. 금액 칸은 빈다.", "label": "사이트 정보 없음"}
+  ]
+}

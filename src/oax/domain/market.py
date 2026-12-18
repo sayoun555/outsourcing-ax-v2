@@ -87,6 +87,8 @@ class MarketListing:
     """모집 마감으로 본 최종 지원자 수(ADR-154). 아직 모집 중이거나 못 봤으면 None."""
     collected: bool = False
     """상세까지 읽어 공고로 가져왔나(jobs에 있나)."""
+    title: str | None = None
+    """목록의 공고 제목. 금액 추천이 하는 일의 유형을 가를 때 쓴다(ADR-175)."""
 
     @property
     def is_project(self) -> bool:

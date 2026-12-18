@@ -260,6 +260,11 @@
           <label class="field">지원 금액(원) <input type="text" name="bid_price" inputmode="numeric" required value="{{ '{:,}'.format(current_bid.bid_price_won) if current_bid and current_bid.bid_price_won else ('{:,}'.format(bid_defaults.price) if bid_defaults.price else '') }}"></label>
           <label class="field">진행 기간(일) <input type="text" name="bid_period" inputmode="numeric" required placeholder="예: 60" value="{{ current_bid.bid_period_days if current_bid and current_bid.bid_period_days else (bid_defaults.period or '') }}"></label>
         </div>
+        {% if body_budget %}
+        <p class="notice bid-suggestion">공고 금액 칸은 협의지만 본문에 적힌 예산 {{ '{:,}'.format(body_budget) }}원을 처음 값으로 넣었다 — 확인하고 고친다.</p>
+        {% elif bid_suggestion %}
+        <p class="notice bid-suggestion">추천 금액 {{ '{:,}'.format(bid_suggestion.amount_won) }}원 — 비슷한 공고({{ bid_suggestion.basis }}) {{ bid_suggestion.count }}건의 가운데 절반 {{ '{:,}'.format(bid_suggestion.low // 10000) }}만~{{ '{:,}'.format(bid_suggestion.high // 10000) }}만 원(중앙 {{ '{:,}'.format(bid_suggestion.median // 10000) }}만) 가운데 난이도 {{ bid_suggestion.difficulty.position }}{% if bid_suggestion.difficulty.reasons %}({{ bid_suggestion.difficulty.reasons | join(' · ') }}){% endif %} 지점. 공고 금액이 협의라 시장 값으로 계산했다 — 확인하고 고친다.</p>
+        {% endif %}
         <div class="button-row"><button class="button" type="submit">금액 · 기간 고쳐 다시 자동 지원</button></div>
       </form>
       {% endif %}
@@ -299,6 +304,11 @@
       <label class="field">지원 금액(원) <input form="decision-form" type="text" name="bid_price" inputmode="numeric" value="{{ '{:,}'.format(bid_defaults.price) if bid_defaults.price else '' }}"></label>
       <label class="field">진행 기간(일) <input form="decision-form" type="text" name="bid_period" inputmode="numeric" placeholder="예: 60" value="{{ bid_defaults.period or '' }}"></label>
     </div>
+    {% if body_budget %}
+    <p class="notice bid-suggestion">공고 금액 칸은 협의지만 본문에 적힌 예산 {{ '{:,}'.format(body_budget) }}원을 처음 값으로 넣었다 — 확인하고 고친다.</p>
+    {% elif bid_suggestion %}
+    <p class="notice bid-suggestion">추천 금액 {{ '{:,}'.format(bid_suggestion.amount_won) }}원 — 비슷한 공고({{ bid_suggestion.basis }}) {{ bid_suggestion.count }}건의 가운데 절반 {{ '{:,}'.format(bid_suggestion.low // 10000) }}만~{{ '{:,}'.format(bid_suggestion.high // 10000) }}만 원(중앙 {{ '{:,}'.format(bid_suggestion.median // 10000) }}만) 가운데 난이도 {{ bid_suggestion.difficulty.position }}{% if bid_suggestion.difficulty.reasons %}({{ bid_suggestion.difficulty.reasons | join(' · ') }}){% endif %} 지점. 공고 금액이 협의라 시장 값으로 계산했다 — 확인하고 고친다.</p>
+    {% endif %}
     {% endif %}
 
     {# 제안서(제출할 글)와 추가 질문 답. 결재 때 가장 먼저 읽는다(사용자 지시). #}

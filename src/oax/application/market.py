@@ -14,12 +14,14 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import ColumnElement, Engine, and_, or_, select
 from sqlalchemy.orm import Session
 
+from oax.domain.bid_suggestion import BidSuggestion, suggest_bid
+from oax.domain.budget import budget_ceiling_won
 from oax.domain.job import Site
 from oax.domain.listing import SkipReason
 from oax.domain.market import MarketListing, MarketSummary, resolve_posted_on, summarize_market
 from oax.domain.market_comparison import PEER_WINDOW_DAYS, PeerComparison, compare_to_peers
 from oax.infrastructure.collectors.base import ListItem
-from oax.infrastructure.db.models import Job
+from oax.infrastructure.db.models import Job, Requirement
 from oax.infrastructure.db.models import MarketListing as MarketListingRecord
 
 PERIOD_CHOICES = (7, 30, 90, 365)
@@ -148,6 +150,51 @@ def load_peer_comparison(session: Session, job: Job, *, today: date) -> PeerComp
     )
 
 
+def stated_budget_won(session: Session, job: Job) -> int | None:
+    """공고에 적힌 금액(ADR-175): 사이트 금액 칸 → 본문에서 뽑은 예산 요구(근거 인용이 있는 것)
+    차례. 사용자: "기본적인 금액이 적혀 있으면 그게 가장 먼저 나와야해". 금액 칸이 "협의 후
+    결정"이어도 본문에 "예산 1,000만 원 정도"가 있으면 그것을 쓴다. 범위면 큰 쪽이다."""
+    meta = job.source_meta or {}
+    price_text = _text(meta.get("price_text"))
+    if price_text is not None:
+        won = budget_ceiling_won([price_text])
+        if won is not None:
+            return won
+    values = session.scalars(
+        select(Requirement.value).where(Requirement.job_id == job.id, Requirement.kind == "budget")
+    ).all()
+    return budget_ceiling_won(list(values)) if values else None
+
+
+def load_bid_suggestion(session: Session, job: Job, *, today: date) -> BidSuggestion | None:
+    """금액 협의 공고의 지원 금액 추천(ADR-175). 공고에 금액이 적혀 있으면(`stated_budget_won`) ·
+    손으로 등록한 공고(사이트 정보 없음)면 None이다 — 적힌 금액이 처음 값이다.
+
+    비교 대상은 같은 사이트 · 최근 90일의 원장 행(그 공고 자신은 뺀다). 분야로 미리 거르지 않는다:
+    유형(제목)으로 고르고, 유형이 모자랄 때만 분야로 넓힌다."""
+    meta = job.source_meta
+    if meta is None or stated_budget_won(session, job) is not None:
+        return None
+    rows = session.scalars(
+        select(Requirement).where(Requirement.job_id == job.id).order_by(Requirement.id)
+    ).all()
+    since = today - timedelta(days=PEER_WINDOW_DAYS - 1)
+    peers = _listings(
+        session,
+        MarketListingRecord.site == job.site,
+        MarketListingRecord.external_id != job.external_id,
+        _listed_within(since, today),
+    )
+    return suggest_bid(
+        title=job.title,
+        requirement_texts=[row.value for row in rows],
+        feature_count=sum(1 for row in rows if row.kind == "feature"),
+        category=_text(meta.get("category")),
+        period_text=_text(meta.get("period_text")),
+        peers=peers,
+    )
+
+
 def _listed_within(since: date, today: date) -> ColumnElement[bool]:
     """올라온 날(모르면 처음 본 날)이 since~today(둘 다 포함)인 행(ADR-153 D5)."""
     record = MarketListingRecord
@@ -164,7 +211,8 @@ def _listed_within(since: date, today: date) -> ColumnElement[bool]:
 
 
 def _listings(session: Session, *conditions: ColumnElement[bool]) -> list[MarketListing]:
-    """조건에 맞는 원장 행. 집계에 쓰는 열만 고른다(제목 · 지역은 읽지 않는다)."""
+    """조건에 맞는 원장 행. 집계에 쓰는 열만 고른다(지역은 읽지 않는다). 제목은 금액 추천이
+    하는 일의 유형을 가를 때 쓴다(ADR-175)."""
     record = MarketListingRecord
     rows = session.execute(
         select(
@@ -178,6 +226,7 @@ def _listings(session: Session, *conditions: ColumnElement[bool]) -> list[Market
             record.skip_reason,
             record.final_applicants,
             Job.id,
+            record.title,
         )
         .outerjoin(Job, and_(Job.site == record.site, Job.external_id == record.external_id))
         .where(*conditions)
@@ -196,6 +245,7 @@ def _listing(
     skip_reason: str | None,
     final_applicants: int | None,
     job_id: int | None,
+    title: str | None = None,
 ) -> MarketListing:
     return MarketListing(
         site=site,
@@ -207,6 +257,7 @@ def _listing(
         skip_reason=_skip_reason(skip_reason),
         final_applicants=final_applicants,
         collected=job_id is not None,
+        title=_text(title),
     )
 
 

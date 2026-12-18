@@ -21,7 +21,11 @@ from oax.application.inbox import (
     load_inbox,
     load_job_detail,
 )
-from oax.application.market import load_peer_comparison
+from oax.application.market import (
+    load_bid_suggestion,
+    load_peer_comparison,
+    stated_budget_won,
+)
 from oax.application.pipeline_steps import requested_template
 from oax.application.portfolio_catalog import load_catalog
 from oax.application.portfolio_choice import stored_choice
@@ -193,6 +197,18 @@ def job_detail(request: Request, job_id: int) -> Response:
         current_bid = apply_choice(session, job_id)
         # 비슷한 공고의 금액 · 최종 지원자(ADR-155). 견적 · 지원 결정의 근거로 보인다.
         market_peer = load_peer_comparison(session, detail.job, today=request.app.state.today())
+        # 금액 협의 공고의 지원 금액 추천(ADR-175): 사이트 예산을 못 읽은 공고만. 금액 칸의 처음
+        # 값으로 넣고 근거를 함께 보인다. 사람이 확인하고 고친다.
+        # 처음 값 차례: 사이트 금액 칸 → 본문의 예산 요구 → 시장 + 난이도 추천(사용자: "기본적인
+        # 금액이 적혀 있으면 그게 가장 먼저 나와야해").
+        bid_suggestion = load_bid_suggestion(session, detail.job, today=request.app.state.today())
+        defaults = bid_defaults(detail.job.source_meta)
+        body_budget = None
+        if defaults["price"] is None:
+            body_budget = stated_budget_won(session, detail.job)
+            defaults["price"] = body_budget
+        if defaults["price"] is None and bid_suggestion is not None:
+            defaults["price"] = bid_suggestion.amount_won
         by_person = bool(ai_choice) and all(chosen.by_person for chosen in ai_choice or ())
         response = templates.TemplateResponse(
             request,
@@ -220,7 +236,9 @@ def job_detail(request: Request, job_id: int) -> Response:
                 "current_bid": current_bid,
                 "results": RESULTS,
                 "modes": SUBMIT_MODES,
-                "bid_defaults": bid_defaults(detail.job.source_meta),
+                "bid_defaults": defaults,
+                "bid_suggestion": bid_suggestion,
+                "body_budget": body_budget,
                 "market_peer": market_peer,
                 "min_peers": MIN_PEERS,
                 "peer_window_days": PEER_WINDOW_DAYS,
