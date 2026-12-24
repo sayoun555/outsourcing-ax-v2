@@ -33,7 +33,7 @@ uv run playwright install chromium
 cp .env.example .env              # 사이트 계정 · 웹훅 등을 채운다(설명은 파일 안에)
 uv run oax web-password           # 결재 화면 비밀번호(해시가 .env에 들어간다)
 uv run oax facts draft            # 사실 그래프 초안 → data/facts.yaml을 검수(reviewed: true)
-uv run oax serve                  # http://127.0.0.1:8790
+uv run oax serve                  # 결재 화면 + 스케줄러(이 기계에서만 열린다, 포트는 .env의 OAX_WEB_PORT)
 ```
 - 제안서 템플릿은 `data/templates/`(예: `기본.md`)에 넣고, 포트폴리오는 `uv run oax portfolio add`로 등록한다. `--summary "무엇을 만들었는지"`를 적어 두면 초안 단계의 AI가 공고마다 붙일 포트폴리오를 고를 때 읽는다(ADR-101).
 - 수집 · 자동 지원은 기본 꺼짐이다(`OAX_COLLECT_ENABLED` · `OAX_APPLY_ENABLED`).
@@ -51,27 +51,23 @@ uv run oax serve                  # http://127.0.0.1:8790
 | `oax stats` · `oax web` · `oax schedule` · `oax web-password` | 현황 · 웹만 · 스케줄러만 · 비밀번호 |
 
 ## 배포
-운영은 Windows PC 한 대의 Docker다. 결재 화면은 https://oax.example.com 으로 연다.
-- **main에 푸시하면 배포된다**: 그 PC의 Jenkins가 1분 안에 알아채 시험 → 빌드 → 무중단 배포까지 한다. 결과는 GitHub 커밋 상태 `jenkins/deploy`(ADR-134) → [`ci/jenkins/README.md`](ci/jenkins/README.md)
-- 웹은 두 벌(블루 · 그린)을 Caddy 뒤에 두고 한 벌씩 바꿔 끼운다. 스케줄러는 한 벌, DB는 Docker 볼륨이다(ADR-093).
-- Windows 업데이트로 재부팅돼도 Docker Desktop · Jenkins가 뜨도록 자동 로그인 + 바로 화면 잠금을 건다(ADR-171).
-- 앱은 127.0.0.1에서만 듣고, Cloudflare Tunnel(원격 관리 · 토큰 파일)이 바깥 주소를 잇는다.
-- 앞에 Cloudflare Access(이메일 확인 코드)가 있다. 들어올 수 있는 사람은 Access 그룹 "oax 팀"의 이메일 목록이고, 팀원을 더할 때는 그 목록만 고친다.
-- oax는 Access가 붙인 서명 토큰을 직접 검사해 이메일을 꺼낸다(서명 · 발급자 · 앱 · 만료). 토큰이 없거나 틀리면 403이다. 공용 비밀번호는 그 기계 안에서 직접 열 때만 쓴다.
+운영은 서버 한 대의 Docker다.
+- **main에 푸시하면 배포된다**: Jenkins가 시험 → 빌드 → 무중단 배포까지 하고, 결과를 GitHub 커밋 상태로 남긴다(ADR-134) → [`ci/jenkins/README.md`](ci/jenkins/README.md)
+- 웹은 두 벌(블루 · 그린)을 한 벌씩 바꿔 끼워, 배포하는 동안에도 결재 화면이 끊기지 않는다(ADR-093).
+- 앱은 바깥에 포트를 열지 않는다. 바깥에서는 인증을 통과한 팀원만 들어온다.
 
-순서(맥북 · 리눅스 · Windows Docker)와 재부팅 대비는 [`docs/deploy.md`](docs/deploy.md)에 있다.
+배포 순서는 [`docs/deploy.md`](docs/deploy.md)에 있다.
 
 ## AI를 쓰는 곳
 **구독 + 공식 `claude` CLI만** 쓴다(API 종량제 · 제3자 에이전트 도구는 쓰지 않는다).
 - 부르는 방식: 호출마다 빈 임시 폴더에서, 도구 · MCP · 사용자 설정을 끄고 JSON 스키마로 받는다.
 - 쓰는 곳: 요구 추출 · 요약 · LLM 적합도 점수(근거 경로와 견주는 비교용) · 포트폴리오 고르기 · 제안서 초안 · 커스텀 질문 답변 · 사실 그래프 초안 · 평가 심판
 - 쓰지 않는 곳: 수집 · 마감 확인 · 자동 지원 · 온톨로지 적합도 · 정책 분류 · 시장 비교 · 지원 금액 추천 · 근거 · 숫자 · 연락처 검사는 코드가 한다. 비슷한 납품 검색은 로컬 임베딩 모델(`multilingual-e5-small`)이다.
-- 디스코드에서 부르는 Claude Code(선택): 서버의 같은 구독 토큰으로, oax와 떨어진 컨테이너에서 공식 디스코드 채널 플러그인을 띄운다. 주인 한 명만 부르고, 권한은 자동 모드(검사 모델이 위험 · 주입만 막음)다 → [`docs/workflows/discord-claude.md`](docs/workflows/discord-claude.md)
 
 ## n8n
 n8n은 판단 없이 **연결만** 맡는다.
 - oax가 사건(새 공고 · 결재 필요 · 지원 결과 · 실패 등)을 웹훅으로 보내면, n8n이 메일 · 디스코드 · 구글 캘린더 · 노션으로 나른다.
-- 아침 결재 요약 · 주간 보고 · 상태 감시 · DB 백업 · 메일로 공고 등록은 토큰으로 지킨 `/api`를 부른다.
+- 아침 결재 요약 · 주간 보고 · 상태 감시 · DB 백업 · 메일로 공고 등록은 oax의 인증된 입구를 부른다.
 - 흐름 8개와 설치는 [`n8n/README.md`](n8n/README.md)에 있다.
 
 ## 안전장치
@@ -88,13 +84,13 @@ src/oax/
   domain/          규칙(순수 함수): 상태 머신 · 근거 검사 · 숫자 대조 · 예산 · 온톨로지 적합도 · 정책
   application/     흐름: 수집 · 처리 단계 · 결재 · 자동 지원 · 알림 · 사건 · 스케줄러
   infrastructure/  바깥: DB(SQLite · Alembic) · 수집기 · 지원기(Playwright) · LLM 어댑터 · 검색 · 서비스 설치
-  web/             결재 화면(FastAPI · Jinja2) · 로그인 · n8n 입구(/api)
+  web/             결재 화면(FastAPI · Jinja2) · 로그인 · n8n 입구
   eval/            정답셋 · 지표 · LLM 심판 · 평가 실행기
 config/            정책 분류 설정(policy.yaml)
-schemas/           사실 그래프 내보내기 형식(B가 같은 형식으로 읽는다)
+schemas/           사실 그래프 내보내기 형식(다른 도구도 같은 형식으로 읽는다)
 data/              온톨로지(ontology.yaml). 사실 · 포트폴리오 · 템플릿은 개인 자료라 git에서 뺀다
 n8n/               흐름을 만드는 스크립트 · 흐름 JSON · 설치 안내
-docker/            컨테이너 진입점 · 앞단(Caddy) 설정 · claude-discord/(디스코드에서 부르는 Claude Code 이미지)
+docker/            컨테이너 진입점 · 앞단(Caddy) 설정
 ci/                Jenkins 배포(main 푸시 → 시험 · 빌드 · 무중단 배포) · GitHub 상태 보고
 scripts/           배포 · LLM 격리 실측 · 모델 비교 같은 한 번씩 돌리는 스크립트
 docs/              설계 · 결정 기록 · 워크플로우 · 트러블슈팅 · 배포 · 운영 노하우

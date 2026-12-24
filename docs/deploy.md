@@ -165,5 +165,5 @@ git pull && uv sync && uv run oax service install   # 서비스 파일을 다시
   - 잠금: 예약 작업 "oax lock after autologon".
   - 전제: "Windows Hello 로그인만 허용"을 끈다(`DevicePasswordLessBuildVersion`=0).
 - 사이트가 Cloudflare 오류를 내면: 서버 `LastBootUpTime` · 이벤트 1074 · `query user` · `docker ps` 순서로 본다(T31).
-- 맥에서 Tailscale 주소로 닿지 않으면 맥의 다른 VPN이 경로를 가로챘는지 본다(`route -n get <tailscale-ip>`, T31 7-1).
+- 맥에서 Tailscale 주소로 닿지 않으면 맥의 다른 VPN이 경로를 가로챘는지 본다(`route -n get <Tailscale 주소>`, T31 7-1).
 

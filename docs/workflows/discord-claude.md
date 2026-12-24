@@ -138,7 +138,7 @@ claude 세션을 띄웠다(tmux 세션 claude). 화면 보기: docker exec oax-c
 
 실제 봇 토큰 · 주인 등록 · 자동 모드 뒤(같은 날):
 ```
-{"dmPolicy": "allowlist", "allowFrom": ["<주인 ID>"], "groups": {"<channel-id>": {"requireMention": false, "allowFrom": ["<주인 ID>"]}}, ...}
+{"dmPolicy": "allowlist", "allowFrom": ["<주인 ID>"], "groups": {"<채널 ID>": {"requireMention": false, "allowFrom": ["<주인 ID>"]}}, ...}
   ✔ plugin:discord:discord   7 tools
   ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents
 ```

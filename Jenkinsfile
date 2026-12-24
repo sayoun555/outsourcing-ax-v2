@@ -16,7 +16,9 @@ pipeline {
     pollSCM('* * * * *')   // 1분마다 main을 본다. 웹훅을 받으려면 Jenkins를 인터넷에 열어야 해서 쓰지 않는다
   }
   environment {
-    LIVE_DIR = 'C:\\Users\\<user>\\projects\\outsourcing-ax-v2'   // compose.yaml · .env · data가 있는 운영 폴더
+    // 운영 폴더(compose.yaml · .env · data)는 %USERPROFILE%\projects\outsourcing-ax-v2 다.
+    // Jenkins가 사용자 계정으로 돌아 bat의 %USERPROFILE%이 그 계정 폴더다(ci/jenkins/README.md).
+    LIVE_SUBDIR = 'projects\\outsourcing-ax-v2'
     GITHUB_REPO = 'sayoun555/outsourcing-ax-v2'
   }
   stages {
@@ -47,13 +49,13 @@ pipeline {
     stage('Sync live folder') {
       // compose.yaml · config · Caddyfile이 이 커밋과 같아지도록 운영 폴더를 빨리 감기한다.
       steps {
-        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\sync-live.ps1 -LiveDir "%LIVE_DIR%" -Commit %GIT_COMMIT%'
+        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File ci\\sync-live.ps1 -LiveDir "%USERPROFILE%\\%LIVE_SUBDIR%" -Commit %GIT_COMMIT%'
       }
     }
     stage('Deploy') {
       // 돌던 AI 초안 · 크롤링 · 지원이 끝나길 기다렸다가 그린 → 블루 → 스케줄러 순으로 바꿔 끼운다.
       steps {
-        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File "%LIVE_DIR%\\scripts\\deploy.ps1" -SkipBuild'
+        bat 'chcp 65001 >nul &&powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\\%LIVE_SUBDIR%\\scripts\\deploy.ps1" -SkipBuild'
       }
     }
   }

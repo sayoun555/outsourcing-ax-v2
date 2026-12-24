@@ -76,7 +76,7 @@
 - **호스트에 Python이 없다.** 시험 · 린트는 컨테이너에서 돌린다(저장소를 `/src`에 붙인다).
 
   ```powershell
-  docker run --rm -v "C:/Users/<user>/projects/outsourcing-ax-v2:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv --entrypoint sh oax:local -c "uv sync --frozen -q && uv run --frozen ruff check src tests && uv run --frozen pytest -q"
+  docker run --rm -v "C:/Users/<사용자>/projects/outsourcing-ax-v2:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv --entrypoint sh oax:local -c "uv sync --frozen -q && uv run --frozen ruff check src tests && uv run --frozen pytest -q"
   ```
 
 - **원래 실패하는 시험 2개**: Windows 체크아웃이 줄 끝을 CRLF로 바꿔서 생긴다. 코드 문제가 아니다.

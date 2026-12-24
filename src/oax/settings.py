@@ -172,7 +172,7 @@ class Settings(BaseSettings):
 
     web_port: int = 8790
     """`oax web`의 포트. 앱은 127.0.0.1에서만 듣는다(D7). 바깥 주소는 터널이 이어 준다. 같은 기계의
-    다른 프로젝트(C: 8765 · n8n 5678)와 겹치지 않게 8790을 쓴다(ADR-080)."""
+    다른 서비스(n8n 5678 등)와 겹치지 않게 8790을 쓴다(ADR-080)."""
     web_public_url: str | None = None
     """결재 화면을 웹사이트처럼 여는 바깥 주소(https, 예: Cloudflare Tunnel · Tailscale Funnel
     주소). 정하면 그 주소로 온 요청을 받고, 로그인(`OAX_WEB_PASSWORD_HASH`)이 반드시 있어야 한다
@@ -219,14 +219,15 @@ class Settings(BaseSettings):
     """숨긴 · 마감 · 거절 공고의 본문 · 첨부 원본을 지우기까지의 날(ADR-086). 상시 실행이 하루에 한
     번 정리한다. 0이면 정리하지 않는다. 지원한 공고는 정리하지 않는다."""
     collect_enabled: bool = False
-    """사이트 수집을 켤지(설계 E4). 약관 · robots 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    """사이트 수집을 켤지(설계 E4). 계정 비밀번호를 넣은 뒤 사람이 켠다."""
     collect_at: time = time(20, 0)
     """수집이 하루 한 번 도는 시각(이 기계의 시간대, 컨테이너는 Asia/Seoul · ADR-120). `HH:MM`."""
     automation_sites: str = "wishket,freemoa"
     """브라우저로 수집 · 마감 확인 · 자동 지원을 하는 사이트(쉼표로 나눔). 기본은 두 사이트 모두다
-    없는 사이트의 공고는 손으로 등록하고 사이트에서 직접 지원한다."""
+    (사람 결정, ADR-075). 빼려면 `freemoa`만 적는다. 여기 없는 사이트의 공고는 손으로 등록하고
+    사이트에서 직접 지원한다."""
     apply_enabled: bool = False
-    """자동 지원을 켤지(E4). 약관 확인과 비밀번호 교체 뒤 사람이 켠다."""
+    """자동 지원을 켤지(E4). 계정 비밀번호를 넣은 뒤 사람이 켠다."""
     apply_submit_mode: SubmitMode = "auto"
     """기본은 끝까지 자동 제출이다(사람 결정, ADR-037)."""
     apply_human_wait_minutes: int = 15

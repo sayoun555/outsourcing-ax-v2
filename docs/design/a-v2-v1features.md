@@ -30,7 +30,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 
 ## UX·레퍼런스
 
-- v1 화면 흐름을 따른다: 지원 화면에서 제안서 수정 · 포트폴리오 선택 · 커스텀 질문 답변(`v1/outsourcing/web/app/apply/[id]/` — ProposalEditor · PortfolioSelector · CustomQuestionsForm · TemplateManager).
+- v1 화면 흐름을 따른다: 지원 화면에서 제안서 수정 · 포트폴리오 선택 · 커스텀 질문 답변(v1 `web/app/apply/[id]/` — ProposalEditor · PortfolioSelector · CustomQuestionsForm · TemplateManager).
 - 1차 설계의 결재 인박스·상세 화면에 붙인다. 새 화면은 템플릿 관리와 포트폴리오 목록 둘뿐이다.
 - 피할 것: v1의 거대 단일 컴포넌트, 2초 폴링. Figma 없음.
 
@@ -44,7 +44,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 ## 현재 상태
 
 - 1차 설계 기능 중 10개가 main에 있고, 나머지는 `batch-build`에서 일괄 구현 중이다. 공고 등록(intake) · 첨부 추출 · 요구 추출 · 사실 그래프 · LLM 어댑터는 이미 있다.
-- **v1에서 옮길 코드**(참고만, 새로 짠다. `v1/outsourcing/server/app/`)
+- **v1에서 옮길 코드**(참고만, 새로 짠다. v1 `server/app/`)
   - 수집: `services/wishket/scraper.py`(목록 → 상세), `services/wishket/parser.py:56`(client_info), `services/wishket/filters.py`(BOOST·마감·이미 지원), `services/jobs_freemoa.py:57`, 로그인·쿠키 `services/auth.py:76-280`
   - 마감 확인: `routers/projects.py:41`(최대 50건 방문), `main.py:85-93`(1시간 주기)
   - 자동 지원: `services/wishket/apply.py`(금액·기간·본문·커스텀 답변·포트폴리오 모달·약관 동의·2단계 제출, 실패 시 스크린샷), `services/freemoa/apply.py`(기간·비용·본문·포트폴리오 체크박스·알림창)
@@ -52,7 +52,7 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
   - 알림: n8n 디스코드 노드
 - **v1 결함 중 고칠 것**: 셀렉터가 2026-02 기준이라 사이트가 바뀌었을 수 있다 → 시험은 v1 셀렉터 구조로 만든 고정본 HTML로 하고, 실제 사이트 확인은 사람 작업이다. 신규 판정 버그(`project_repository.py:417`)는 intake에서 이미 고쳤다(삽입 여부로 판정).
 - **사람 작업**
-  1. 위시켓·프리모아 비밀번호 교체 → 환경 변수에 넣기
+  1. 위시켓·프리모아 비밀번호 → 환경 변수에 넣기
   2. 약관·robots 확인 → 설정에서 수집·자동 지원 켜기
   3. 로그인 수집·자동 지원을 실제 사이트에서 1회 돌려 셀렉터 확인
   4. 포트폴리오 목록 등록, 디스코드 웹훅 주소 넣기
@@ -171,3 +171,4 @@ v1에 있던 기능을 v2로 가져와 강화하는 2차 설계다(ADR-035). 1�
 - ADR-071: 파이프라인 · LLM(판정은 근거 인용을 읽음, LLM 글은 실패 이유에 넣지 않음, 한 공고의 예외가 실행을 멈추지 않음)
 - ADR-072: 수집 · 자동 지원(제출은 사이트에서 다시 확인, 펼치기 단추가 제출 단추를 누르지 않음, 응답 코드, 로그인 실패는 그 사이트 일을 멈춤)
 - ADR-073: 데이터 · 설정 · 평가(이관은 한 트랜잭션, 평가 상한은 실제 호출만, 설정 오류 · 알림은 값과 본문을 내보내지 않음)
+- ADR-074 · ADR-075: 브라우저 자동화(수집 · 마감 확인 · 자동 지원)는 `OAX_AUTOMATION_SITES`(기본 위시켓 · 프리모아)만(사람 결정). 페이지 사이 5초

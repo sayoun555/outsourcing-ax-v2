@@ -103,8 +103,7 @@ def prepare_apply(
 ) -> ApplyForm:
     if not enabled:
         raise ApplyRefusedError(
-            "자동 지원이 꺼져 있다(OAX_APPLY_ENABLED=false). "
-            "약관을 확인하고 비밀번호를 바꾼 뒤 켠다"
+            "자동 지원이 꺼져 있다(OAX_APPLY_ENABLED=false). 계정 비밀번호를 넣은 뒤 켠다"
         )
     job = session.get(Job, job_id)
     if job is None:

@@ -122,12 +122,11 @@ services:
     restart: unless-stopped
     env_file:
       - docker.env    # CLAUDE_CODE_OAUTH_TOKEN(구독)
-      # DISCORD_BOT_TOKEN · DISCORD_OWNER_ID(운영 폴더에만, 커밋하지 않는다). 없어도 compose 전체가
+      # DISCORD_BOT_TOKEN · DISCORD_OWNER_ID · DISCORD_CHANNEL_ID(운영 폴더에만, 커밋하지 않는다). 없어도 compose 전체가
       # 깨지지 않게 required: false — 없으면 entrypoint가 이유를 찍고 멈춘다.
       - path: discord.env
         required: false
     environment:
-      DISCORD_CHANNEL_ID: "<channel-id>"   # 주인 서버의 "Ai" 채널
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"        # Claude가 띄우는 명령 · MCP 서버 환경에서 인증 값을 뺀다
       CLAUDE_PERMISSION_MODE: auto                 # 명령마다 묻지 않는다. 검사 모델이 위험 · 주입만 막는다(ADR-170)
     volumes:

@@ -28,7 +28,7 @@
 ## 설치 (한 번)
 
 ```powershell
-cd %USERPROFILE%\projects\outsourcing-ax-v2
+cd $env:USERPROFILE\projects\outsourcing-ax-v2
 powershell -ExecutionPolicy Bypass -File ci\jenkins\install.ps1
 ```
 - Java 21 JRE(Temurin zip) · Jenkins LTS war · 플러그인(pipeline · git · timestamper · stage view)을 받아 SHA-256으로 확인한다. 관리자 권한은 필요 없다.

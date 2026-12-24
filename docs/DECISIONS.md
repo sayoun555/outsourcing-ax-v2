@@ -39,7 +39,7 @@
 
 ### ADR-001 v1을 바탕으로 v2를 새로 짠다 — 2026-11-22 확정
 
-**배경**: 외주 수주 자동화 v1(팀원과 함께 만든 v1/outsourcing + n8n)이 있다. 사용자는 외주를 다시 시작하려 한다.
+**배경**: 외주 수주 자동화 v1(팀원과 함께 만든 비공개 저장소 outsourcing + n8n)이 있다. 사용자는 외주를 다시 시작하려 한다.
 
 **결정**: v1을 조사해 가져갈 것·버릴 것을 정하고, 코드는 새 저장소에서 새로 짠다. v1은 `v1/`에서 참고만 한다.
 
@@ -51,7 +51,7 @@
 - v1 조사에서 v2가 채울 빈칸이 분명하게 나왔다: 근거 없는 적합도, 첨부 미처리, 평가 없음.
 
 **버린 선택지**
-- v1 코드를 고쳐 쓰기: 셸 파이프라인·파일 기반 프로필·죽은 코드·섞여 있어 새로 짜는 편이 깨끗하다.
+- v1 코드를 고쳐 쓰기: 셸 파이프라인·파일 기반 프로필·죽은 코드가 섞여 있어 새로 짜는 편이 깨끗하다.
 - 공개 데이터 기반의 새 소재(화장품 상세페이지 등): 실사용자를 따로 구해야 하고, 기존 경험과 이어지지 않는다.
 
 **고칠 곳**: `PLAN.md` §5, `../docs/research/v1-survey-2026-11-22.md`
@@ -133,7 +133,7 @@
 
 ### ADR-006 검색은 BM25 + 로컬 임베딩 하이브리드를 처음부터 — 2026-11-22 확정
 
-**배경**: 제안서가 인용할 근거(사실 항목·과거 제안서)를 찾아야 한다. 지원하려는 지원 회사 공고는 RAG 경험을 필수로 요구하는데, 사용자에게는 확인된 RAG 사례가 없다.
+**배경**: 제안서가 인용할 근거(사실 항목·과거 제안서)를 찾아야 한다. 지원하려는 회사의 공고는 RAG 경험을 필수로 요구하는데, 사용자에게는 확인된 RAG 사례가 없다.
 
 **결정**: 키워드는 SQLite FTS5(trigram, 한국어 부분 일치), 의미는 로컬 다국어 소형 임베딩(후보 multilingual-e5-small)으로 하고 RRF로 합친다. 벡터는 SQLite에 두고 전수 비교한다. 시험은 가짜 임베더로 한다.
 
@@ -164,7 +164,7 @@
 - 고정본 없이 수집기를 만들면 시험을 할 수 없다.
 
 **버린 선택지**
-- 처음부터 로그인 수집: 약관 위험이 있고 시험 고정본이 없다.
+- 처음부터 로그인 수집: 사이트 규칙을 확인하지 않았고 시험 고정본이 없다.
 - 공개 목록만 수집: 상세 정보가 부족할 수 있고, 이것도 약관 확인이 먼저다.
 
 **고칠 곳**: 설계 D6·범위 밖, `PLAN.md` §9 A-R1.x·A-R13.2(범위 밖)
@@ -1086,14 +1086,14 @@
 
 ### ADR-037 자동 지원은 끝까지 자동 제출(기본)과 직접 제출을 설정으로 고르고, 수집·지원은 켜기 전엔 꺼 둔다 — 2026-11-24 확정
 
-**배경**: v1 자동 지원은 사람이 웹에서 누르면 폼 입력부터 제출까지 끝냈다. 제출은 고객에게 제안서가 나가는 일이라 되돌릴 수 없다. 또 위시켓·프리모아 계정 비밀번호를 아직 넣지 않았고, 약관·robots는 아직 확인하지 않았다.
+**배경**: v1 자동 지원은 사람이 웹에서 누르면 폼 입력부터 제출까지 끝냈다. 제출은 고객에게 제안서가 나가는 일이라 되돌릴 수 없다. 또 위시켓·프리모아 계정 비밀번호를 아직 넣지 않았고, 사이트 robots는 아직 확인하지 않았다.
 
 **결정**
 - 설정 `apply.submit_mode`로 두 방식을 지원한다.
   - `auto`(**기본**): v1처럼, 결재 화면에서 승인하면 제출까지 끝난다.
   - `manual`: 폼과 포트폴리오 선택까지 채운 브라우저 창을 띄우고, 사람이 제출 버튼을 누른다.
 - 두 방식 모두 결재(APPLY 승인 + "AI 초안을 직접 검토·수정함" 확인 체크, ADR-013)를 받은 공고만 지원한다. 이미 제출 기록이 있는 공고는 거부한다. 제출 단계 실패는 재시도하지 않는다.
-- `collect.enabled`·`apply.enabled`는 기본 false다. 사용자가 비밀번호를 교체하고 약관·robots를 확인한 뒤 켠다.
+- `collect.enabled`·`apply.enabled`는 기본 false다. 사용자가 계정 비밀번호를 넣고 robots를 확인한 뒤 켠다.
 
 **누가**
 - 제출 방식은 사람 결정이다("(a) 끝까지 자동 제출 … 이걸로 가자", "(b) … 이것도 넣자 그냥").
@@ -1102,12 +1102,12 @@
 **이유**
 - 사용자가 v1과 같은 속도를 원했다(`auto`). 사이트 화면이 바뀌었는지 의심될 때나 중요한 공고는 `manual`로 눈으로 한 번 더 본다.
 - 이중 제출과 재시도 제출은 되돌릴 수 없어서 코드로 막는다.
-- 기본 꺼짐: 비밀번호로 로그인하거나 약관을 모른 채 수집이 도는 것을 막는다.
+- 기본 꺼짐: 준비되지 않은 계정으로 로그인하거나 사이트 규칙을 모른 채 수집이 도는 것을 막는다.
 
 **버린 선택지**
 - `manual`만: 사용자가 끝까지 자동을 원했다.
 - `auto`만: 셀렉터가 깨졌을 때 확인할 길이 없다.
-- 처음부터 켜 두기: 비밀번호 교체 전에 준비되지 않은 계정으로 돈다.
+- 처음부터 켜 두기: 계정을 넣기 전에 돈다.
 
 **고칠 곳**: `PLAN.md` §3, 설계 E3·E4, A-R13.2·A-R22.x
 
@@ -2438,41 +2438,36 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 **고칠 곳**: `src/oax/infrastructure/db/migrate.py`(`migration_engine` · `check_foreign_keys` · 이관 잠금 · 파일 권한) · `engine.py`(`apply_connection_pragmas` 공개) · `migrations/env.py` · `migrations/versions/c3e8f1a2b9d4_*.py`, `src/oax/eval/run.py` · `gold.py` · `metrics.py`, `src/oax/cli.py`(설정 오류 · 평가 상한 · 사실 내보내기), `src/oax/settings.py`, `src/oax/application/notify.py`, `src/oax/infrastructure/notify/discord.py`, `src/oax/infrastructure/retrieval/index.py`, `src/oax/domain/portfolio.py` · `registration.py`, `src/oax/infrastructure/appliers/common.py`, `.gitignore`, 설계 문서 두 곳의 "일괄 검증" 절, 시험 `tests/test_db.py` · `test_eval_run.py` · `test_notify.py` · `test_retrieval.py` · `test_portfolio_catalog.py` · `test_intake.py` · `test_cli_settings.py`(새)
 
+### ADR-074 브라우저 자동화는 설정한 사이트만 하고, 페이지 사이 5초를 둔다 — 2026-11-24 확정 (기본 사이트 목록은 대체됨 → ADR-075)
 
-**배경**: 사람 작업 2("약관 · robots 확인")를 사용자가 "robots는 니가 할 수 있잖아"라며 맡겼다. 두 사이트의 robots.txt와 이용약관을 원문으로 읽었다(`docs/research/site-rules-2026-11-24.md`).
-- 프리모아: robots.txt가 목록 · 상세(`/m4/s41`)를 열어 두었고, 약관에는 자동화를 금지하는 조항이 없다. 일반 조항(업무 방해 금지 · 회사 판단의 이용 제한)만 있다.
-- 우리 수집기는 페이지 사이에 쉬지 않았다(위시켓 Crawl-delay를 어김).
+**배경**: 수집 · 마감 확인 · 자동 지원을 켜기 전에 두 사이트의 robots.txt를 원문으로 읽었다. 위시켓 robots.txt는 `/project/`를 열어 두었고 `Crawl-delay: 5`다. 프리모아 robots.txt는 목록 · 상세(`/m4/s41`)를 열어 두었다. 우리 수집기는 페이지 사이에 쉬지 않았다(위시켓 Crawl-delay를 어김).
 
 **결정**
-- 설정 `OAX_AUTOMATION_SITES`(쉼표로 나눔, 기본 `freemoa`)에 있는 사이트만 브라우저로 자동화한다. 수집 · 마감 확인 · 자동 지원이 모두 이 목록을 따른다.
+- 설정 `OAX_AUTOMATION_SITES`(쉼표로 나눔)에 있는 사이트만 브라우저로 자동화한다. 수집 · 마감 확인 · 자동 지원이 모두 이 목록을 따른다. 처음 기본값은 `freemoa` 하나였다(→ ADR-075에서 두 사이트).
 - 목록에 없는 사이트를 열지 않는 곳
   - 사이트 브라우저를 여는 두 길(`open_site_collector` · `open_site_applier`): 목록에 없으면 브라우저를 열기 전에 `SiteNotAllowedError`
   - 스케줄러: 그 사이트 일을 만들지 않는다
   - `oax collect <사이트>`: 거부(종료 코드 1)
   - `oax apply`와 웹 "자동 지원": 거부(409)
   - 결재 화면: 자동 지원 단추를 숨긴다
-- 위시켓 공고는 `oax add` · 웹 "새 공고"로 손으로 넣고, 결재 · 제안서까지는 그대로 쓴다. 지원은 사이트에서 직접 하고 "사이트에서 직접 지원했음"으로 기록한다.
+- 목록에 없는 사이트의 공고는 `oax add` · 웹 "새 공고"로 손으로 넣고, 결재 · 제안서까지는 그대로 쓴다. 지원은 사이트에서 직접 하고 "사이트에서 직접 지원했음"으로 기록한다.
 - 페이지를 여는 사이 최소 5초(`PAGE_INTERVAL_SECONDS`)를 둔다. 위시켓 Crawl-delay에 맞추고, 프리모아에도 같게 둔다. 실행당 30건 · 6시간마다(ADR-043), 마감 확인 50건 · 1시간마다(ADR-055)는 그대로다.
-- 위시켓 수집기 · 지원기 코드는 지우지 않는다. 위시켓이 허락하거나 약관이 바뀌면 목록에 넣어 쓴다. 그 전에는 넣지 않는다.
 
-**누가**: 사람 결정. 에이전트가 물었다.
-- 프리모아: "Collection + auto-apply (slow) (Recommended)"를 골랐다. 질문은 "robots가 목록 · 상세를 허용하고 약관에 자동화 금지 조항이 없다. 무엇을 켤까?"였다.
-- 5초 간격은 에이전트 결정이다(위시켓 robots.txt의 Crawl-delay).
+**누가**: 사이트 목록은 사람 결정. 5초 간격은 에이전트 결정이다(위시켓 robots.txt의 Crawl-delay).
 
 **이유**
-- 위시켓은 금지가 이름으로 적혀 있고, 대가가 외주 수주를 하는 계정 자체다. robots.txt의 허용은 검색 로봇에 대한 것이고 회원 약관이 따로 묶는다.
-- 포트폴리오가 약관 위반 자동화를 보여 주면 안 된다. 손 등록 → 결재 → 근거 있는 제안서라는 본 흐름은 위시켓에서도 그대로 보여 줄 수 있다.
-- 프리모아는 막는 조항이 없고, v1 기능(수집 · 자동 지원)을 가져오기로 한 결정(ADR-037 등)을 따른다. 일반 조항의 위험은 적게 · 천천히로 줄인다.
+- 사이트 단위로 켜고 끄는 목록이 있으면, 한 사이트를 빼거나 넣을 때 코드를 고치지 않는다.
+- 간격은 사이트가 robots.txt에 적은 값을 따른다.
 
 **버린 선택지**
-- 프리모아 수집만 켜기: 막는 조항이 없는데 v1 기능을 버린다(사용자가 고르지 않음).
-- 프리모아도 끄기: 위험은 없지만 모든 공고를 손으로 넣어야 하고, 시장 대시보드 자료가 적다(사용자가 고르지 않음).
-- 사이트마다 켜고 끄는 설정을 수집 · 지원 따로 두기(설정 둘): 지금 결정은 사이트 단위라 목록 하나로 충분하다.
+- 사이트마다 수집 · 지원을 따로 켜고 끄는 설정 둘: 지금 결정은 사이트 단위라 목록 하나로 충분하다.
 - 간격을 프리모아는 0으로: 정한 값이 없을 뿐이다. 같은 간격이 단순하고 예의 바르다. 한 실행이 3분쯤 늘 뿐이다.
 
-**고칠 곳**: `src/oax/settings.py`(`automation_sites` · `automates`) · `.env.example`, `src/oax/infrastructure/collectors/sites.py`(`SiteNotAllowedError` · `check_site_allowed` · `PAGE_INTERVAL_SECONDS`) · `browser.py`(`min_interval_seconds`), `src/oax/infrastructure/appliers/sites.py`, `src/oax/application/apply_command.py`(`site_refusal`) · `schedule_tasks.py`, `src/oax/web/apply_routes.py` · `inbox_routes.py`, `src/oax/cli.py`(`oax collect`), `docs/research/site-rules-2026-11-24.md`(새), `CLAUDE.md`(사람 작업), 설계 문서 두 곳의 "일괄 검증 반영" 절, 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
+**고칠 곳**: `src/oax/settings.py`(`automation_sites` · `automates`) · `.env.example`, `src/oax/infrastructure/collectors/sites.py`(`SiteNotAllowedError` · `check_site_allowed` · `PAGE_INTERVAL_SECONDS`) · `browser.py`(`min_interval_seconds`), `src/oax/infrastructure/appliers/sites.py`, `src/oax/application/apply_command.py`(`site_refusal`) · `schedule_tasks.py`, `src/oax/web/apply_routes.py` · `inbox_routes.py`, `src/oax/cli.py`(`oax collect`), `CLAUDE.md`(사람 작업), 설계 문서 두 곳의 "일괄 검증 반영" 절, 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
 
+### ADR-075 기본 자동화 사이트는 위시켓 · 프리모아 둘이다 — 2026-11-24 확정
 
+**배경**: ADR-074의 기본 목록은 프리모아 하나였다. 같은 날 사용자가 "위시켓도 해"라고 했다.
 
 **결정**
 - `OAX_AUTOMATION_SITES`의 기본값을 `wishket,freemoa`로 바꾼다. 위시켓도 수집 · 마감 확인 · 자동 지원을 한다.
@@ -2481,18 +2476,17 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
   - 페이지 사이 5초(위시켓 robots.txt의 Crawl-delay)
   - 실행당 30건 · 6시간마다, 마감 확인 50건 · 1시간마다
 - 위시켓을 다시 빼려면 `.env`에 `OAX_AUTOMATION_SITES=freemoa`만 적는다. 코드는 고치지 않는다.
-- 수집 · 자동 지원은 여전히 기본 꺼짐이다(`OAX_COLLECT_ENABLED` · `OAX_APPLY_ENABLED`). 비밀번호 교체 뒤 사용자가 켠다.
+- 수집 · 자동 지원은 여전히 기본 꺼짐이다(`OAX_COLLECT_ENABLED` · `OAX_APPLY_ENABLED`). 계정 비밀번호를 넣은 뒤 사용자가 켠다.
 
-**누가**: 사람 결정. 사용자: "위시켓도 해". ADR-074의 위시켓 제외("Keep Wishket off")를 대체한다.
+**누가**: 사람 결정. 사용자: "위시켓도 해".
 
-**이유**: 위시켓은 사용자의 주 수주 채널이고, v1도 위시켓을 자동화했다. 위험(계정 제재)은 사용자 본인의 계정에 대한 것이고, 사용자가 조항과 대가를 들은 뒤 정했다.
+**이유**: 위시켓은 사용자의 주 수주 채널이고, v1도 위시켓을 자동화했다.
 
 **버린 선택지**
-- 위시켓 제외 유지(ADR-074): 약관 위험은 없지만 주 채널의 공고를 모두 손으로 넣어야 한다(사용자가 고르지 않음).
+- 프리모아만(ADR-074 처음 기본값): 주 채널의 공고를 모두 손으로 넣어야 한다(사용자가 고르지 않음).
+- 위시켓은 수집만 켜고 자동 지원은 끄기: 사용자는 "위시켓도 해"로 둘 다를 말했다.
 
-
-**고칠 곳**: `src/oax/settings.py`(`automation_sites` 기본값) · `.env.example`, 거부 문구(`cli.py` · `apply_command.py` · `collectors/sites.py`), `CLAUDE.md`, 설계 문서 두 곳의 "일괄 검증 반영" 절, `docs/research/site-rules-2026-11-24.md`(결정 참조), 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
-
+**고칠 곳**: `src/oax/settings.py`(`automation_sites` 기본값) · `.env.example`, 거부 문구(`cli.py` · `apply_command.py` · `collectors/sites.py`), `CLAUDE.md`, 설계 문서 두 곳의 "일괄 검증 반영" 절, 시험 `tests/test_collect_wishket.py` · `test_apply_wishket.py` · `test_scheduler.py`
 
 ### ADR-076 지원 결정(승인)을 저장하면 자동 지원을 곧바로 시작한다 — 2026-11-24 확정
 
@@ -3703,6 +3697,7 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 
 ### ADR-114 스케줄러를 다시 시작해도 사이트 일은 지난번 성공 시각부터 주기를 잇는다 — 2026-11-27 확정
 
+**배경**: 스케줄러는 시작하면 모든 일을 곧바로 돌았다. 배포(ADR-093)마다 스케줄러를 바꿔 끼우니, 2026-11-27 하루에 위시켓 수집이 7번(6시간 주기면 4번) 돌았다. 사이트에 보내는 요청을 늘릴 까닭은 없다. 사용자: "응 둘 다 고쳐".
 
 **결정**
 - 시작할 때 상태 파일(`scheduler-status.json`, ADR-093)의 지난 결과를 읽는다. 사이트에 가는 일(묶음이 있는 일: 수집 · 마감 확인)은 지난번이 **성공**이면 그 시각 + 주기에 돈다.
@@ -5485,3 +5480,110 @@ v1(`services/wishket/apply.py`)의 순서는 다음과 같다: 금액(원, 쉼�
 | 개선 실측만 | 실제로 써 본 규모가 안 보인다 |
 
 **고칠 곳**: `README.md`(머리말 · "v1에서 고친 것" 삭제 · 흐름 · AI를 쓰는 곳 · 시험 · 성과 숫자), `CLAUDE.md`(읽는 순서 0번 · ADR 범위), ADR-084 제목(일부 대체됨)
+
+### ADR-177 README에서 공격 단서가 되는 운영 정보(주소 · 포트 · 인증 방식 · 우회 경로 · 원격 실행 입구)를 뺀다 — 2026-12-24 확정 · 일부 대체됨 → ADR-178(다른 문서 · 코드 · git 기록도 정리)
+
+**배경**
+- 사용자: **"리드밋에 보안에 취약할만한 정보들 다 지워"**.
+- README에는 비밀값(토큰 · 비밀번호 값)은 없었다. 대신 공격하는 사람이 처음에 찾는 단서가 모여 있었다. 운영 주소, 로컬 포트, 운영 PC의 OS와 그 위에 같이 도는 서비스, 바깥 인증이 어떻게 생겼는지, 인증을 거치지 않는 길, 원격으로 명령을 돌리는 입구가 그것이다.
+- 저장소는 비공개다(`gh repo view` → PRIVATE). 비공개여도 초대받은 사람 · 연결한 앱 · 유출된 클론으로 읽힐 수 있다. README는 그중 가장 먼저 읽히는 파일이다.
+
+**결정**
+README에서 아래를 지우거나 일반적인 말로 바꾼다.
+
+| 지운 것 | 왜 단서인가 |
+|---|---|
+| 운영 주소(도메인) | 공격할 곳을 바로 알려 준다. 개인 도메인이기도 하다 |
+| 로컬 포트 | 열린 포트를 찾는 수고를 덜어 준다 |
+| 운영 PC 종류 · Jenkins가 같은 PC에 있음 | 노릴 OS와 서비스 조합이 보인다 |
+| 재부팅 대비 자동 로그인 | 기계에 손이 닿을 때의 약점이다 |
+| 터널 토큰 파일 · 인증 방식 · 허용 그룹 이름 | 바깥 인증을 어떻게 뚫을지 알려 준다 |
+| 공용 비밀번호를 쓰는 길 | 인증을 거치지 않고 들어오는 길이다 |
+| 디스코드에서 부르는 Claude Code 줄 | 원격 명령 실행 입구와 권한 모드가 보인다 |
+| n8n이 부르는 API 경로 · 인증 방식 | 두드릴 입구를 알려 준다 |
+
+그 자리에는 하는 일만 남겼다.
+- 배포: "main 푸시 → Jenkins가 시험 · 빌드 · 무중단 배포", "블루 · 그린이라 배포 중에도 안 끊긴다", "바깥에 포트를 열지 않고 인증을 통과한 팀원만 들어온다".
+- 로컬 실행 줄: "이 기계에서만 열린다, 포트는 .env의 OAX_WEB_PORT". `oax serve`가 127.0.0.1에만 여는 것은 `src/oax/cli.py`의 `WEB_HOST`에서 확인했다.
+
+**누가**: 사람 결정 — "리드밋에 보안에 취약할만한 정보들 다 지워". 무엇을 취약하다고 볼지(위 표), 무엇을 남길지는 에이전트 결정. 기준은 "공격자가 어디를 · 어떻게 두드릴지 알려 주는가"다.
+
+**이유**
+- 지운 것들은 README를 읽는 사람(팀원 · 포트폴리오 검토자)에게 필요 없다. 무엇을 하는지는 일반적인 말로도 전해진다.
+- 기술 이름은 남겼다(FastAPI · SQLite · Playwright · Caddy · Jenkins · n8n). 버전 · 주소 · 설정 없이 이름만으로는 단서가 약하다. 또 저장소 폴더(`ci/jenkins/` · `docker/Caddyfile` · `n8n/`)에 이미 드러나 있다. 포트폴리오에서 보여 줄 거리이기도 하다.
+- "안전장치" 절은 남겼다. 막는 방법을 적은 것이지 뚫는 길을 적은 것이 아니다.
+- 수집 사이트 규칙에 관한 줄은 보안 문제가 아니어서 이번 범위에서 뺐다. 공개 준비에서 따로 정했다(ADR-178).
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 그대로 둠(비공개 저장소라서) | 비공개여도 읽힐 길이 있다. 사용자가 지우라고 했다 |
+| 배포 절을 통째로 지움 | 무중단 배포 · CI는 보여 줄 거리다. 단서 없이도 쓸 수 있다 |
+| 다른 문서 · 코드까지 한꺼번에 지움 | 요청 범위는 README다. 코드 · 시험 · n8n 흐름에 박힌 주소는 동작과 묶여 있어 따로 정해야 한다 |
+| git 기록에서도 지움(기록 다시 쓰기 + 강제 푸시) | 비밀값이 아니라 주소 · 구조다. 강제 푸시는 Jenkins · 다른 클론을 깨뜨린다. 저장소를 공개로 바꿀 때 다시 본다 |
+
+**남은 것(이번에 고치지 않음)**: 같은 정보가 `docs/deploy.md` · `docs/DECISIONS.md` · `docs/troubleshooting/T31-…` · `docs/workflows/discord-claude.md` · `ci/jenkins/README.md` · `CLAUDE.md` · `n8n/` 흐름 · `compose.yaml` · 코드 · 시험에 있다. 옛 README 내용은 git 기록에 남아 있다.
+
+**고칠 곳**: `README.md`(시작하기 · 배포 · AI를 쓰는 곳 · n8n · 구조), `CLAUDE.md`(ADR 범위)
+
+### ADR-178 저장소를 공개하기 전에 운영 · 개인 정보를 지금 파일과 git 기록 모두에서 빼고, 같은 이름의 새 저장소로 옮긴다 — 2026-12-24 확정
+
+**배경**
+- 사용자: **"나머지 보안도 처리해 퍼블릭으로 돌릴거야"**. ADR-177은 README만 고쳤다.
+- 훑은 결과(2026-12-24)
+  - gitleaks로 기록 전체(161개 커밋)를 훑었다. 기본 규칙에 걸린 비밀값(토큰 · 비밀번호 값)은 0건이다.
+  - 직접 패턴으로 훑은 지금 파일: 운영 주소(22개 파일), Access 팀 주소, Tailscale · 집 LAN 주소, 운영 PC의 Windows 사용자 경로, 디스코드 채널 ID, 지원한 회사 이름, 개인 작업 폴더 경로, v1 저장소의 조직 이름, "v1 저장소에 비밀번호가 노출됐다"는 문장, 수집 사이트 규칙 서술.
+  - git 기록: 모든 커밋의 작성자 · 커미터 이메일이 개인 메일 주소다. 운영 DB 사본(`data/oax.db.pre-volume-20261126`, 139,264바이트)과 잠금 파일이 2026-11-26 커밋 c614703에서 들어왔다가 다음 커밋 e015f8d에서 지워졌다. 지금 파일에는 없지만 기록에는 있다.
+- 에이전트가 물은 것과 답
+  - 기록 처리 → **"기록을 다시 써서 공개"**
+  - 공개본의 수집 사이트 규칙 서술 → **"그냥 수집 이라고만 적어"**
+  - 올릴 곳(같은 저장소 강제 푸시 / 새 저장소) → **"그럴거면 근데 결국 기존 젠키스는 프라이빗을 참조 하고 있어서 이제부터 git을 두번 올려야해"**. 새 저장소를 같은 이름으로 만들면 Jenkins · 운영 폴더 · 맥이 보는 주소가 그대로라 한 번만 올린다고 답하고 그 방식으로 했다.
+  - 공개 전환 → **"검사 통과하면 바로 공개"**
+
+**결정**
+1. 지금 파일에서 아래를 바꾼다. 같은 규칙 파일을 기록 다시 쓰기에도 그대로 쓴다.
+
+| 무엇 | 바꾼 값 |
+|---|---|
+| 운영 주소 · 메일 보내는 주소 | `oax.example.com` · `oax@example.com` |
+| Access 팀 주소 | `example-team.cloudflareaccess.com` |
+| Tailscale · 집 LAN 주소 | `<Tailscale 주소>` · `<집 공유기>` |
+| 운영 PC 사용자 경로 | `%USERPROFILE%` · `C:/Users/<사용자>` |
+| 디스코드 채널 ID | 운영 폴더 `discord.env`로 옮김 |
+| v1 경로 · 조직 이름 | "v1(비공개 저장소)" |
+| 지원 회사 · 다른 프로젝트 · 자기소개서 이야기(PLAN §8) | 지움. 설계에 더한 요구만 남김 |
+| "v1 저장소에 비밀번호가 노출됐다" | "계정 비밀번호를 넣은 뒤 켠다" |
+
+2. 운영에 닿는 곳은 두 곳이다.
+   - `Jenkinsfile`: 운영 폴더를 `%USERPROFILE%\projects\outsourcing-ax-v2`로 찾는다. Jenkins가 사용자 계정의 예약 작업으로 돌기 때문이다(`ci/jenkins/README.md`). 그래서 bat의 `%USERPROFILE%`이 그 계정 폴더다.
+   - `compose.yaml`: `DISCORD_CHANNEL_ID`를 `environment`에서 빼고 운영 폴더 `discord.env`에 넣었다. 채널 ID가 없으면 진입점은 채널만 열지 않고 DM은 받는다(`docker/claude-discord/entrypoint.sh`). 배포 스크립트는 이 컨테이너를 건드리지 않으므로, 다음에 사람이 다시 띄울 때부터 읽는다.
+3. 수집 사이트 규칙 서술: README 줄을 지우고, ADR-074 · ADR-075를 "어떤 사이트를 어떤 간격으로 수집하는가"만 남게 다시 썼다. 조사 문서 `docs/research/site-rules-2026-11-24.md`는 지웠다. 설정 · 안내 문구는 "계정 비밀번호를 넣은 뒤 켠다"로 바꿨다. ADR 번호는 코드 · 문서가 가리키고 있어 그대로 둔다.
+4. git 기록: git filter-repo로 다시 쓴다.
+   - 위 규칙을 모든 파일 판과 커밋 메시지에 건다.
+   - 수집 사이트 규칙을 적은 줄은 지운다.
+   - 운영 DB 사본 · 잠금 파일 · 조사 문서는 모든 커밋에서 뺀다.
+   - 작성자 · 커미터 이메일은 GitHub noreply로 바꾼다. 앞으로의 커밋도 이 저장소 설정(`git config user.email`)으로 noreply를 쓴다.
+5. 올리는 곳: 지금 저장소는 `outsourcing-ax-v2-old`로 이름을 바꿔 비공개 보관본으로 남긴다. 같은 이름 `outsourcing-ax-v2`로 새 저장소를 만들어 다시 쓴 main만 올린다. 검사가 통과하면 공개로 돌린다.
+6. `.playwright-mcp/`(브라우저 도구가 남기는 화면 기록)를 `.gitignore`에 넣었다. gitleaks가 이 폴더의 파일 8개에서 비밀값 꼴을 찾았다. 커밋된 적은 없다.
+
+**누가**: 사람 결정 — 위 네 답. 에이전트 결정 — 무엇을 지울지(기준: 어디를 · 어떻게 두드릴지 알려 주는가, 사람 · 다른 프로젝트를 알려 주는가), 바꿀 값, 운영 쪽 두 곳의 방식, 올리는 곳(새 저장소)의 추천.
+
+**이유**
+- 공개하면 지금 파일만이 아니라 기록의 모든 판과 커밋 작성자가 보인다. 그래서 지금 파일만 고쳐서는 모자란다. 특히 운영 DB 사본은 지금 파일에 없어 눈에 띄지 않았다.
+- 같은 저장소에 강제 푸시하면 옛 커밋이 남는다. 커밋 번호로 계속 열리고, 공개 뒤 저장소 Activity 화면에 "강제 푸시 전" 링크가 남는다. 새 저장소에는 다시 쓴 객체만 올라간다.
+- 저장소에 웹훅 · 배포 키 · 브랜치 보호 · Actions 비밀 · PR · 이슈가 0개라(`gh api`로 확인) 새 저장소로 옮겨도 다시 걸 설정이 없다.
+- 이름이 같으면 Jenkins(`ci/jenkins/init.groovy`) · 운영 폴더 · 맥의 원격 주소를 고치지 않아도 된다. 앞으로도 한 곳에만 올린다.
+- 기술 이름(FastAPI · Caddy · Jenkins · n8n 등)과 Access 그룹 이름은 남겼다. 주소 · 계정 없이는 쓸 수 없는 이름이고, 설계 · 배포 문서를 읽는 데 필요하다.
+- `../docs/research/…` 같은 저장소 밖 링크는 남겼다. 이름이나 비밀이 아니라 길만 가리킨다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 지금 파일만 고침(기록 그대로) | 옛 커밋에 개인 이메일 · 운영 주소 · 운영 DB 사본이 남는다 |
+| 같은 저장소에 강제 푸시 | 옛 커밋이 번호 · Activity 화면으로 남는다. 지우려면 GitHub 지원팀에 따로 요청해야 한다 |
+| 새 공개 저장소에 지금 모습만 한 커밋 | 커밋 기록(판단 흐름)이 공개본에 없고, 저장소 둘을 계속 맞춰야 한다(사용자가 고르지 않음) |
+| 새 저장소를 다른 이름으로 | Jenkins · 운영 폴더 · 맥의 원격을 고쳐야 하고, 사용자가 걱정한 두 번 올리기가 생긴다 |
+| Jenkinsfile에서 Groovy `${env.USERPROFILE}` | 이 Jenkins에서 확인하지 못했다. bat 안의 `%USERPROFILE%`은 cmd가 늘 펼친다 |
+| 운영 폴더를 `reset --hard`로 맞춤 | 운영 폴더에서 고치던 `data/ontology.yaml`(+58줄)이 날아간다. 트리가 같은지 확인한 뒤 `reset --mixed`로 HEAD만 옮긴다 |
+
+**고칠 곳**: `README.md` · `CLAUDE.md` · `PLAN.md`(§5 · §7 · §8) · `.env.example` · `.gitignore` · `Jenkinsfile` · `compose.yaml` · `ci/jenkins/README.md`, `docs/`(DECISIONS: ADR-074 · 075를 다시 쓰고, 그 밖에 주소 · 경로 · 이름 · 규칙 서술을 바꾼 ADR 001 · 006 · 007 · 010 · 037 · 039 · 078 · 079 · 080 · 085 · 093 · 094 · 105 · 114 · 130 · 134 · 150 · 168 · 169 · 173 · 176 · 177, deploy · design 세 개 · troubleshooting 두 개 · workflows/discord-claude), `n8n/`(README · build_workflows.py · 흐름 7개), `src/oax/`(settings · cli · auto_apply · events · market_comparison · service_install · api_routes · 수집기 둘), 시험 세 개, 운영 폴더 `discord.env`(`DISCORD_CHANNEL_ID`), 저장소 이름(옛 저장소 → `outsourcing-ax-v2-old`)

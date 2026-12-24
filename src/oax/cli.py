@@ -331,7 +331,7 @@ def _configure_collect(collect: argparse.ArgumentParser) -> None:
         "사이트에 로그인해 최신 공고 목록을 읽고, 거르고(전용 · 월 단위 · 상주 · 마감 · "
         "지원 완료 · 이미 있는 공고), 남은 공고의 상세와 지원 폼 질문을 읽어 넣는다. "
         "지원서는 제출하지 않는다. "
-        "설정 OAX_COLLECT_ENABLED가 true일 때만 돈다(약관 · robots 확인과 비밀번호 교체 뒤)."
+        "설정 OAX_COLLECT_ENABLED가 true일 때만 돈다(계정 비밀번호를 넣은 뒤)."
     )
     collect.add_argument("site", type=Site, choices=list(Site), help="수집할 사이트")
     collect.add_argument(
@@ -360,8 +360,7 @@ def _run_collect(args: argparse.Namespace) -> int:
     if not settings.collect_enabled:
         return _refuse(
             _COLLECT_REFUSED,
-            "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 약관 · robots를 확인하고 v1 저장소에 "
-            "비밀번호를 바꾼 뒤 켠다",
+            "수집이 꺼져 있다(OAX_COLLECT_ENABLED=false). 계정 비밀번호를 넣은 뒤 켠다",
         )
     if args.max is not None and not 1 <= args.max <= BACKFILL_MAX_PER_RUN:
         return _refuse(_COLLECT_REFUSED, f"--max는 1~{BACKFILL_MAX_PER_RUN}이다: {args.max}")

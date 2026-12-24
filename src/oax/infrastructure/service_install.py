@@ -119,7 +119,7 @@ def tunnel_plan(
         label=TUNNEL_LABEL,
         unit=TUNNEL_UNIT,
         log_name="tunnel.log",
-        description="oax.example.com Cloudflare 터널(cloudflared)",
+        description="oax Cloudflare 터널(cloudflared)",
     )
 
 

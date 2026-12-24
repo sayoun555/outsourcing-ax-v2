@@ -1,6 +1,6 @@
 """프리모아 HTML 읽기(설계 E6, A-R1.2): 목록 · 상세 HTML 문자열 → 값. 순수 함수다.
 
-셀렉터와 거르기는 v1(`v1/outsourcing/server/app/services/jobs_freemoa.py`, 2026-02
+셀렉터와 거르기는 v1(비공개 저장소 `server/app/services/jobs_freemoa.py`, 2026-02
 기준)에서 옮겼다. 프리모아 목록은 공고 번호만 보여 주고, 지원 완료 · 마감은 상세에서만 보인다.
 그래서 거르기의 대부분이 상세에서 일어난다. v1과 다른 점
 - 의뢰인 이름(가린 것)은 읽지 않는다(S9).

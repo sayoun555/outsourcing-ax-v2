@@ -1,6 +1,6 @@
 """위시켓 HTML 읽기(설계 E6, A-R1.1): 목록 · 상세 · 지원 폼 HTML 문자열 → 값. 순수 함수다.
 
-셀렉터와 거르기 규칙은 v1(`v1/outsourcing/server/app/services/wishket/` scraper.py ·
+셀렉터와 거르기 규칙은 v1(비공개 저장소 `server/app/services/wishket/` scraper.py ·
 filters.py · parser.py, 2026-02 기준)에서 옮겼다. 사이트가 바뀌었을 수 있어 실제 사이트 확인은
 사람 작업이다(설계 "현재 상태"). v1과 다른 점
 - 로그인이 풀려 본문이 가려진 상세는 v1처럼 표시를 붙여 저장하지 않고, 실패로 돌려준다.

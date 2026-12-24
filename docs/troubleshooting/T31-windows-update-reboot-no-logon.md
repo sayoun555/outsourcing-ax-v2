@@ -71,9 +71,9 @@ Start-ScheduledTask -TaskName 'oax-start-docker-desktop-test'
 
 ## 7-1. 두 번째(2026-12-12)
 
-- 사용자 23:20 "클라우드 플레어 에러났다". 맥에서 SSH(Tailscale <tailscale-ip>) 시간 초과, Tailscale ping 응답 없음.
+- 사용자 23:20 "클라우드 플레어 에러났다". 맥에서 SSH(Tailscale 주소) 시간 초과, Tailscale ping 응답 없음.
 - 사용자가 서버 PC를 켜고 23:24 로그인. 이벤트 1074: `MoUsoCoreWorker.exe … has initiated the 다시 시작` 05:30:04. 즉 05:30 ~ 23:24 약 18시간 멈춤. 로그인하자 Docker Desktop · Jenkins가 설계대로 떴다(컨테이너 7개 Up, `/login` 200, Jenkins 200, 터널 연결 4개, 디스코드 Claude 자동 모드).
-- 맥에서 Tailscale 주소로 SSH가 안 된 것은 서버 탓이 아니었다. `route -n get <tailscale-ip>` → `interface: en0 · gateway: <lan-ip>`. 맥에 켜진 다른 VPN(utun4)이 경로를 가져가 Tailscale 대역이 공유기로 샜다. `tailscale ping`(내부)은 닿고 OS `ping`은 100% 손실. 이번엔 집 공유기 주소(<lan-ip>)로 붙었다.
+- 맥에서 Tailscale 주소로 SSH가 안 된 것은 서버 탓이 아니었다. `route -n get <Tailscale 주소>` → `interface: en0 · gateway: <집 공유기>`. 맥에 켜진 다른 VPN(utun4)이 경로를 가져가 Tailscale 대역이 공유기로 샜다. `tailscale ping`(내부)은 닿고 OS `ping`은 100% 손실. 이번엔 집 공유기 안 주소로 붙었다.
 - 대책은 사람이 골랐다: 자동 로그인 + 로그인 직후 잠금(ADR-171). 계정이 Microsoft 계정이고 "Windows Hello 로그인만 허용"이 켜져 있어(`DevicePasswordLessBuildVersion`=2) 먼저 껐다(0). 잠금 작업 "oax lock after autologon"을 만들고, 12-10의 임시 S4U 작업은 지웠다. 비밀번호 입력(`netplwiz`)은 사용자가 서버 앞에서 한다.
 
 ## 8. 배운 점
