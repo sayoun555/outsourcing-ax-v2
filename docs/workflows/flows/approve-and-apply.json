@@ -1,0 +1,123 @@
+{
+  "title": "결재하고 지원하기",
+  "summary": "사람이 공고 화면에서 제안서를 고치면 저절로 저장된다. \"지원\"을 누르면 결정이 남고 자동 지원이 사이트에 제출한다. 실패하면 같은 화면에서 금액 · 기간을 고쳐 다시 한다.",
+  "lanes": [
+    {
+      "id": "user",
+      "label": "사람",
+      "color": "orange",
+      "human": true
+    },
+    {
+      "id": "web",
+      "label": "웹 화면",
+      "color": "blue"
+    },
+    {
+      "id": "apply",
+      "label": "자동 지원(브라우저)",
+      "color": "green"
+    }
+  ],
+  "steps": [
+    {
+      "lane": "user",
+      "title": "제안서 고치기",
+      "text": "제안서 · 질문 답을 고친다. \"고치는 중…\"이 보인다.",
+      "why": "결재 화면에서 고친 글이 곧 지원서다. 사람이 고친 본문은 다음 초안의 말투 예시가 된다.",
+      "out": "고친 글"
+    },
+    {
+      "lane": "web",
+      "title": "자동 저장",
+      "text": "1.5초 쉬거나 칸을 벗어나면 저장한다. \"자동 저장됨 시:분\"이 보이고, 결재 폼의 \"본 제안서\" version이 새 값이 된다.",
+      "why": "사용자: \"초안 되면 자동저장 해야지 또 저장을 요구하네\"(ADR-163). 결재 폼의 version을 함께 바꿔 \"사람이 본 제안서만 지원\" 검사(ADR-070)를 지킨다. 시험 test_autosave_returns_the_new_version_without_leaving_the_page.",
+      "code": [
+        "src/oax/web/static/forms.js",
+        "src/oax/web/action_routes.py:proposal"
+      ],
+      "out": "새 version"
+    },
+    {
+      "lane": "user",
+      "title": "지원 누름",
+      "text": "금액 · 기간을 확인하고 \"지원\"을 누른다. 저장 안 된 수정이 있으면 화면이 먼저 저장하고 보낸다.",
+      "why": "예전에는 저장 안 된 수정이 있으면 막기만 해 사람이 한 번 더 눌러야 했다. 금액 칸 처음 값은 공고에 적힌 금액, 협의면 추천 금액이다(ADR-175).",
+      "out": "결정 · 금액 · 기간 · 본 version"
+    },
+    {
+      "lane": "web",
+      "title": "결정 기록",
+      "text": "지원 결정(APPLY)을 남긴다. 자동 지원이 바로 도는 사이트면 금액 · 기간이 있어야 받는다.",
+      "why": "APPLY는 되돌릴 수 없는 상태라, 곧바로 도는 자동 지원의 입력을 결정 전에 본다(ADR-162). 본 version이 지금 version과 달라도 거부한다. 시험 test_approval_without_a_bid_is_refused_when_auto_apply_follows · test_apply_needs_the_proposal_version_the_human_saw.",
+      "code": "src/oax/application/decisions.py:decide",
+      "out": "APPLY"
+    },
+    {
+      "lane": "apply",
+      "title": "자동 지원 시작",
+      "text": "결정(또는 그 뒤 가장 늦은 고침)의 금액 · 기간 · 제안서 · 포트폴리오로 지원 폼을 채운다. 단추를 덮은 알려진 안내 창은 문서에서 뺀다.",
+      "why": "고친 금액은 결정을 바꾸지 않고 새 기록(BID_CHANGE)으로 남기고, 자동 지원은 가장 늦은 것을 쓴다. 닫는 단추 없는 안내 창이 제출 단추를 덮어 실패한 일(2026-12-07 공고 71) 뒤 ADR-167로 뺀다. 시험 test_a_popup_covering_the_form_is_removed_before_submitting.",
+      "code": [
+        "src/oax/web/apply_routes.py:start_auto_apply",
+        "src/oax/application/applications.py:apply_choice",
+        "src/oax/application/auto_apply.py:run_auto_apply"
+      ],
+      "out": "채운 폼"
+    },
+    {
+      "lane": "apply",
+      "title": "제출 · 확인",
+      "text": "제출한 뒤 지원 주소를 다시 열어 \"프로젝트 지원 완료\"를 본다. 보이면 지원 이력을 남긴다. 로그인 안 된 화면이면 한 번 다시 로그인하고 본다.",
+      "why": "제출은 사이트에서 다시 확인될 때만 적는다. 제출은 됐는데 다시 연 화면이 로그인 안 된 화면이라 실패로 남은 일(2026-12-05 공고 48 · 66) 뒤 ADR-165로 다시 로그인한다. 시험 test_a_logged_out_detail_logs_in_again_once_and_reads_it.",
+      "code": [
+        "src/oax/infrastructure/appliers/wishket.py:WishketApplier._confirmed",
+        "src/oax/application/applications.py:record_submission"
+      ],
+      "next": false
+    },
+    {
+      "lane": "user",
+      "title": "금액 고쳐 다시",
+      "text": "자동 지원이 실패하면 \"지원 기록\" 칸에서 금액 · 기간을 고쳐 \"금액 · 기간 고쳐 다시 자동 지원\"을 누른다. BID_CHANGE가 남고 자동 지원이 다시 돈다.",
+      "why": "사용자: \"금액 안 적어서 실패했어 그러면 다시 되돌아가서 재지원할수 있어야지\"(ADR-162). 시험 test_a_bid_can_be_fixed_after_the_decision_and_auto_apply_runs_again.",
+      "code": [
+        "src/oax/web/action_routes.py:bid",
+        "src/oax/application/decisions.py:change_bid"
+      ],
+      "out": "BID_CHANGE"
+    }
+  ],
+  "edges": [
+    {
+      "from": 6,
+      "to": 7,
+      "label": "자동 지원 실패"
+    },
+    {
+      "from": 7,
+      "to": 5,
+      "label": "고친 금액으로 다시"
+    }
+  ],
+  "exits": [
+    {
+      "from": 2,
+      "title": "자동 저장 실패",
+      "text": "다른 곳에서 제안서가 바뀌었으면 \"자동 저장 실패\". 새로고침한 뒤 다시 고친다.",
+      "label": "다른 곳에서 바뀜"
+    },
+    {
+      "from": 4,
+      "title": "결정 거부(409)",
+      "text": "금액 · 기간이 없거나, 사람이 본 version이 지금과 다르면 받지 않는다. 상태는 그대로다.",
+      "label": "금액 없음 · version 다름"
+    },
+    {
+      "from": 6,
+      "title": "사이트 확인 뒤 다시",
+      "text": "제출 단추를 누른 뒤 실패하면 \"지원 안 됨 확인\"을 체크하기 전에는 다시 돌지 않는다(ADR-072). 두 번 제출을 막는다.",
+      "label": "제출 뒤 실패"
+    }
+  ]
+}

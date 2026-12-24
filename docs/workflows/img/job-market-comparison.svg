@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1256" height="951" viewBox="0 0 1256 951">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6F6E69"/></marker><marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#AF3029"/></marker><filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#100F0F" flood-opacity="0.10"/></filter></defs>
+<rect x="0" y="0" width="1256" height="951" rx="14" fill="#FFFCF0"/>
+<text x="36" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#100F0F" text-anchor="start">공고 화면의 시장 비교</text>
+<text x="36" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="400" fill="#6F6E69" text-anchor="start">사람이 결재함에서 공고를 열면, 같은 사이트 · 같은 분야 · 최근 90일 비슷한 공고의 금액과 최종 지원자 수가 예상 금액 아래 &quot;시장 비교&quot; 상자에 보인다(ADR-155).</text>
+<rect x="36" y="118" width="12" height="12" rx="3" fill="#BC5215"/>
+<text x="54" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">사람</text>
+<rect x="100" y="118" width="12" height="12" rx="3" fill="#205EA6"/>
+<text x="118" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">웹 화면</text>
+<rect x="179.6" y="118" width="12" height="12" rx="3" fill="#24837B"/>
+<text x="197.6" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">DB · 시장 원장</text>
+<rect x="297.6" y="118" width="12" height="12" rx="3" fill="#5E409D"/>
+<text x="315.6" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">비교 계산</text>
+<rect x="389.2" y="118" width="12" height="12" rx="3" fill="#AF3029"/>
+<text x="407.2" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">실패 · 멈춤</text>
+<rect x="106" y="148" width="212" height="775" rx="12" fill="#FFE7CE" fill-opacity="0.55"/>
+<rect x="106" y="148" width="212" height="36" rx="10" fill="#FED3AF"/>
+<text x="212" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#9D4310" text-anchor="middle">사람</text>
+<rect x="330" y="148" width="212" height="775" rx="12" fill="#E1ECEB" fill-opacity="0.55"/>
+<rect x="330" y="148" width="212" height="36" rx="10" fill="#C6DDE8"/>
+<text x="436" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1A4F8C" text-anchor="middle">웹 화면</text>
+<rect x="554" y="148" width="212" height="775" rx="12" fill="#DDF1E4" fill-opacity="0.55"/>
+<rect x="554" y="148" width="212" height="36" rx="10" fill="#BFE8D9"/>
+<text x="660" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1C6C66" text-anchor="middle">DB · 시장 원장</text>
+<rect x="778" y="148" width="212" height="775" rx="12" fill="#F0EAEC" fill-opacity="0.55"/>
+<rect x="778" y="148" width="212" height="36" rx="10" fill="#E2D9E9"/>
+<text x="884" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#4F3685" text-anchor="middle">비교 계산</text>
+<rect x="1002" y="148" width="212" height="775" rx="12" fill="#FFE1D5" fill-opacity="0.55"/>
+<rect x="1002" y="148" width="212" height="36" rx="10" fill="#FFCABB"/>
+<text x="1108" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#942822" text-anchor="middle">실패 · 멈춤</text>
+<path d="M212,264 L212,289.8 L436,289.8 L436,313.5" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M436,404.5 L436,430.3 L660,430.3 L660,454" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M660,545 L660,582.8 L884,582.8 L884,618.5" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M884,709.5 L884,747.3 L436,747.3 L436,783" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M534,360 L1008,360" fill="none" stroke="#AF3029" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-red)"/>
+<path d="M982,665 L1008,665" fill="none" stroke="#AF3029" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-red)"/>
+<rect x="114" y="210" width="196" height="54" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="114" y="210" width="5" height="54" rx="2.5" fill="#BC5215"/>
+<circle cx="139" cy="235" r="11" fill="#BC5215"/>
+<text x="139" y="239.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">1</text>
+<text x="158" y="240" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">공고 열기</text>
+<rect x="338" y="315.5" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="338" y="315.5" width="5" height="89" rx="2.5" fill="#205EA6"/>
+<circle cx="363" cy="340.5" r="11" fill="#205EA6"/>
+<text x="363" y="345" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">2</text>
+<text x="382" y="345.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">공고 값 읽기</text>
+<text x="352" y="371.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">market.py:load_peer_</text>
+<text x="352" y="386.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">comparison</text>
+<rect x="562" y="456" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="562" y="456" width="5" height="89" rx="2.5" fill="#24837B"/>
+<circle cx="587" cy="481" r="11" fill="#24837B"/>
+<text x="587" y="485.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">3</text>
+<text x="606" y="486" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">비슷한 공고 읽기</text>
+<text x="576" y="512" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1C6C66" text-anchor="start">market.py:_listings</text>
+<text x="576" y="527" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1C6C66" text-anchor="start">market.py:_listed_within</text>
+<rect x="786" y="620.5" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="786" y="620.5" width="5" height="89" rx="2.5" fill="#5E409D"/>
+<circle cx="811" cy="645.5" r="11" fill="#5E409D"/>
+<text x="811" y="650" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">4</text>
+<text x="830" y="650.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">기준 고르기 · 계산</text>
+<text x="800" y="676.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">market_comparison.py:</text>
+<text x="800" y="691.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">compare_to_peers</text>
+<rect x="338" y="785" width="196" height="104" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="338" y="785" width="5" height="104" rx="2.5" fill="#205EA6"/>
+<circle cx="363" cy="810" r="11" fill="#205EA6"/>
+<text x="363" y="814.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">5</text>
+<text x="382" y="815" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">상자 그리기</text>
+<text x="352" y="841" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">inbox_routes.py:job_</text>
+<text x="352" y="856" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">detail</text>
+<text x="352" y="871" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">job.html</text>
+<rect x="1010" y="304" width="196" height="112" rx="10" fill="#FFE1D5" stroke="#FFCABB"/>
+<rect x="1024" y="318" width="104.8" height="19" rx="9.5" fill="#FFCABB"/>
+<text x="1076.4" y="331.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#942822" text-anchor="middle">✕ 사이트 정보 없음</text>
+<text x="1024" y="359" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#942822" text-anchor="start">상자 없음</text>
+<text x="1024" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">손으로 등록한 공고는 비교하지</text>
+<text x="1024" y="398" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">않는다.</text>
+<rect x="1010" y="585" width="196" height="160" rx="10" fill="#FFE1D5" stroke="#FFCABB"/>
+<rect x="1024" y="599" width="120.4" height="19" rx="9.5" fill="#FFCABB"/>
+<text x="1084.2" y="612.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#942822" text-anchor="middle">✕ 5건 미만 · 분야 모름</text>
+<text x="1024" y="640" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#942822" text-anchor="start">숫자 없이 안내</text>
+<text x="1024" y="663" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">비슷한 공고가 5건 미만이면</text>
+<text x="1024" y="679" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">&quot;아직 N건이라 비교하지</text>
+<text x="1024" y="695" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">않는다(5건부터)&quot;, 분야를</text>
+<text x="1024" y="711" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">모르면 &quot;분야를 모르는 공고라</text>
+<text x="1024" y="727" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">비교하지 않는다&quot;.</text>
+<rect x="292.4" y="279.8" width="63.3" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="324" y="293.8" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">공고 번호</text>
+<rect x="496.9" y="420.3" width="102.2" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="548" y="434.3" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">분야 · 금액 · 기간</text>
+<rect x="740.4" y="572.8" width="63.3" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="772" y="586.8" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">원장 행들</text>
+<rect x="609.3" y="737.3" width="101.4" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="660" y="751.3" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">PeerComparison</text>
+</svg>

@@ -1,4 +1,6 @@
-# 워크플로우: 고른 포트폴리오로 초안 만들기
+# 고른 포트폴리오로 초안 만들기
+
+[목차](README.md)
 
 ## 한 줄 요약
 
@@ -6,19 +8,11 @@
 
 ## 그림
 
-```mermaid
-sequenceDiagram
-    participant 사람
-    participant 화면 as 공고 화면(/jobs/번호)
-    participant 웹 as 초안 요청(/draft-request)
-    participant 처리 as 처리 단계(스케줄러)
-    사람->>화면: ① 포트폴리오 체크 · 템플릿 고르기
-    사람->>화면: ② 초안 단추(위든 아래든)
-    화면->>웹: ③ 체크한 id · 템플릿 · portfolio_by=person
-    웹->>웹: ④ 감사 로그 DRAFT_REQUEST에 남김, 상태 DRAFT_REQUESTED
-    처리->>처리: ⑤ 마지막 요청의 portfolio_ids로 제안서 쓰기(AI 선택 없음)
-    처리-->>사람: ⑥ 새 초안 · 알림(종)
-```
+![고른 포트폴리오로 초안 만들기 — 개요: 누가 무엇을 하고 어디로 넘기는가](img/draft-with-portfolios.svg)
+
+![고른 포트폴리오로 초안 만들기 — 자세히: 단계마다 하는 일 · 왜 · 코드](img/draft-with-portfolios.detail.svg)
+
+<!-- 그림은 flows/draft-with-portfolios.json 에서 하네스가 그린다(harness flow render draft-with-portfolios). 그림을 고치려면 JSON 을 고친다. -->
 
 ## 단계
 
@@ -32,7 +26,43 @@ sequenceDiagram
      - 고르지 않은 포트폴리오에만 묶인 경험은 근거에서 빼고, 인용하면 거부해 다시 쓴다. `portfolio_choice.py:facts_within`
      - 공통 기술 · 회사 사실 · 늘 넣는 사실은 둔다.
    - 초안은 코드 검사(말투 · 첫 문단 · 사이트 제작 플랫폼 · 공고가 말할 때만 쓰는 이름[Supabase] · 템플릿 목록 꼴[ADR-161])에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다. `application/proposal.py:_draft`, `domain/cited_text.py:asked_only_issues`(ADR-159)
-6. 처리 단계 → 제안서를 저장한다. 결과: 포트폴리오마다 `by=person`이 붙고, 화면 위 알림(종)이 온다.
+6. 처리 단계 → 제안서를 저장한다. 결과: 포트폴리오 선택이 감사 로그에 `by_person`으로 남고, 화면 위 알림(종)이 온다. `application/proposal.py:record_proposal`, `application/portfolio_choice.py:record_choice_audit`
+
+## 코드 단위 — 무엇을 왜
+
+### `web/templates/job.html` (`pick_form`)
+- 하는 일: 포트폴리오 체크 칸 · 템플릿 고르기 · 초안 단추 두 개가 모두 같은 폼(`pick_form`)을 가리킨다. 결재할 수 있는 공고는 결재 폼, 아니면 따로 된 초안 폼이다.
+- 왜: 예전에는 위 단추가 체크를 보내지 않아, 체크를 바꾸고 위 단추를 누른 15건이 AI 선택으로 갔다(T20). 단추가 어디 있든 같은 체크를 보낸다(`test_every_draft_button_sends_the_checked_portfolios`).
+- 버린 방법: 위 단추는 AI, 아래 단추는 사람 — 차이가 화면에서 안 보인다.
+
+### `web/action_routes.py:draft_request`
+- 받는 것: 공고 번호 · 템플릿(없을 수 있음) · 체크한 포트폴리오 id들 · `portfolio_by`.
+- 하는 일: `portfolio_by=person`이면 체크한 id를 사람 선택으로 넘긴다. 템플릿이 없으면 지난번 템플릿을 쓴다.
+- 왜: "고른 포트폴리오로 초안" 단추는 템플릿 칸 없이 온다(ADR-130, `test_redraft_with_chosen_portfolios_keeps_the_last_template`).
+
+### `application/decisions.py:request_draft`
+- 하는 일: 감사 로그 `DRAFT_REQUEST`에 `{"template", "portfolio_ids"}`를 남기고 상태를 `DRAFT_REQUESTED`로 바꾼다.
+- 세 가지 값: `portfolio_ids`가 목록이면 사람 선택, 빈 목록이면 "붙이지 않는다", None이면 "AI가 고른다".
+- 왜: 처리 단계는 웹과 다른 프로세스(스케줄러 컨테이너)다. 요청을 감사 로그로 전하면 누가 무엇을 골랐는지도 함께 남는다. 사람의 초안 요청이 들어오면 처리 단계가 곧 깨어난다(`test_only_a_persons_draft_request_after_the_last_run_wakes_processing`).
+
+### `application/pipeline_steps.py:_draft_work` · `requested_portfolio_ids`
+- 하는 일: 마지막 `DRAFT_REQUEST`의 `portfolio_ids`를 읽는다. 있으면 AI 선택을 부르지 않고 그것을 쓰고, 없으면 AI가 고른다(ADR-101).
+- 왜: 사람이 고른 초안에 AI가 다시 끼어들면 체크가 약속이 아니게 된다(`test_a_redraft_with_portfolios_a_person_chose_uses_them_without_asking_the_ai`).
+- 자동 초안은 `only_when` 포트폴리오를 공고가 그 낱말을 말할 때만 후보에 넣는다(`open_for_posting`, ADR-172). 사람이 직접 체크한 것은 막지 않는다.
+
+### `application/portfolio_choice.py:person_choice` · `facts_within` · `own_fact_ids`
+- `person_choice`: 고른 차례대로, 목록에 없는 id는 뺀다(ADR-130).
+- `facts_within`: 고르지 않은 포트폴리오에만 묶인 경험을 근거에서 뺀다. 어느 포트폴리오에도 안 묶인 사실(팀 구성 등) · 여러 포트폴리오에 묶인 공통 사실(주력 스택) · 늘 넣는 사실(`OAX_PROPOSAL_ALWAYS_FACTS`)은 둔다.
+- `own_fact_ids`: 고른 포트폴리오에만 묶인 경험을 고른 차례대로 근거 앞쪽에 넣는다.
+- 왜: 붙는 포트폴리오는 체크한 그대로였는데, 본문은 경로 · 검색으로 고른 사실에서 다른 프로젝트(출가씨앗 · 보험 안내자료 검토)를 끌어왔다. 사용자: "고른걸로 초안 만들기 버튼 계속 선택도 안한 포폴이 들어가고"(ADR-160, `test_facts_tied_only_to_unchosen_portfolios_are_left_out`, `test_own_facts_of_the_chosen_portfolios_come_in_their_order`).
+
+### `application/proposal.py:_draft`
+- 하는 일: 초안을 받아 인용 검사를 하고, 말투 · 첫 문단 · 제작 플랫폼 · 공고가 말할 때만 쓰는 이름 · 템플릿 목록 꼴 검사에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다.
+- 왜: 검사는 코드가 한다(CONFIRMED). 공고가 Supabase를 말하지 않는데 Supabase를 쓰는 것 같은 문장을 막는다(ADR-159 · ADR-161).
+
+### `application/proposal.py:record_proposal` · `application/portfolio_choice.py:record_choice_audit`
+- 하는 일: 초안을 새 제안서 행으로 넣는다(같은 공고의 최신 행이 지금 초안). 포트폴리오 선택은 감사 로그 한 건으로 id만 남긴다.
+- 왜: 감사 로그에는 글을 두지 않는다(S9). `by_person`이면 AI를 부르지 않고 사람이 고른 것을 썼다는 표시다(ADR-130).
 
 ## 갈림길
 
@@ -44,7 +74,7 @@ sequenceDiagram
 | 포트폴리오 목록 파일이 없음 | 체크 칸 대신 "포트폴리오 목록이 없다" | 초안 단추는 따로 된 폼으로 가고 AI가 고르지 않는다(목록이 없어서) |
 | 처리 단계 실패 | 결재함 "처리 실패" 탭 | 다시 시도하면 마지막 요청의 포트폴리오를 그대로 쓴다 |
 
-## 예시 한 번
+## 실제 예시
 
 운영 DB(2026-12-04 읽기 전용): 사람의 요청과 그 뒤 제안서의 포트폴리오
 ```

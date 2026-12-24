@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1256" height="1305" viewBox="0 0 1256 1305">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6F6E69"/></marker><marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#AF3029"/></marker><filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#100F0F" flood-opacity="0.10"/></filter></defs>
+<rect x="0" y="0" width="1256" height="1305" rx="14" fill="#FFFCF0"/>
+<text x="36" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#100F0F" text-anchor="start">디스코드 &quot;Ai&quot; 채널에서 Claude Code 부르기</text>
+<text x="36" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="400" fill="#6F6E69" text-anchor="start">주인이 디스코드 &quot;Ai&quot; 채널이나 봇 DM에 글을 쓰면, 서버의 격리 컨테이너(oax-claude-discord)에서 도는 Claude Code가 받아 일하고 답을 디스코드로 돌려준다(ADR-169 · ADR-170).</text>
+<rect x="36" y="118" width="12" height="12" rx="3" fill="#BC5215"/>
+<text x="54" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">주인</text>
+<rect x="100" y="118" width="12" height="12" rx="3" fill="#24837B"/>
+<text x="118" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">디스코드(바깥)</text>
+<rect x="219.7" y="118" width="12" height="12" rx="3" fill="#205EA6"/>
+<text x="237.7" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">디스코드 플러그인</text>
+<rect x="359.3" y="118" width="12" height="12" rx="3" fill="#5E409D"/>
+<text x="377.3" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">Claude Code 세션</text>
+<rect x="496.7" y="118" width="12" height="12" rx="3" fill="#AF3029"/>
+<text x="514.7" y="128.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#6F6E69" text-anchor="start">실패 · 멈춤</text>
+<rect x="106" y="148" width="212" height="1129" rx="12" fill="#FFE7CE" fill-opacity="0.55"/>
+<rect x="106" y="148" width="212" height="36" rx="10" fill="#FED3AF"/>
+<text x="212" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#9D4310" text-anchor="middle">주인</text>
+<rect x="330" y="148" width="212" height="1129" rx="12" fill="#DDF1E4" fill-opacity="0.55"/>
+<rect x="330" y="148" width="212" height="36" rx="10" fill="#BFE8D9"/>
+<text x="436" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1C6C66" text-anchor="middle">디스코드(바깥)</text>
+<rect x="554" y="148" width="212" height="1129" rx="12" fill="#E1ECEB" fill-opacity="0.55"/>
+<rect x="554" y="148" width="212" height="36" rx="10" fill="#C6DDE8"/>
+<text x="660" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1A4F8C" text-anchor="middle">디스코드 플러그인</text>
+<rect x="778" y="148" width="212" height="1129" rx="12" fill="#F0EAEC" fill-opacity="0.55"/>
+<rect x="778" y="148" width="212" height="36" rx="10" fill="#E2D9E9"/>
+<text x="884" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#4F3685" text-anchor="middle">Claude Code 세션</text>
+<rect x="1002" y="148" width="212" height="1129" rx="12" fill="#FFE1D5" fill-opacity="0.55"/>
+<rect x="1002" y="148" width="212" height="36" rx="10" fill="#FFCABB"/>
+<text x="1108" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#942822" text-anchor="middle">실패 · 멈춤</text>
+<path d="M212,264 L212,284 L436,284 L436,302" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M436,358 L436,388 L660,388 L660,416" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M660,522 L660,580" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M660,656 L660,693.8 L884,693.8 L884,729.5" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M884,820.5 L884,894" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M884,985 L884,1023" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M884,1114 L884,1134 L660,1134 L660,1152" fill="none" stroke="#6F6E69" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M758,470 L1008,470" fill="none" stroke="#AF3029" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-red)"/>
+<path d="M982,776 L1008,776" fill="none" stroke="#AF3029" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-red)"/>
+<rect x="114" y="210" width="196" height="54" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="114" y="210" width="5" height="54" rx="2.5" fill="#BC5215"/>
+<circle cx="139" cy="235" r="11" fill="#BC5215"/>
+<text x="139" y="239.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">1</text>
+<text x="158" y="240" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">글 쓰기</text>
+<rect x="338" y="304" width="196" height="54" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="338" y="304" width="5" height="54" rx="2.5" fill="#24837B"/>
+<circle cx="363" cy="329" r="11" fill="#24837B"/>
+<text x="363" y="333.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">2</text>
+<text x="382" y="334" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">봇 연결로 넘김</text>
+<rect x="562" y="418" width="196" height="104" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="562" y="418" width="5" height="104" rx="2.5" fill="#205EA6"/>
+<circle cx="587" cy="443" r="11" fill="#205EA6"/>
+<text x="587" y="447.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">3</text>
+<text x="606" y="448" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">주인인가 거르기</text>
+<text x="576" y="474" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">discord@claude-plugins-</text>
+<text x="576" y="489" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">official:server.ts</text>
+<text x="576" y="504" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">entrypoint.sh(2 · 3)</text>
+<rect x="562" y="582" width="196" height="74" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="562" y="582" width="5" height="74" rx="2.5" fill="#205EA6"/>
+<circle cx="587" cy="607" r="11" fill="#205EA6"/>
+<text x="587" y="611.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">4</text>
+<text x="606" y="612" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">세션에 넣기</text>
+<text x="576" y="638" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">entrypoint.sh(5)</text>
+<rect x="786" y="731.5" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="786" y="731.5" width="5" height="89" rx="2.5" fill="#5E409D"/>
+<circle cx="811" cy="756.5" r="11" fill="#5E409D"/>
+<text x="811" y="761" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">5</text>
+<text x="830" y="761.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">검사 모델이 봄</text>
+<text x="800" y="787.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">entrypoint.sh:keep_auto</text>
+<text x="800" y="802.5" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">entrypoint.sh:press_btab</text>
+<rect x="786" y="896" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="786" y="896" width="5" height="89" rx="2.5" fill="#5E409D"/>
+<circle cx="811" cy="921" r="11" fill="#5E409D"/>
+<text x="811" y="925.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">6</text>
+<text x="830" y="926" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">격리해 실행</text>
+<text x="800" y="952" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">compose.yaml:claude-</text>
+<text x="800" y="967" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">discord</text>
+<rect x="786" y="1025" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="786" y="1025" width="5" height="89" rx="2.5" fill="#5E409D"/>
+<circle cx="811" cy="1050" r="11" fill="#5E409D"/>
+<text x="811" y="1054.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">7</text>
+<text x="830" y="1055" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">답 보내기</text>
+<text x="800" y="1081" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">discord@claude-plugins-</text>
+<text x="800" y="1096" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#4F3685" text-anchor="start">official:server.ts(reply)</text>
+<rect x="562" y="1154" width="196" height="89" rx="10" fill="#FFFCF0" stroke="#CECDC3" filter="url(#shadow)"/>
+<rect x="562" y="1154" width="5" height="89" rx="2.5" fill="#205EA6"/>
+<circle cx="587" cy="1179" r="11" fill="#205EA6"/>
+<text x="587" y="1183.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#FFFCF0" text-anchor="middle">8</text>
+<text x="606" y="1184" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#100F0F" text-anchor="start">채널에 답 달기</text>
+<text x="576" y="1210" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">discord@claude-plugins-</text>
+<text x="576" y="1225" font-family="'SF Mono', Menlo, Consolas, 'D2Coding', monospace" font-size="11" font-weight="500" fill="#1A4F8C" text-anchor="start">official:server.ts</text>
+<rect x="1010" y="398" width="196" height="144" rx="10" fill="#FFE1D5" stroke="#FFCABB"/>
+<rect x="1024" y="412" width="70.2" height="19" rx="9.5" fill="#FFCABB"/>
+<text x="1059.1" y="425.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#942822" text-anchor="middle">✕ 주인 아님</text>
+<text x="1024" y="453" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#942822" text-anchor="start">답 없음</text>
+<text x="1024" y="476" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">주인 아닌 사람이 쓰거나, 주인</text>
+<text x="1024" y="492" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">ID 전에 채널에 쓰면</text>
+<text x="1024" y="508" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">플러그인이 버린다. 의도한</text>
+<text x="1024" y="524" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">것이다.</text>
+<rect x="1010" y="696" width="196" height="160" rx="10" fill="#FFE1D5" stroke="#FFCABB"/>
+<rect x="1024" y="710" width="70.2" height="19" rx="9.5" fill="#FFCABB"/>
+<text x="1059.1" y="723.5" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#942822" text-anchor="middle">✕ 거듭 막힘</text>
+<text x="1024" y="751" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#942822" text-anchor="start">DM 허락 버튼</text>
+<text x="1024" y="774" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">같은 일이 연속 3번 · 모두 20번</text>
+<text x="1024" y="790" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">막히면 자동 모드를 멈추고</text>
+<text x="1024" y="806" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">주인 DM에 허용 · 거절 버튼을</text>
+<text x="1024" y="822" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">보낸다. 누르기 전까지</text>
+<text x="1024" y="838" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="12" font-weight="400" fill="#6F6E69" text-anchor="start">기다린다.</text>
+<rect x="299.5" y="274" width="49" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="324" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">메시지</text>
+<rect x="523.5" y="378" width="49" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="548" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">메시지</text>
+<rect x="617.4" y="542" width="85.3" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="660" y="556" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">주인의 메시지</text>
+<rect x="734.9" y="683.8" width="74.3" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="772" y="697.8" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">채널 메시지</text>
+<rect x="846.9" y="848.3" width="74.3" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="884" y="862.3" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">통과한 행동</text>
+<rect x="865" y="995" width="38" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="884" y="1009" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">결과</text>
+<rect x="758.5" y="1124" width="27" height="20" rx="10" fill="#FFFCF0" stroke="#CECDC3"/>
+<text x="772" y="1138" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6F6E69" text-anchor="middle">답</text>
+</svg>

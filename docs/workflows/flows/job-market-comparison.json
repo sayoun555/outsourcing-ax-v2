@@ -1,0 +1,89 @@
+{
+  "title": "공고 화면의 시장 비교",
+  "summary": "사람이 결재함에서 공고를 열면, 같은 사이트 · 같은 분야 · 최근 90일 비슷한 공고의 금액과 최종 지원자 수가 예상 금액 아래 \"시장 비교\" 상자에 보인다(ADR-155).",
+  "lanes": [
+    {
+      "id": "user",
+      "label": "사람",
+      "color": "orange",
+      "human": true
+    },
+    {
+      "id": "web",
+      "label": "웹 화면",
+      "color": "blue"
+    },
+    {
+      "id": "db",
+      "label": "DB · 시장 원장",
+      "color": "cyan"
+    },
+    {
+      "id": "calc",
+      "label": "비교 계산",
+      "color": "purple"
+    }
+  ],
+  "steps": [
+    {
+      "lane": "user",
+      "title": "공고 열기",
+      "text": "결재함에서 공고를 연다(GET /jobs/{id}).",
+      "why": "견적 · 지원은 공고 화면에서 정한다. 대시보드는 따로 열어야 보여 결정하는 자리에 없다.",
+      "out": "공고 번호"
+    },
+    {
+      "lane": "web",
+      "title": "공고 값 읽기",
+      "text": "공고의 분야 · 금액 글 · 기간 글을 jobs.source_meta에서 읽는다. 손으로 등록한 공고(사이트 정보 없음)면 상자를 그리지 않는다.",
+      "why": "손 등록 공고는 사이트 분야가 없어 같은 잣대로 견줄 수 없다. 시험 test_a_manual_job_has_no_comparison.",
+      "code": "src/oax/application/market.py:load_peer_comparison",
+      "out": "분야 · 금액 · 기간"
+    },
+    {
+      "lane": "db",
+      "title": "비슷한 공고 읽기",
+      "text": "원장에서 같은 사이트 · 같은 분야(글자 그대로) · 최근 90일(올라온 날, 모르면 처음 본 날) 행을 읽는다. 그 공고 자신은 뺀다.",
+      "why": "90일은 대시보드 기간 고르기와 같다(E3). 그 공고 자신을 빼는 것은 설계 규칙(설계 4절)이고, 이유는 적혀 있지 않다(확인하지 못함). 시험 test_load_reads_same_site_category_window_and_skips_itself.",
+      "code": [
+        "src/oax/application/market.py:_listings",
+        "src/oax/application/market.py:_listed_within"
+      ],
+      "out": "원장 행들"
+    },
+    {
+      "lane": "calc",
+      "title": "기준 고르기 · 계산",
+      "text": "외주형만 남긴다. 금액은 분야 + 같은 기간대 → 분야, 최종 지원자는 분야 + 같은 금액대 → 분야 차례로, 값이 5건 이상인 첫 기준의 중앙 · 25% · 75%를 낸다.",
+      "why": "위시켓 분야는 \"개발\"처럼 거칠어 기간 · 금액대로 좁혀야 비슷하다. 5건 미만이면 한두 건이 중앙을 휘둘러 숫자를 내지 않는다(MIN_PEERS, ADR-155 E1). 시험 test_budget_uses_the_narrow_basis_first · test_too_few_peers_show_nothing.",
+      "code": "src/oax/domain/market_comparison.py:compare_to_peers",
+      "out": "PeerComparison"
+    },
+    {
+      "lane": "web",
+      "title": "상자 그리기",
+      "text": "중앙 · 가운데 절반(25~75%) · 기준 · 건수와, 이 공고 금액이 가운데 절반보다 낮은지 · 안인지 · 높은지를 보인다.",
+      "why": "기준을 함께 적어 넓힌 경우 숫자의 무게가 보인다. 상자는 근거만 보이고 금액 칸을 채우지 않는다 — 금액 협의 공고의 추천은 따로 한다(ADR-175). 시험 test_job_page_shows_the_market_comparison.",
+      "code": [
+        "src/oax/web/inbox_routes.py:job_detail",
+        "src/oax/web/templates/job.html"
+      ],
+      "next": false
+    }
+  ],
+  "edges": [],
+  "exits": [
+    {
+      "from": 2,
+      "title": "상자 없음",
+      "text": "손으로 등록한 공고는 비교하지 않는다.",
+      "label": "사이트 정보 없음"
+    },
+    {
+      "from": 4,
+      "title": "숫자 없이 안내",
+      "text": "비슷한 공고가 5건 미만이면 \"아직 N건이라 비교하지 않는다(5건부터)\", 분야를 모르면 \"분야를 모르는 공고라 비교하지 않는다\".",
+      "label": "5건 미만 · 분야 모름"
+    }
+  ]
+}

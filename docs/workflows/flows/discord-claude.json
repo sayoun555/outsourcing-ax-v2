@@ -1,0 +1,79 @@
+{
+  "title": "디스코드 \"Ai\" 채널에서 Claude Code 부르기",
+  "summary": "주인이 디스코드 \"Ai\" 채널이나 봇 DM에 글을 쓰면, 서버의 격리 컨테이너(oax-claude-discord)에서 도는 Claude Code가 받아 일하고 답을 디스코드로 돌려준다(ADR-169 · ADR-170).",
+  "lanes": [
+    {"id": "owner", "label": "주인", "color": "orange", "human": true},
+    {"id": "discord", "label": "디스코드(바깥)", "color": "cyan", "human": true},
+    {"id": "plugin", "label": "디스코드 플러그인", "color": "blue"},
+    {"id": "session", "label": "Claude Code 세션", "color": "purple"}
+  ],
+  "steps": [
+    {
+      "lane": "owner",
+      "title": "글 쓰기",
+      "text": "\"Ai\" 채널이나 봇 DM에 글을 쓴다.",
+      "why": "웹훅은 채널에 글을 올리기만 해서 주인의 글을 받을 수 없다. 그래서 봇을 만들고, 웹훅이 가리키던 채널(\"Ai\")만 받는 곳으로 쓴다.",
+      "out": "메시지"
+    },
+    {
+      "lane": "discord",
+      "title": "봇 연결로 넘김",
+      "text": "디스코드가 봇 연결(Gateway)로 메시지를 플러그인에 넘긴다.",
+      "why": "봇에 Message Content Intent를 켜야 글 내용이 온다. 끄면 \"Used disallowed intents\"로 연결이 끊긴다.",
+      "out": "메시지"
+    },
+    {
+      "lane": "plugin",
+      "title": "주인인가 거르기",
+      "text": "access.json으로 보낸 사람을 거른다. 주인이 아니면 버린다. 주인 ID가 없으면 채널을 열지 않고 DM 짝 맞추기만 받는다.",
+      "why": "채널 허용 목록이 비면 플러그인은 서버의 누구나 받는다. 남이 내 구독으로 명령을 돌리지 않게 한다(COMMON §2). entrypoint가 환경 값(DISCORD_OWNER_ID · DISCORD_CHANNEL_ID)으로 이 파일을 쓴다.",
+      "code": ["discord@claude-plugins-official:server.ts", "docker/claude-discord/entrypoint.sh(2 · 3)"],
+      "out": "주인의 메시지"
+    },
+    {
+      "lane": "plugin",
+      "title": "세션에 넣기",
+      "text": "켜져 있는 Claude Code 세션에 채널 메시지로 넣는다.",
+      "why": "채널 메시지는 대화형 세션이 열려 있을 때만 들어온다(공식 문서). 터미널 없이 세션을 붙잡아 두려고 tmux 안에서 claude --channels로 띄운다.",
+      "code": ["docker/claude-discord/entrypoint.sh(5)"],
+      "out": "채널 메시지"
+    },
+    {
+      "lane": "session",
+      "title": "검사 모델이 봄",
+      "text": "명령 실행 · 파일 수정 전에 검사 모델이 본다. 요청 밖 · 위험 · 읽은 글이 시킨 행동은 막는다(자동 모드).",
+      "why": "사용자가 명령마다 버튼 누르기를 거절했다(\"일일이 저 체크를 해야해?\", ADR-170). 묻지 않되 주입 · 범위 밖 행동을 막는 안전망은 남긴다. 시작 옵션이 무시돼 entrypoint가 5초마다 자동 모드인지 보고 되돌린다(T30 · T32).",
+      "code": ["docker/claude-discord/entrypoint.sh:keep_auto", "docker/claude-discord/entrypoint.sh:press_btab"],
+      "out": "통과한 행동"
+    },
+    {
+      "lane": "session",
+      "title": "격리해 실행",
+      "text": "통과한 명령을 bubblewrap 격리 공간에서 돌린다. 명령 환경에는 구독 토큰이 없다.",
+      "why": "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1이면 명령 환경에서 인증 값을 빼고 격리 공간에서 돌린다. Docker 기본 seccomp가 이를 막아 이 컨테이너만 seccomp=unconfined로 풀었다(T28).",
+      "code": ["compose.yaml:claude-discord"],
+      "out": "결과"
+    },
+    {
+      "lane": "session",
+      "title": "답 보내기",
+      "text": "답을 플러그인의 reply 도구로 보낸다.",
+      "why": "같은 채널 · DM으로 답해야 주인이 디스코드 안에서 대화를 잇는다.",
+      "code": "discord@claude-plugins-official:server.ts(reply)",
+      "out": "답"
+    },
+    {
+      "lane": "plugin",
+      "title": "채널에 답 달기",
+      "text": "메시지가 온 채널에 답을 단다. 2,000자마다 나눈다.",
+      "why": "디스코드 메시지 한 개는 2,000자까지다.",
+      "code": "discord@claude-plugins-official:server.ts",
+      "next": false
+    }
+  ],
+  "edges": [],
+  "exits": [
+    {"from": 3, "title": "답 없음", "text": "주인 아닌 사람이 쓰거나, 주인 ID 전에 채널에 쓰면 플러그인이 버린다. 의도한 것이다.", "label": "주인 아님"},
+    {"from": 5, "title": "DM 허락 버튼", "text": "같은 일이 연속 3번 · 모두 20번 막히면 자동 모드를 멈추고 주인 DM에 허용 · 거절 버튼을 보낸다. 누르기 전까지 기다린다.", "label": "거듭 막힘"}
+  ]
+}

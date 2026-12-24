@@ -1,12 +1,14 @@
 # 워크플로우
 
-기능이 실제로 어떻게 도는지 사람이 빨리 이해하려고 읽는 문서다. 기능 하나에 파일 하나다. 만드는 기준은 `docs/design/`의 설계 문서다.
+기능이 실제로 어떻게 도는지 사람이 빨리 이해하려고 읽는 문서다. 기능 하나에 파일 하나다. 만드는 기준은 `docs/design/`의 설계 문서다. 그림은 `flows/<기능>.json` 에서 하네스가 그린다(`img/`). 아래 목차는 `harness flow index` 가 만든다.
 
-| 기능 | 한 줄 요약 | 파일 |
-|---|---|---|
-| 자동 수집 | 매일 20:00 로그인 → 목록 → 결재함 · 시장 원장, 로그인 실패 갈림길 | [scheduled-collection.md](scheduled-collection.md) |
-| 공고 화면의 시장 비교 | 공고를 열면 비슷한 공고의 금액 · 최종 지원자를 보인다 | [job-market-comparison.md](job-market-comparison.md) |
-| 고른 포트폴리오로 초안 | 체크한 포트폴리오로만 제안서를 다시 쓴다, 초안 단추 둘 다 같다 | [draft-with-portfolios.md](draft-with-portfolios.md) |
-| 결재하고 지원하기 | 제안서 자동 저장 → 지원 결정 → 자동 지원, 실패하면 금액 · 기간 고쳐 다시 | [approve-and-apply.md](approve-and-apply.md) |
-| 디스코드에서 Claude Code | "Ai" 채널 · DM에 쓰면 서버 격리 컨테이너의 Claude Code가 답한다, 권한은 자동 모드 | [discord-claude.md](discord-claude.md) |
-| 협의 공고의 지원 금액 추천 | 적힌 금액이 먼저, 협의뿐이면 시장 + 난이도로 금액 칸을 채운다 | [bid-suggestion.md](bid-suggestion.md) |
+<!-- flow-index: harness flow index 가 만든다. 손으로 고치지 않는다 -->
+| 흐름 | 한 줄 요약 |
+|---|---|
+| [결재하고 지원하기](approve-and-apply.md) | 사람이 공고 화면에서 제안서를 고치면 저절로 저장된다. "지원"을 누르면 결정이 남고 자동 지원이 사이트에 제출한다. 자동 지원이 실패하면 같은 화면에서 금액 · 기간을 고쳐 다시 한다. |
+| [협의 공고의 지원 금액 추천](bid-suggestion.md) | 사람이 공고 화면을 열면, 금액 칸에 공고에 적힌 금액이 먼저 들어간다. 금액이 협의뿐이면 비슷한 공고의 시장 값과 난이도로 계산한 추천 금액과 근거 한 줄이 들어간다(ADR-175). |
+| [디스코드 "Ai" 채널에서 Claude Code 부르기](discord-claude.md) | 주인이 디스코드 "Ai" 채널이나 봇 DM에 글을 쓰면, 서버의 격리 컨테이너에서 도는 Claude Code가 받아 일하고 답을 디스코드로 돌려준다(ADR-169). 권한은 자동 모드라 명령마다 묻지 않고, 검사 모델이 위험 · 주입만 막는다(ADR-170). |
+| [고른 포트폴리오로 초안 만들기](draft-with-portfolios.md) | 사람이 공고 화면에서 포트폴리오를 체크하고 초안 단추를 누르면, 처리 단계가 체크한 포트폴리오만으로 제안서를 다시 쓴다. AI는 포트폴리오를 다시 고르지 않는다(ADR-130 · ADR-158). |
+| [공고 화면의 시장 비교](job-market-comparison.md) | 사람이 결재함에서 공고를 열면, 화면이 비슷한 공고의 금액과 최종 지원자 수를 예상 금액 아래에 보인다(ADR-155). |
+| [위시켓 · 프리모아 자동 수집](scheduled-collection.md) | 운영 PC의 스케줄러가 매일 오후 8시에 사이트에 로그인한다. 목록을 훑어 새 공고를 결재함에 넣고, 본 공고는 모두 시장 원장에 남긴다. |
+<!-- /flow-index -->
