@@ -53,8 +53,8 @@
     {
       "lane": "pipe",
       "title": "고른 것으로 쓰기",
-      "text": "마지막 요청의 portfolio_ids만 \"추천 포트폴리오\"에 넣는다. 고른 포트폴리오의 경험은 근거 앞쪽에, 고르지 않은 포트폴리오에만 묶인 경험은 근거에서 뺀다. 코드 검사에 걸리면 한 번 다시 쓰고, 가운뎃점은 둘이면 빗금, 셋 이상이면 쉼표로 바꾼다.",
-      "why": "붙는 포트폴리오는 맞았는데 본문이 다른 프로젝트(출가씨앗 · 보험)를 끌어왔다(사용자 \"선택도 안한 포폴이 들어가고\", ADR-160). 시험 test_a_redraft_with_portfolios_a_person_chose_uses_them_without_asking_the_ai · test_a_person_choice_keeps_unchosen_projects_out_of_the_draft. 가운뎃점은 AI 초안에 1,000자마다 9.9개였다(사용자 \"ai가 주로 쓰는 점 같은게 보여\", ADR-180 · ADR-182, 빗금과 쉼표를 섞는 것은 사용자가 정했다). 시험 test_middle_dots_never_reach_the_ai_or_the_draft.",
+      "text": "마지막 요청의 portfolio_ids만 \"추천 포트폴리오\"에 넣는다. 고른 포트폴리오의 경험은 근거 앞쪽에, 고르지 않은 포트폴리오에만 묶인 경험은 근거에서 뺀다. 코드 검사에 걸리면 한 번 다시 쓰고, 가운뎃점은 둘이면 빗금, 셋 이상이면 쉼표로 바꾸고, 이음말 뒤 쉼표는 지운다.",
+      "why": "붙는 포트폴리오는 맞았는데 본문이 다른 프로젝트(출가씨앗 · 보험)를 끌어왔다(사용자 \"선택도 안한 포폴이 들어가고\", ADR-160). 시험 test_a_redraft_with_portfolios_a_person_chose_uses_them_without_asking_the_ai · test_a_person_choice_keeps_unchosen_projects_out_of_the_draft. 가운뎃점은 AI 초안에 1,000자마다 9.9개였다(사용자 \"ai가 주로 쓰는 점 같은게 보여\", ADR-180 · ADR-182 · ADR-183, 섞기와 이음말 쉼표 빼기는 사용자가 정했다). 시험 test_middle_dots_never_reach_the_ai_or_the_draft.",
       "code": [
         "src/oax/application/pipeline_steps.py:_draft_work",
         "src/oax/application/portfolio_choice.py:person_choice",

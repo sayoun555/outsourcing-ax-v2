@@ -35,17 +35,45 @@ _LIST_BREAK = re.compile(r"[,;!?]|[.:](?:\s|$)")
 MAX_SPACED_ITEM_CHARS = 20
 """띄어 쓴 가운뎃점(" · ") 사이 글이 이보다 길면 다른 나열로 본다."""
 
+_CONNECTIVE_ENDINGS = (
+    "며",
+    *("있어", "없어", "되어", "두어", "만들어", "넣어", "풀어", "꾸어", "적어", "들어", "열어"),
+    *("읽어", "붙어", "않아", "맡아", "받아", "찾아", "담아", "남아", "짧아", "많아", "같아"),
+    *("하여", "해"),
+)
+"""뒤에 쉼표를 붙이지 않는 이음말 끝(ADR-183). 운영 초안 87건에서 쉼표 앞에 온 꼴을 세어 골랐다
+(2026-12-24): "~며," 336곳은 모두 이음말이었다. "~어,"는 195곳 중 179곳이 이음말("있어" 150)이고
+16곳은 명사("영어" · "힌디어" · "제어" · "뷰어")였다. 그래서 '어 · 아'는 끝 글자가 아니라 확인한
+동사 꼴만 넣는다. 모르는 꼴은 쉼표를 둔다(나열을 깨는 것보다 낫다)."""
+_NOUNS_ENDING_IN_HAE = (
+    "이해",
+    "올해",
+    "피해",
+    "손해",
+    "방해",
+    "견해",
+    "오해",
+    "재해",
+    "공해",
+    "침해",
+)
+"""'해'로 끝나는 명사. "이해, 설계"처럼 나열일 수 있어 쉼표를 둔다."""
+_COMMA_AFTER_WORD = re.compile(r"([가-힣]{2,}),")
+
 
 def without_ai_marks(text: str) -> str:
     """AI가 즐겨 쓰는 가운뎃점을 빗금 · 쉼표로 바꾼다(ADR-180 · ADR-181 · ADR-182).
 
     사용자: "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼" → "빗금(/)으로" →
-    "모두/가 아니라 /와, 를 섞어서 쓰라고".
+    "모두/가 아니라 /와, 를 섞어서 쓰라고" → "너무 ~~며 ~~어 할때 쉼표가 남발한다 그냥 저기에
+    붙이지마".
 
     - 가운뎃점 하나로 이은 둘은 빗금으로 붙여 쓴다: "PC · 모바일" · "PC·모바일" → "PC/모바일".
     - 셋 이상 이은 나열은 쉼표로 쓴다: "필라테스·요가·바레" → "필라테스, 요가, 바레".
     - 줄 앞의 점 목록("· 항목")은 템플릿 목록 꼴 "- 항목"으로 바꾼다(ADR-140).
     - 괄호 · 문장 부호 옆이나 줄 끝에 붙은 점은 지운다. 쉼표 뒤의 점은 빈칸이 된다.
+    - 이음말("~며" · "~있어" · "~해" 등) 바로 뒤 쉼표는 지운다(ADR-183): "드리며, 기능" → "드리며
+      기능". 가운뎃점을 바꾸기 전에 지워, 나열로 바꾼 쉼표는 건드리지 않는다.
     - 줄표(—)는 두고(사용자: "줄표는 나와도 되는데"), 쌍점 · 물결 · "- " 목록 · 원래 있던 빗금도
       건드리지 않는다. 바꾸는 것은 가운뎃점 자리뿐이다.
 
@@ -55,7 +83,7 @@ def without_ai_marks(text: str) -> str:
 
 
 def _without_ai_marks_line(line: str) -> str:
-    line = _DOT_BULLET.sub("- ", line)
+    line = _COMMA_AFTER_WORD.sub(_connective_comma, _DOT_BULLET.sub("- ", line))
     chains: list[list[re.Match[str]]] = []
     for dot in _BETWEEN_DOTS.finditer(line):
         if chains and _same_list(line, chains[-1][-1], dot):
@@ -69,6 +97,15 @@ def _without_ai_marks_line(line: str) -> str:
             pieces += [line[last : dot.start()], _dot_replacement(dot, joiner)]
             last = dot.end()
     return "".join([*pieces, line[last:]])
+
+
+def _connective_comma(match: re.Match[str]) -> str:
+    """이음말 뒤 쉼표를 지운다. 쉼표 바로 뒤에 글자가 붙어 있으면 빈칸을 남긴다."""
+    word = match.group(1)
+    if word.endswith(_NOUNS_ENDING_IN_HAE) or not word.endswith(_CONNECTIVE_ENDINGS):
+        return match.group(0)
+    following = match.string[match.end() : match.end() + 1]
+    return word + (" " if following and not following.isspace() else "")
 
 
 def _same_list(line: str, previous: re.Match[str], current: re.Match[str]) -> bool:

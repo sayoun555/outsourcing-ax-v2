@@ -110,13 +110,14 @@ def test_draft_follows_template_and_cites_reviewed_facts() -> None:
 def test_middle_dots_never_reach_the_ai_or_the_draft() -> None:
     """사용자: "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼"(ADR-180).
 
-    AI가 보는 지시문 · 템플릿 · 본보기에도, AI가 낸 문장 · 소제목에도 가운뎃점이 남지 않는다."""
+    AI가 보는 지시문 · 템플릿 · 본보기에도, AI가 낸 문장 · 소제목에도 가운뎃점이 남지 않는다.
+    이음말 뒤 쉼표도 양쪽에서 지운다(ADR-183)."""
     dotted = replace(
         INPUT,
         template=ProposalTemplate(
             "default", "안녕하세요, ○○입니다.\n\n[수행 경험]\n- 기능 · 구현: 설명"
         ),
-        style_examples=("예약 · 결제 화면을 고친 글",),
+        style_examples=("예약 · 결제 화면을 고치며, 다듬은 글",),
     )
     output = {
         "paragraphs": [
@@ -131,7 +132,7 @@ def test_middle_dots_never_reach_the_ai_or_the_draft() -> None:
                         ["booking-api"],
                     ),
                     sentence(
-                        "예약 — 알림 — 정산 화면을 만들고, 이후 PDF 매뉴얼로 운영을 돕겠습니다."
+                        "예약 — 알림 — 정산 화면을 만들며, 이후 PDF 매뉴얼로 운영을 돕겠습니다."
                     ),
                 ],
             ),
@@ -145,11 +146,11 @@ def test_middle_dots_never_reach_the_ai_or_the_draft() -> None:
     assert "·" not in request.system_prompt
     assert "·" not in request.user_input
     assert "[수행 경험]\n- 기능/구현: 설명" in request.user_input
-    assert "예약/결제 화면을 고친 글" in request.user_input
+    assert "예약/결제 화면을 고치며 다듬은 글" in request.user_input  # 이음말 쉼표도 뺀다(ADR-183)
     assert draft.sentences[0].text == "안녕하세요, 병원 예약/결제 웹 공고를 보고 지원합니다."
     assert draft.sentences[1].heading == "수행 경험/계획"
     assert draft.sentences[2].text.startswith(
-        "예약 — 알림 — 정산 화면을 만들고"
+        "예약 — 알림 — 정산 화면을 만들며 이후"  # 이음말 뒤 쉼표는 지운다(ADR-183)
     )  # 줄표는 둔다(ADR-181)
     assert "·" not in draft.text
 
@@ -632,10 +633,10 @@ def test_source_code_is_mentioned_only_when_asked() -> None:
     (ADR-149: 무엇을 쓸지는 템플릿이 정한다)."""
     from oax.application.proposal import SYSTEM_PROMPT
 
-    assert "원하시면 양도해 드리며, 작업 중에는 저희 git 저장소에서 관리합니다.'" in SYSTEM_PROMPT
+    assert "원하시면 양도해 드리며 작업 중에는 저희 git 저장소에서 관리합니다.'" in SYSTEM_PROMPT
     assert "묻지 않으면" in SYSTEM_PROMPT
     assert "의뢰인이 묻지 않은 것은 쓰지 않는다" not in SYSTEM_PROMPT
-    assert "'오픈 후 6개월간 A/S를 드리며, 기능 추가는 별도로 협의합니다.'" in SYSTEM_PROMPT
+    assert "'오픈 후 6개월간 A/S를 드리며 기능 추가는 별도로 협의합니다.'" in SYSTEM_PROMPT
 
 
 def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
