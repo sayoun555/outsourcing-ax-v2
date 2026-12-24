@@ -107,6 +107,51 @@ def test_draft_follows_template_and_cites_reviewed_facts() -> None:
     assert "010-1234-5678" not in request.system_prompt
 
 
+def test_middle_dots_never_reach_the_ai_or_the_draft() -> None:
+    """사용자: "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼"(ADR-180).
+
+    AI가 보는 지시문 · 템플릿 · 본보기에도, AI가 낸 문장 · 소제목에도 가운뎃점이 남지 않는다."""
+    dotted = replace(
+        INPUT,
+        template=ProposalTemplate(
+            "default", "안녕하세요, ○○입니다.\n\n[수행 경험]\n- 기능 · 구현: 설명"
+        ),
+        style_examples=("예약 · 결제 화면을 고친 글",),
+    )
+    output = {
+        "paragraphs": [
+            paragraph(1, "", [sentence("안녕하세요, 병원 예약·결제 웹 공고를 보고 지원합니다.")]),
+            paragraph(
+                2,
+                "수행 경험 · 계획",
+                [
+                    sentence(
+                        "Spring Boot로 병원 예약 API를 만들어 납품했습니다.",
+                        "claim",
+                        ["booking-api"],
+                    ),
+                    sentence(
+                        "예약 — 알림 — 정산 화면을 만들고, 이후 PDF 매뉴얼로 운영을 돕겠습니다."
+                    ),
+                ],
+            ),
+        ]
+    }
+    adapter = FakeLlmAdapter([output])
+
+    draft = draft_proposal(adapter, dotted, FACTS)
+
+    (request,) = adapter.requests
+    assert "·" not in request.system_prompt
+    assert "·" not in request.user_input
+    assert "[수행 경험]\n- 기능, 구현: 설명" in request.user_input
+    assert "예약, 결제 화면을 고친 글" in request.user_input
+    assert draft.sentences[0].text == "안녕하세요, 병원 예약, 결제 웹 공고를 보고 지원합니다."
+    assert draft.sentences[1].heading == "수행 경험, 계획"
+    assert draft.sentences[2].text.startswith("예약, 알림, 정산 화면을 만들고")
+    assert "·" not in draft.text
+
+
 def test_body_carries_no_ai_disclosure_text() -> None:
     """D19: 표시는 본문이 아니라 승인 전 확인 체크로 한다."""
     draft = draft_proposal(FakeLlmAdapter([GOOD]), INPUT, FACTS)
@@ -242,7 +287,7 @@ def test_the_prompt_lists_the_request_outline_and_uses_the_template_for_style() 
     assert "[제안서 구성]은 첫 인사 뒤에 의뢰인 요청을 공고에 나온 차례대로" in system
     assert "[템플릿]은 꾸밈의 기준이다" in system and "템플릿 구성" not in system
     # 말투 본보기는 어미 · 길이만이다. 꾸밈(목록 · 핵심 먼저)은 템플릿이 정한다(ADR-161).
-    assert "본보기가 줄글이어도 꾸밈(목록 · 핵심 먼저)은 [템플릿]을 따른다" in system
+    assert "본보기가 줄글이어도 꾸밈(목록, 핵심 먼저)은 [템플릿]을 따른다" in system
 
 
 def outlined(**headings: str) -> dict[str, Any]:
@@ -613,7 +658,7 @@ def test_a_platform_the_client_did_not_ask_for_is_rewritten_once() -> None:
     assert platform_issues((general,), "Cafe24 쇼핑몰 스킨 수정") == ()
     assert platform_issues((general,), "반도체 회사 소개 웹사이트") != ()
     assert platform_issues((claim,), "반도체 회사 소개 웹사이트") == ()
-    assert "카페24 · 워드프레스 · 아임웹 · Wix 같은 사이트 제작 플랫폼은" in SYSTEM_PROMPT
+    assert "카페24, 워드프레스, 아임웹, Wix 같은 사이트 제작 플랫폼은" in SYSTEM_PROMPT
 
 
 def test_supabase_is_named_only_when_the_client_names_it() -> None:
@@ -641,7 +686,7 @@ def test_supabase_is_named_only_when_the_client_names_it() -> None:
 
     note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
     assert "3번째 문장(소제목 포함)이 공고에 없는 Supabase를 말했다" in note
-    assert "AWS · Google Cloud" in note and "배포해 왔습니다" not in note  # 문장 글은 넣지 않는다
+    assert "AWS, Google Cloud" in note and "배포해 왔습니다" not in note  # 문장 글은 넣지 않는다
     assert "Supabase" not in " ".join(s.text for s in draft.sentences)
 
     claim = CitedSentence("Next.js와 Supabase로 웹앱을 납품했습니다.", SentenceKind.CLAIM, ("x",))

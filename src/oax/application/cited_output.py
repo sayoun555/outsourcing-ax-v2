@@ -7,7 +7,7 @@
 from typing import Any
 
 from oax.domain.cited_text import CitedSentence, SentenceKind
-from oax.domain.proposal_text import plain_text
+from oax.domain.proposal_text import plain_text, without_ai_marks
 from oax.infrastructure.llm.adapter import MalformedLlmOutputError
 
 SENTENCE_SCHEMA: dict[str, Any] = {
@@ -72,6 +72,8 @@ SENTENCE_RULES = (
     "- Supabase는 공고나 질문이 Supabase를 말할 때만 쓴다. 지난 경력을 말하는 문장에서도 쓰지 "
     "않는다. 클라우드 경험은 'AWS · Google Cloud 같은 클라우드'로 쓴다(ADR-159).",
     "- 마크다운 기호(#, **, 표, 구분선)는 쓰지 않는다. 일반 글로 쓴다.",
+    "- 낱말을 늘어놓을 때는 쉼표나 '와/과'로 잇는다. 가운뎃점과 줄표는 쓰지 않는다(코드가 "
+    "쉼표로 바꾼다, ADR-180).",
     "- 웹 주소 · 전화번호 · 이메일은 쓰지 않는다. 포트폴리오는 지원 폼에 따로 붙으니 본문에서는 "
     "이름으로만 말한다.",
 )
@@ -94,8 +96,9 @@ def cited_sentences_from(items: object, where: str) -> tuple[CitedSentence, ...]
             kind = SentenceKind(item.get("kind"))
         except ValueError as error:
             raise MalformedLlmOutputError(f"{where}에 정해지지 않은 kind가 있다") from error
-        # 마크다운 기호는 지운다(위시켓 지원서는 일반 글, ADR-102). 기호뿐이던 줄은 버린다.
-        text = plain_text(item["text"])
+        # 마크다운 기호는 지운다(위시켓 지원서는 일반 글, ADR-102). 가운뎃점 · 줄표는 쉼표로
+        # 바꾼다(ADR-180). 기호뿐이던 줄은 버린다.
+        text = without_ai_marks(plain_text(item["text"]))
         if text:
             sentences.append(CitedSentence(text, kind, tuple(item["fact_ids"])))
     return tuple(sentences)

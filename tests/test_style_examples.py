@@ -24,6 +24,7 @@ from oax.domain.cited_text import (
     style_issues,
 )
 from oax.domain.job import Actor
+from oax.domain.proposal_text import without_ai_marks
 from oax.infrastructure.db.engine import create_db_engine
 from oax.infrastructure.db.migrate import upgrade_to_head
 from oax.infrastructure.db.models import FIRST_VERSION, AuditLogEntry, Job, Proposal
@@ -123,15 +124,16 @@ def test_edited_drafts_come_first_and_the_total_is_capped(engine: Engine, tmp_pa
 
 def test_tone_rules_left_the_proposal_prompt_and_the_example_slot_took_their_place() -> None:
     """이어 쓰기 규칙(ADR-111)은 추가 질문 답변에만 남고, 제안서는 본보기를 따른다."""
-    assert cited_output.FLOWING_SENTENCES_RULE not in proposal.SYSTEM_PROMPT
-    assert cited_output.FLOWING_SENTENCES_RULE in custom_questions.SYSTEM_PROMPT
+    # AI가 보는 지시문은 가운뎃점을 쉼표로 바꾼 글이다(ADR-180).
+    assert without_ai_marks(cited_output.FLOWING_SENTENCES_RULE) not in proposal.SYSTEM_PROMPT
+    assert without_ai_marks(cited_output.FLOWING_SENTENCES_RULE) in custom_questions.SYSTEM_PROMPT
     assert "[참고: 저희가 쓴 제안서]를 본보기로" in proposal.SYSTEM_PROMPT
     assert "이음말로 시작" not in proposal.SYSTEM_PROMPT  # ADR-121을 되돌렸다
 
 
 def test_experience_is_told_briefly_without_the_tools_used() -> None:
     """사용자: "관련 경험을 너무 자세히 말한다. 기술 스택까지 말할 필요가 있어?"(ADR-124)."""
-    assert "그때 쓴 기술 이름 · 구현 방법" in proposal.SYSTEM_PROMPT
+    assert "그때 쓴 기술 이름, 구현 방법" in proposal.SYSTEM_PROMPT
     assert "가장 가까운 경험 한두 가지로 짧게" in proposal.SYSTEM_PROMPT
 
 
@@ -167,7 +169,7 @@ def test_a_draft_that_hands_code_to_the_client_is_rewritten_once() -> None:
 
 def test_spring_boot_is_recommended_and_nest_only_mentioned() -> None:
     """사용자: "Nest.js를 너무 중용하는데 난 스프링 부트가 좋아"(ADR-126)."""
-    assert "백엔드는 Java · Spring Boot를 권하고" in proposal.SYSTEM_PROMPT
+    assert "백엔드는 Java, Spring Boot를 권하고" in proposal.SYSTEM_PROMPT
     assert "Nest.js는 권하지 않고" in proposal.SYSTEM_PROMPT
 
 

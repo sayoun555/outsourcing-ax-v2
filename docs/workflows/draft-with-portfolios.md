@@ -26,6 +26,7 @@
      - 고르지 않은 포트폴리오에만 묶인 경험은 근거에서 빼고, 인용하면 거부해 다시 쓴다. `portfolio_choice.py:facts_within`
      - 공통 기술 · 회사 사실 · 늘 넣는 사실은 둔다.
    - 초안은 코드 검사(말투 · 첫 문단 · 사이트 제작 플랫폼 · 공고가 말할 때만 쓰는 이름[Supabase] · 템플릿 목록 꼴[ADR-161])에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다. `application/proposal.py:_draft`, `domain/cited_text.py:asked_only_issues`(ADR-159)
+   - AI가 보는 지시문 · 입력과 AI가 낸 문장 · 소제목에서 가운뎃점 · 줄표를 쉼표로 바꾼다(ADR-180). 사람이 고친 글은 그대로 둔다. `domain/proposal_text.py:without_ai_marks`
 6. 처리 단계 → 제안서를 저장한다. 결과: 포트폴리오 선택이 감사 로그에 `by_person`으로 남고, 화면 위 알림(종)이 온다. `application/proposal.py:record_proposal`, `application/portfolio_choice.py:record_choice_audit`
 
 ## 코드 단위 — 무엇을 왜
@@ -59,6 +60,25 @@
 ### `application/proposal.py:_draft`
 - 하는 일: 초안을 받아 인용 검사를 하고, 말투 · 첫 문단 · 제작 플랫폼 · 공고가 말할 때만 쓰는 이름 · 템플릿 목록 꼴 검사에 걸리면 한 번 다시 쓴다. 다시 쓴 글이 규칙에 걸리면 첫 초안을 둔다.
 - 왜: 검사는 코드가 한다(CONFIRMED). 공고가 Supabase를 말하지 않는데 Supabase를 쓰는 것 같은 문장을 막는다(ADR-159 · ADR-161).
+
+### `domain/proposal_text.py:without_ai_marks`
+- 받는 것: AI에게 보낼 글(지시문 · 입력)이나 AI가 낸 문장 · 소제목.
+- 하는 일: 줄마다 따로 바꾼다.
+  - 가운뎃점 꼴 글자(· ㆍ • 등)는 쉼표로 바꾼다.
+  - 줄 앞 점 목록("· 항목")은 "- 항목"으로 바꾼다(ADR-140).
+  - 줄표(— –)는 쉼표로 바꾸고, 숫자 사이(3–5)는 "~"로 바꾼다.
+  - 쌍점(:) · 빗금(/) · 물결(~)은 템플릿이 쓰는 꼴이라 둔다.
+- 돌려주는 것: 바꾼 글. 점뿐이던 문장은 빈 글이 되어 버려진다.
+- 부르는 곳: AI 출력 쪽은 `application/cited_output.py:cited_sentences_from`(제안서 · 추가 질문 답변)과 소제목(`proposal.py:_parsed_from`)이다. 보내는 쪽은 두 `SYSTEM_PROMPT` 상수와 두 `_request`(입력 글)다.
+- 왜: 사용자가 "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼"라고 했다.
+  - 운영 초안 87건에서 "·"가 1,000자마다 9.9개였다.
+  - 지시문은 16.7개로 더 촘촘했다.
+  - 본보기에는 사람이 고친 지난 AI 초안이 들어가 AI가 다시 본떴다(ADR-122).
+  - 시험: `test_ai_marks_become_plain_punctuation` · `test_middle_dots_never_reach_the_ai_or_the_draft` · `test_middle_dots_never_reach_the_ai_or_the_answers`.
+- 버린 방법(ADR-180):
+  - 지시로만 막기: 코드로 보장하지 못하고, 지시문부터 "·" 투성이었다.
+  - 결재 · 제출 때 바꾸기: 화면에 보인 글과 낸 글이 달라진다.
+  - `plain_text`에 넣기: 사람이 고친 글과 공고 읽기까지 바뀐다.
 
 ### `application/proposal.py:record_proposal` · `application/portfolio_choice.py:record_choice_audit`
 - 하는 일: 초안을 새 제안서 행으로 넣는다(같은 공고의 최신 행이 지금 초안). 포트폴리오 선택은 감사 로그 한 건으로 id만 남긴다.

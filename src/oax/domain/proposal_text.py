@@ -24,6 +24,43 @@ def plain_text(text: str) -> str:
     return " ".join(cleaned.split())
 
 
+_MIDDLE_DOTS = "·ㆍ‧∙⋅・･•"
+"""가운뎃점 꼴의 글자들. AI 초안에 1,000자마다 9.9개였다(2026-12-24 운영 초안 87건, ADR-180)."""
+_DOT_BULLET = re.compile(rf"^[ \t]*(?:-[ \t]*)?[{_MIDDLE_DOTS}▪][ \t]*(?=\S)")
+_BETWEEN_DOTS = re.compile(rf"[ \t]*[{_MIDDLE_DOTS}]+[ \t]*")
+_RANGE_DASH = re.compile(r"(?<=\d)[ \t]*[–—―][ \t]*(?=\d)")
+_DASHES = re.compile(r"[ \t]*[–—―]+[ \t]*")
+_LOOSE_COMMAS = (
+    (re.compile(r",(?:[ \t]*,)+"), ","),
+    (re.compile(r"(?<=[(\[])[ \t]*,[ \t]*"), ""),
+    (re.compile(r"[ \t]*,[ \t]*(?=[)\].,!?:;])"), ""),
+    (re.compile(r"^[ \t]*,[ \t]*|[ \t]*,[ \t]*$"), ""),
+)
+"""바꾼 쉼표가 다른 부호와 겹치거나(", ,", "(, ", ", )") 줄 끝에 남은 것을 걷는다."""
+
+
+def without_ai_marks(text: str) -> str:
+    """AI가 즐겨 쓰는 부호를 사람 글 부호로 바꾼다(ADR-180). 사용자: "제안서 ai에게 ai가 주로
+    쓰는 점 같은게 보여 그런게 있으면 안돼".
+
+    - 가운뎃점(·)은 쉼표로 바꾼다: "A · B" · "A·B" → "A, B". 줄 앞의 점 목록("· 항목")은
+      템플릿 목록 꼴 "- 항목"으로 바꾼다(ADR-140).
+    - 줄표(— ―)와 반줄표(–)는 쉼표로, 숫자 사이(3–5)는 "~"로 바꾼다. 아직 초안에 나온 적은 없다.
+    - 쌍점(:) · 빗금(/) · 물결(~) · "- " 목록은 템플릿이 쓰는 꼴이라 그대로 둔다.
+
+    줄마다 따로 바꾼다(줄을 잇지 않는다). AI가 낸 글과 AI에게 보내는 글에만 쓴다. 사람이 고친 글
+    · 공고 읽기는 `plain_text`만 거친다(사람이 쓴 부호는 사람 몫이다)."""
+    return "\n".join(_without_ai_marks_line(line) for line in text.split("\n"))
+
+
+def _without_ai_marks_line(line: str) -> str:
+    line = _DOT_BULLET.sub("- ", line)
+    line = _BETWEEN_DOTS.sub(", ", _DASHES.sub(", ", _RANGE_DASH.sub("~", line)))
+    for pattern, replacement in _LOOSE_COMMAS:
+        line = pattern.sub(replacement, line)
+    return line
+
+
 def split_sentences(text: str) -> list[str]:
     """사람이 고친 문단 글을 문장으로 나눈다. 마침표 · 물음표 · 느낌표나 줄바꿈 뒤에서 자른다."""
     pieces = [piece.strip() for piece in _SENTENCE_END.split(text)]

@@ -139,6 +139,44 @@ def test_answers_each_question_with_checked_sentences() -> None:
     assert "field_name question_1 (필수)" in request.user_input
 
 
+def test_middle_dots_never_reach_the_ai_or_the_answers() -> None:
+    """추가 질문 답변도 제안서와 같다(ADR-180): 보내는 글 · 받은 글 모두 가운뎃점이 없다."""
+    dotted = AnswerInput(
+        "예약 · 결제 웹", "병원 예약 · 결제 웹을 만든다.", (EXPERIENCE, MAINTENANCE)
+    )
+    output = {
+        "answers": [
+            {
+                "field_name": "question_1",
+                "sentences": [
+                    sentence("네, 있습니다."),
+                    sentence(
+                        "Spring Boot·JPA로 예약 API를 만들어 납품했습니다.",
+                        "claim",
+                        ["booking-api-spring"],
+                    ),
+                ],
+            },
+            {
+                "field_name": "question_2",
+                "sentences": [
+                    sentence("납품 후 3개월 동안 유지보수 · 기능 추가를 맡을 수 있습니다.")
+                ],
+            },
+        ]
+    }
+    adapter = FakeLlmAdapter([output])
+
+    answers = draft_custom_answers(adapter, dotted, FACTS)
+
+    (request,) = adapter.requests
+    assert "·" not in request.system_prompt
+    assert "·" not in request.user_input
+    assert "병원 예약, 결제 웹을 만든다." in request.user_input
+    assert answers[0].text == "네, 있습니다. Spring Boot, JPA로 예약 API를 만들어 납품했습니다."
+    assert answers[1].text == "납품 후 3개월 동안 유지보수, 기능 추가를 맡을 수 있습니다."
+
+
 def test_no_questions_means_no_llm_call() -> None:
     adapter = FakeLlmAdapter([])
 

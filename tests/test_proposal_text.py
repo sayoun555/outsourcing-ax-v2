@@ -1,5 +1,7 @@
 """제안서 문단(ADR-102): 문단 묶기 · 제출 본문 · 마크다운 지우기 · 문장 나누기."""
 
+import pytest
+
 from oax.domain.cited_text import mentions_experience
 from oax.domain.proposal_text import (
     body_text,
@@ -7,6 +9,7 @@ from oax.domain.proposal_text import (
     parse_body,
     plain_text,
     split_sentences,
+    without_ai_marks,
 )
 from oax.domain.text import contains_url
 
@@ -190,3 +193,48 @@ def test_a_list_line_at_the_top_of_a_paragraph_is_not_a_heading() -> None:
 
     assert parse_body("- 지도\n- 사진") == ((None, ("- 지도", "- 사진")),)
     assert parse_body("첫째, 지도\n둘째, 사진") == ((None, ("첫째, 지도", "둘째, 사진")),)
+
+
+# AI 부호(ADR-180). 사용자: "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼".
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # 정상: 운영 초안에 실제로 나온 꼴(2026-12-24 운영 DB)
+        ("필라테스·요가·바레 소상공인", "필라테스, 요가, 바레 소상공인"),
+        ("AWS · Google Cloud 같은 클라우드", "AWS, Google Cloud 같은 클라우드"),
+        ("심사위원·기획 실무 이력", "심사위원, 기획 실무 이력"),
+        # 가운뎃점 꼴의 다른 글자들
+        ("예약 ㆍ 결제", "예약, 결제"),
+        ("예약•결제∙정산", "예약, 결제, 정산"),
+        # 줄 앞의 점 목록은 템플릿 목록 꼴로(ADR-140)
+        ("· 회원 관리: 가입과 로그인", "- 회원 관리: 가입과 로그인"),
+        ("- · 회원 관리", "- 회원 관리"),
+        # 줄표: 숫자 사이는 범위, 그 밖은 쉼표
+        ("3–5개월", "3~5개월"),
+        ("2024 — 2025년", "2024~2025년"),
+        ("핵심 — 빠른 개발", "핵심, 빠른 개발"),
+        # 경계: 다른 부호와 겹치거나 끝에 남은 점
+        ("(예약·결제)", "(예약, 결제)"),
+        ("예약, · 결제", "예약, 결제"),
+        ("끝 ·", "끝"),
+        ("끝·.", "끝."),
+        ("·", ""),
+        ("줄1 ·\n· 줄2", "줄1\n- 줄2"),
+        # 그대로 두는 꼴: 템플릿이 쓰는 부호
+        ("- 백엔드: Java / 안정성", "- 백엔드: Java / 안정성"),
+        ("한 문장은 60~140자", "한 문장은 60~140자"),
+        ("1,000원", "1,000원"),
+        ("", ""),
+    ],
+)
+def test_ai_marks_become_plain_punctuation(raw: str, expected: str) -> None:
+    assert without_ai_marks(raw) == expected
+
+
+def test_a_person_editing_the_draft_keeps_the_dots_they_wrote() -> None:
+    """사람이 고친 글은 `plain_text`만 거친다. 사람이 쓴 부호는 사람 몫이다(ADR-180)."""
+    assert parse_body("예약 · 결제 화면을 만듭니다.") == (
+        (None, ("예약 · 결제 화면을 만듭니다.",)),
+    )
