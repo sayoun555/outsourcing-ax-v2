@@ -5593,3 +5593,40 @@ README에서 아래를 지우거나 일반적인 말로 바꾼다.
 - 점검: GitHub Actions 워크플로 0개, Jenkins는 `*/main`만 빌드(`ci/jenkins/init.groovy`). 그래서 남이 보낸 PR은 서버에서 돌지 않는다. 시험 고정 화면 · 평가 파일에 실명 · 회사 꼴 0건.
 - 작업에 쓴 `/tmp` 폴더(실제 값이 든 규칙 파일 · mailmap · 운영 DB 사본이 든 옛 기록 복제본, 권한 644)를 지웠다. 백업 묶음은 홈 폴더에만 둔다.
 - 버린 것: 브랜치 보호(강제 푸시 금지)는 걸지 않았다. 혼자 쓰는 저장소라 실수 방지 효과보다, 다시 기록을 고쳐야 할 때 풀고 다시 거는 수고가 크다.
+
+### ADR-179 pypdf를 7.1.1 → 7.4.2로 올리고 하한도 7.4.2로 둔다(조작한 PDF가 메모리를 과하게 쓰게 하는 취약점) — 2026-12-24 확정
+
+**배경**
+- ADR-178 덧붙임으로 켠 Dependabot이 열린 알림 2건을 냈다(2026-12-24).
+  - pypdf 7.1.1: 위험도 높음. "crafted CMap entries"로 메모리를 과하게 쓰게 할 수 있다(GHSA-vxwm-8m4v-3m2w). 7.2.0에서 고쳐졌다.
+  - pillow 13.0.0: 위험도 중간. ImageMath의 정수 나눗셈이 하드웨어 예외를 낼 수 있다(GHSA-rr9w-vmjp-9cg9). 고친 판이 없다.
+- 공고 첨부 PDF는 의뢰인이 올린 바깥 파일이다(신뢰할 수 없는 입력, COMMON §3). 조작한 PDF가 붙으면 첨부 읽기 단계에서 서버 메모리가 부풀어 처리가 멈출 수 있다.
+- 에이전트가 "pypdf를 7.2.0으로 올리기"를 권했고, 사용자 답은 **"그래"**.
+
+**결정**
+- `pyproject.toml`의 하한을 `pypdf>=7.4.2`로 둔다. `uv lock --upgrade-package pypdf`로 잠금 파일은 pypdf만 7.4.2로 바뀌었다(다른 패키지 그대로, 잠금 파일 10줄).
+- 시험 두 가지를 고친다.
+  - `number-in-place-of-trailer`(trailer 뒤 줄 바꿈을 숫자로 바꾼 PDF): 기대 원인을 `AttributeError` → `PdfReadError`로 바꾼다.
+  - 새 시험 `test_builtin_exception_from_pypdf_becomes_unreadable_with_kind_only`: `PdfReader`가 내장 예외(`AttributeError` · `ZeroDivisionError` · `AssertionError`)를 내게 한다. 그래도 "읽을 수 없는 파일"이 되고, 이유에는 종류 이름만 들고, 문구에 넣은 연락처가 새지 않는지 본다.
+- `pdf.py` 주석: `DependencyError` 문구가 고정 문자열이라는 전제를 7.4.2 소스에서 다시 확인했다. 패키지 안내 세 개(brotli · jbig2dec 두 개)와 `"cryptography>=3.1 is required for AES algorithm"`뿐이다.
+- pillow는 그대로 둔다. 고친 판이 나오면 올린다.
+
+**누가**: 사람 결정 — "그래". 7.2.0이 아니라 7.4.2로 · 하한도 7.4.2로 한 것은 에이전트 결정이다. 근거는 pypdf CHANGELOG(GitHub 원문)다. 7.3.1 "Limit CMap work for /ToUnicode early", 7.4.0 "Avoid storing EncodedStreamObject data for text extraction" · "Limit amount of allowed articles", 7.4.1 "Limit memory for ASCII85 filter", 7.4.2 "Fix typo in upper limit for ASCII85 filter".
+
+**이유**
+- 7.2.0 ~ 7.4.2의 CHANGELOG에서 지원 중단은 둘뿐이다. `ContentStream.write_to_stream`의 `encryption_key`와 `ViewerPreferences.PRINT_SCALING`이고, 우리 코드는 둘 다 쓰지 않는다(`src/` 검색 0곳). 깨지는 변경은 적혀 있지 않다.
+- 실제로 바뀐 동작은 하나다. trailer 자리에 숫자가 오면 7.1.1은 `AttributeError`, 7.4.2는 자기 오류 `PdfReadError`("Expected a dictionary object in the trailer, got NumberObject")를 낸다. 우리 경계는 `except Exception`이라 판정(`UNREADABLE`)과 이유 문구는 같다. 깨진 것은 원인 종류를 못박은 시험 하나였다.
+- 내장 예외를 받는지 보는 회귀 시험(ADR-034 반려 2번 "내장 예외가 샜다")은 특정 바이트에 기대면 판이 바뀔 때 사라진다. 이번이 그 예다. 그래서 `PdfReader`가 내장 예외를 내게 하는 시험으로 판과 상관없이 고정했다.
+- pillow: `src/`에서 PIL을 쓰는 곳이 0곳이다. 임베딩 라이브러리(fastembed)를 거쳐 들어왔고, 우리는 글 임베딩에만 쓴다.
+
+**버린 선택지**
+| 선택지 | 대가 · 버린 이유 |
+|---|---|
+| 7.2.0만 | Dependabot 기준은 맞지만 7.3.1 · 7.4.x의 CMap · ASCII85 · 글 뽑기 메모리 수정이 빠진다 |
+| 잠금만 7.4.2, 하한은 7.2.0 | 잠금 파일을 다시 풀 때 낮은 판으로 내려갈 수 있다 |
+| trailer 경우를 지우고 AttributeError를 내는 다른 바이트를 찾기 | 판이 바뀌면 또 깨진다 |
+| pillow를 고정하거나 빼기 | 고친 판이 없고, 우리는 그 기능을 쓰지 않는다 |
+
+**확인**: pytest 1,977개 통과(새 시험 3개 포함), ruff 통과. 운영은 푸시 뒤 Jenkins가 새 이미지로 배포한다.
+
+**고칠 곳**: `pyproject.toml` · `uv.lock`, `src/oax/infrastructure/parsing/pdf.py`(주석), `tests/test_attach_parse.py`, `README.md`(시험 수), `docs/troubleshooting.md`(DB 사본 줄: ADR-178 뒤 옛 정보). ADR-034의 "pypdf 7.1.1"은 그때의 기록이라 그대로 둔다.

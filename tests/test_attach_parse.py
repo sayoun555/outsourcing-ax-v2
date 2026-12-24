@@ -34,9 +34,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pypdf.errors import PdfReadError
 
 from oax.domain.registration import MAX_ATTACHMENT_BYTES, AttachmentFile
 from oax.domain.text import collapse_whitespace
+from oax.infrastructure.parsing import pdf as pdf_module
 from oax.infrastructure.parsing.extraction import (
     AttachmentExtractionError,
     ExtractionFailure,
@@ -217,6 +219,16 @@ def test_pdf_with_known_obstacle_fails_with_fixed_reason(
         ),
         # 등록은 앞 바이트(%PDF-)만 보므로 이런 파일도 들어온다(ADR-023).
         pytest.param(lambda: b"%PDF-1.7\n1 0 obj\n", Exception, id="signature-only"),
+        # trailer 뒤 줄 바꿈을 숫자로 바꿨다. pypdf가 trailer 사전 자리에서 숫자를 읽는다.
+        # pypdf 7.4부터 그 자리를 검사해 자기 오류(PdfReadError)를 낸다. 7.1.1은 AttributeError를
+        # 냈다(ADR-179).
+        pytest.param(
+            lambda: with_bytes_replaced(
+                fixture_bytes("proposal-request.pdf"), b"trailer\n", b"trailer0"
+            ),
+            PdfReadError,
+            id="number-in-place-of-trailer",
+        ),
         # 아래는 pypdf가 자기 오류(PyPdfError) 밖의 예외로 알리는, 1바이트만 바뀐 파일이다.
         # 암호 사전의 방식 번호(/V)를 pypdf가 풀지 못하는 0으로 바꿨다. pypdf는 RuntimeError의 하위
         # 예외(읽지 못하는 기능)를 낸다.
@@ -224,14 +236,6 @@ def test_pdf_with_known_obstacle_fails_with_fixed_reason(
             lambda: with_bytes_replaced(fixture_bytes("password-locked.pdf"), b"/V 2", b"/V 0"),
             RuntimeError,
             id="unsupported-encryption-version",
-        ),
-        # trailer 뒤 줄 바꿈을 숫자로 바꿨다. pypdf가 trailer 사전 자리에서 숫자를 읽는다.
-        pytest.param(
-            lambda: with_bytes_replaced(
-                fixture_bytes("proposal-request.pdf"), b"trailer\n", b"trailer0"
-            ),
-            AttributeError,
-            id="number-in-place-of-trailer",
         ),
     ],
 )
@@ -246,6 +250,36 @@ def test_broken_pdf_fails_with_only_the_kind_of_pypdf_failure(
     assert str(error) == (
         f"{UNREADABLE_REASON}PDF 구조를 읽지 못했다: {failure_name(error.__cause__)})"
     )
+
+
+@pytest.mark.parametrize(
+    "builtin_kind",
+    [AttributeError, ZeroDivisionError, AssertionError],
+    ids=lambda kind: kind.__name__,
+)
+def test_builtin_exception_from_pypdf_becomes_unreadable_with_kind_only(
+    monkeypatch: pytest.MonkeyPatch, builtin_kind: type[Exception]
+) -> None:
+    """pypdf가 깨진 입력에 내장 예외를 내도 "읽을 수 없는 파일"이 되고, 이유에는 종류 이름만 든다.
+
+    어떤 바이트가 어떤 내장 예외를 내는지는 pypdf 판마다 바뀐다. 7.1.1에서 AttributeError를 내던
+    파일이 7.4.2에서는 PdfReadError가 됐다(ADR-179). 그래서 경계가 내장 예외를 받는지는 PdfReader가
+    그 예외를 내게 해서 본다. 문구에 원본 바이트(연락처)를 넣어, 이유로 새지 않는지도 본다(S9).
+    """
+
+    def reader_that_fails(*_args: object, **_kwargs: object) -> object:
+        raise builtin_kind(CONTACT_LINE)
+
+    monkeypatch.setattr(pdf_module, "PdfReader", reader_that_fails)
+
+    error = extraction_error(extract_pdf_text, fixture_bytes("proposal-request.pdf"))
+
+    assert error.failure is ExtractionFailure.UNREADABLE
+    assert isinstance(error.__cause__, builtin_kind)
+    assert (
+        str(error) == f"{UNREADABLE_REASON}PDF 구조를 읽지 못했다: {failure_name(error.__cause__)})"
+    )
+    assert not has_contact(str(error))
 
 
 def test_pdf_failure_reason_has_no_document_bytes_from_pypdf_message() -> None:

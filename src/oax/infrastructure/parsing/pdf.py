@@ -74,7 +74,7 @@ def _page_texts(content: bytes) -> list[str]:
     except DependencyError as error:
         # Brotli 압축(brotli)처럼 pypdf의 선택 패키지가 있어야 푸는 문서다. 선택 패키지는 넣지
         # 않았다(ADR-034). AES를 푸는 cryptography는 Access 토큰 검증 때문에 들어왔다(ADR-085).
-        # pypdf 7.1.1이 이 예외에 쓰는 문구는 모두
+        # pypdf 7.4.2가 이 예외에 쓰는 문구는 모두(ADR-179에서 다시 확인)
         # 소스에 적힌 고정 문자열(필요한 패키지 이름)이라 넣는다.
         raise AttachmentExtractionError(
             ExtractionFailure.UNREADABLE, f"이 PDF를 풀 선택 패키지가 없다: {error}"
