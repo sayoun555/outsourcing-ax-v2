@@ -5587,3 +5587,9 @@ README에서 아래를 지우거나 일반적인 말로 바꾼다.
 | 운영 폴더를 `reset --hard`로 맞춤 | 운영 폴더에서 고치던 `data/ontology.yaml`(+58줄)이 날아간다. 트리가 같은지 확인한 뒤 `reset --mixed`로 HEAD만 옮긴다 |
 
 **고칠 곳**: `README.md` · `CLAUDE.md` · `PLAN.md`(§5 · §7 · §8) · `.env.example` · `.gitignore` · `Jenkinsfile` · `compose.yaml` · `ci/jenkins/README.md`, `docs/`(DECISIONS: ADR-074 · 075를 다시 쓰고, 그 밖에 주소 · 경로 · 이름 · 규칙 서술을 바꾼 ADR 001 · 006 · 007 · 010 · 037 · 039 · 078 · 079 · 080 · 085 · 093 · 094 · 105 · 114 · 130 · 134 · 150 · 168 · 169 · 173 · 176 · 177, deploy · design 세 개 · troubleshooting 두 개 · workflows/discord-claude), `n8n/`(README · build_workflows.py · 흐름 7개), `src/oax/`(settings · cli · auto_apply · events · market_comparison · service_install · api_routes · 수집기 둘), 시험 세 개, 운영 폴더 `discord.env`(`DISCORD_CHANNEL_ID`), 저장소 이름(옛 저장소 → `outsourcing-ax-v2-old`)
+
+**덧붙임(같은 날, 공개 뒤)**: 사용자 "보안이 중요해".
+- 공개 저장소에 GitHub 비밀값 검사 · 푸시 차단(secret scanning · push protection)과 Dependabot 취약점 알림을 켰다. 이유: 앞으로 실수로 비밀값을 푸시하면 GitHub가 받기 전에 막는다. 공개 저장소는 무료다.
+- 점검: GitHub Actions 워크플로 0개, Jenkins는 `*/main`만 빌드(`ci/jenkins/init.groovy`). 그래서 남이 보낸 PR은 서버에서 돌지 않는다. 시험 고정 화면 · 평가 파일에 실명 · 회사 꼴 0건.
+- 작업에 쓴 `/tmp` 폴더(실제 값이 든 규칙 파일 · mailmap · 운영 DB 사본이 든 옛 기록 복제본, 권한 644)를 지웠다. 백업 묶음은 홈 폴더에만 둔다.
+- 버린 것: 브랜치 보호(강제 푸시 금지)는 걸지 않았다. 혼자 쓰는 저장소라 실수 방지 효과보다, 다시 기록을 고쳐야 할 때 풀고 다시 거는 수고가 크다.
