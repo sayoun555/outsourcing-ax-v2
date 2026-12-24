@@ -56,7 +56,7 @@ _PROMPT_SOURCE = "\n".join(
     ]
 )
 SYSTEM_PROMPT = without_ai_marks(_PROMPT_SOURCE)
-"""AI가 보는 지시문. 가운뎃점 · 줄표는 쉼표로 바꿔 보낸다(ADR-180, 제안서 지시문과 같다)."""
+"""AI가 보는 지시문. 가운뎃점은 빗금 · 쉼표로 바꿔 보낸다(ADR-182, 제안서 지시문과 같다)."""
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",

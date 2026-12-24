@@ -28,25 +28,26 @@ _MIDDLE_DOTS = "·ㆍ‧∙⋅・･•"
 """가운뎃점 꼴의 글자들. AI 초안에 1,000자마다 9.9개였다(2026-12-24 운영 초안 87건, ADR-180)."""
 _DOT_BULLET = re.compile(rf"^[ \t]*(?:-[ \t]*)?[{_MIDDLE_DOTS}▪][ \t]*(?=\S)")
 _BETWEEN_DOTS = re.compile(rf"[ \t]*[{_MIDDLE_DOTS}]+[ \t]*")
-_RANGE_DASH = re.compile(r"(?<=\d)[ \t]*[–—―][ \t]*(?=\d)")
-_DASHES = re.compile(r"[ \t]*[–—―]+[ \t]*")
-_LOOSE_COMMAS = (
-    (re.compile(r",(?:[ \t]*,)+"), ","),
-    (re.compile(r"(?<=[(\[])[ \t]*,[ \t]*"), ""),
-    (re.compile(r"[ \t]*,[ \t]*(?=[)\].,!?:;])"), ""),
-    (re.compile(r"^[ \t]*,[ \t]*|[ \t]*,[ \t]*$"), ""),
-)
-"""바꾼 쉼표가 다른 부호와 겹치거나(", ,", "(, ", ", )") 줄 끝에 남은 것을 걷는다."""
+_OPENERS = "(["
+_CLOSERS = ")].,!?:;"
+_LIST_BREAK = re.compile(r"[,;!?]|[.:](?:\s|$)")
+"""나열을 끊는 부호. "Nest.js"처럼 낱말 안의 점은 끊지 않는다."""
+MAX_SPACED_ITEM_CHARS = 20
+"""띄어 쓴 가운뎃점(" · ") 사이 글이 이보다 길면 다른 나열로 본다."""
 
 
 def without_ai_marks(text: str) -> str:
-    """AI가 즐겨 쓰는 부호를 사람 글 부호로 바꾼다(ADR-180). 사용자: "제안서 ai에게 ai가 주로
-    쓰는 점 같은게 보여 그런게 있으면 안돼".
+    """AI가 즐겨 쓰는 가운뎃점을 빗금 · 쉼표로 바꾼다(ADR-180 · ADR-181 · ADR-182).
 
-    - 가운뎃점(·)은 쉼표로 바꾼다: "A · B" · "A·B" → "A, B". 줄 앞의 점 목록("· 항목")은
-      템플릿 목록 꼴 "- 항목"으로 바꾼다(ADR-140).
-    - 줄표(— ―)와 반줄표(–)는 쉼표로, 숫자 사이(3–5)는 "~"로 바꾼다. 아직 초안에 나온 적은 없다.
-    - 쌍점(:) · 빗금(/) · 물결(~) · "- " 목록은 템플릿이 쓰는 꼴이라 그대로 둔다.
+    사용자: "제안서 ai에게 ai가 주로 쓰는 점 같은게 보여 그런게 있으면 안돼" → "빗금(/)으로" →
+    "모두/가 아니라 /와, 를 섞어서 쓰라고".
+
+    - 가운뎃점 하나로 이은 둘은 빗금으로 붙여 쓴다: "PC · 모바일" · "PC·모바일" → "PC/모바일".
+    - 셋 이상 이은 나열은 쉼표로 쓴다: "필라테스·요가·바레" → "필라테스, 요가, 바레".
+    - 줄 앞의 점 목록("· 항목")은 템플릿 목록 꼴 "- 항목"으로 바꾼다(ADR-140).
+    - 괄호 · 문장 부호 옆이나 줄 끝에 붙은 점은 지운다. 쉼표 뒤의 점은 빈칸이 된다.
+    - 줄표(—)는 두고(사용자: "줄표는 나와도 되는데"), 쌍점 · 물결 · "- " 목록 · 원래 있던 빗금도
+      건드리지 않는다. 바꾸는 것은 가운뎃점 자리뿐이다.
 
     줄마다 따로 바꾼다(줄을 잇지 않는다). AI가 낸 글과 AI에게 보내는 글에만 쓴다. 사람이 고친 글
     · 공고 읽기는 `plain_text`만 거친다(사람이 쓴 부호는 사람 몫이다)."""
@@ -55,10 +56,52 @@ def without_ai_marks(text: str) -> str:
 
 def _without_ai_marks_line(line: str) -> str:
     line = _DOT_BULLET.sub("- ", line)
-    line = _BETWEEN_DOTS.sub(", ", _DASHES.sub(", ", _RANGE_DASH.sub("~", line)))
-    for pattern, replacement in _LOOSE_COMMAS:
-        line = pattern.sub(replacement, line)
-    return line
+    chains: list[list[re.Match[str]]] = []
+    for dot in _BETWEEN_DOTS.finditer(line):
+        if chains and _same_list(line, chains[-1][-1], dot):
+            chains[-1].append(dot)
+        else:
+            chains.append([dot])
+    pieces, last = [], 0
+    for chain in chains:
+        joiner = "/" if len(chain) == 1 else ", "
+        for dot in chain:
+            pieces += [line[last : dot.start()], _dot_replacement(dot, joiner)]
+            last = dot.end()
+    return "".join([*pieces, line[last:]])
+
+
+def _same_list(line: str, previous: re.Match[str], current: re.Match[str]) -> bool:
+    """두 가운뎃점이 한 나열에 드는가. 붙여 쓴 점("A·B·C")은 사이에 빈칸이 없을 때, 띄어 쓴 점
+    ("기능 · 구현 방식 · 일정")은 사이 글이 짧을 때 한 나열이다. 쉼표 · 마침표가 끼거나 따옴표 ·
+    괄호가 짝 없이 열리면 끊는다."""
+    between = line[previous.end() : current.start()]
+    if not between or _LIST_BREAK.search(between) or _opens_or_closes(between):
+        return False
+    if not any(char.isspace() for char in between):
+        return True
+    spaced = (
+        previous.group() != previous.group().strip() or current.group() != current.group().strip()
+    )
+    return spaced and len(between) <= MAX_SPACED_ITEM_CHARS
+
+
+def _opens_or_closes(between: str) -> bool:
+    """두 점 사이에서 따옴표 · 괄호가 짝 없이 열리거나 닫히면 한쪽 점은 그 안에 있다. 예:
+    "'A와 B로' · '행 잠금 · 유니크 제약'"의 안쪽 점은 바깥 나열이 아니다."""
+    quotes = sum(between.count(mark) for mark in "'\"‘’“”")
+    return quotes % 2 == 1 or between.count("(") != between.count(")")
+
+
+def _dot_replacement(match: re.Match[str], joiner: str) -> str:
+    """가운뎃점 자리를 앞뒤 글자를 보고 바꾼다. 원래 있던 부호는 건드리지 않는다."""
+    before = match.string[match.start() - 1] if match.start() > 0 else ""
+    after = match.string[match.end()] if match.end() < len(match.string) else ""
+    if not before or not after or before in _OPENERS or after in _CLOSERS:
+        return ""
+    if before == ",":
+        return " "
+    return joiner
 
 
 def split_sentences(text: str) -> list[str]:

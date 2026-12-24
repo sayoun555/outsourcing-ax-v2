@@ -99,7 +99,7 @@ tests/             시험(로컬 서버 · 가짜 LLM으로 실제 사이트 · 
 
 ## 시험
 ```sh
-uv run pytest -q -n 8 --dist worksteal   # 2,000개(2026-12-24). 실제 임베딩 모델 시험은 기본 제외
+uv run pytest -q -n 8 --dist worksteal   # 2,008개(2026-12-24). 실제 임베딩 모델 시험은 기본 제외
 uv run ruff check src tests && uv run ruff format --check src tests   # Jenkins가 배포 전에 도는 것과 같다
 ```
 수집기 · 지원기 시험은 사이트 구조를 본뜬 고정 화면으로 돈다. 실제 사이트 셀렉터는 처음 켤 때 한 번 확인한다.

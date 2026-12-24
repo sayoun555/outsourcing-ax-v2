@@ -144,7 +144,7 @@ _PROMPT_SOURCE = "\n".join(
     ]
 )
 SYSTEM_PROMPT = without_ai_marks(_PROMPT_SOURCE)
-"""AI가 보는 지시문. 가운뎃점 · 줄표는 쉼표로 바꿔 보낸다(ADR-180): 지시문이 1,000자마다
+"""AI가 보는 지시문. 가운뎃점은 빗금 · 쉼표로 바꿔 보낸다(ADR-180 · ADR-182): 지시문이 1,000자마다
 16.7개로 초안(9.9개)보다 더 촘촘해 AI가 본떴다. 소스의 규칙 글(`_PROMPT_SOURCE`)은 읽기 쉽게
 가운뎃점을 그대로 둔다."""
 

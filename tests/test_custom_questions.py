@@ -172,9 +172,9 @@ def test_middle_dots_never_reach_the_ai_or_the_answers() -> None:
     (request,) = adapter.requests
     assert "·" not in request.system_prompt
     assert "·" not in request.user_input
-    assert "병원 예약, 결제 웹을 만든다." in request.user_input
-    assert answers[0].text == "네, 있습니다. Spring Boot, JPA로 예약 API를 만들어 납품했습니다."
-    assert answers[1].text == "납품 후 3개월 동안 유지보수, 기능 추가를 맡을 수 있습니다."
+    assert "병원 예약/결제 웹을 만든다." in request.user_input
+    assert answers[0].text == "네, 있습니다. Spring Boot/JPA로 예약 API를 만들어 납품했습니다."
+    assert answers[1].text == "납품 후 3개월 동안 유지보수/기능 추가를 맡을 수 있습니다."
 
 
 def test_no_questions_means_no_llm_call() -> None:

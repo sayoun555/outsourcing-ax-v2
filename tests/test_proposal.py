@@ -144,11 +144,13 @@ def test_middle_dots_never_reach_the_ai_or_the_draft() -> None:
     (request,) = adapter.requests
     assert "·" not in request.system_prompt
     assert "·" not in request.user_input
-    assert "[수행 경험]\n- 기능, 구현: 설명" in request.user_input
-    assert "예약, 결제 화면을 고친 글" in request.user_input
-    assert draft.sentences[0].text == "안녕하세요, 병원 예약, 결제 웹 공고를 보고 지원합니다."
-    assert draft.sentences[1].heading == "수행 경험, 계획"
-    assert draft.sentences[2].text.startswith("예약, 알림, 정산 화면을 만들고")
+    assert "[수행 경험]\n- 기능/구현: 설명" in request.user_input
+    assert "예약/결제 화면을 고친 글" in request.user_input
+    assert draft.sentences[0].text == "안녕하세요, 병원 예약/결제 웹 공고를 보고 지원합니다."
+    assert draft.sentences[1].heading == "수행 경험/계획"
+    assert draft.sentences[2].text.startswith(
+        "예약 — 알림 — 정산 화면을 만들고"
+    )  # 줄표는 둔다(ADR-181)
     assert "·" not in draft.text
 
 
@@ -287,7 +289,7 @@ def test_the_prompt_lists_the_request_outline_and_uses_the_template_for_style() 
     assert "[제안서 구성]은 첫 인사 뒤에 의뢰인 요청을 공고에 나온 차례대로" in system
     assert "[템플릿]은 꾸밈의 기준이다" in system and "템플릿 구성" not in system
     # 말투 본보기는 어미 · 길이만이다. 꾸밈(목록 · 핵심 먼저)은 템플릿이 정한다(ADR-161).
-    assert "본보기가 줄글이어도 꾸밈(목록, 핵심 먼저)은 [템플릿]을 따른다" in system
+    assert "본보기가 줄글이어도 꾸밈(목록/핵심 먼저)은 [템플릿]을 따른다" in system
 
 
 def outlined(**headings: str) -> dict[str, Any]:
@@ -390,7 +392,8 @@ def test_a_long_opening_or_a_crowded_paragraph_is_rewritten_once() -> None:
         [
             sentence(
                 "안녕하세요. "
-                + "지도 · 사진 · 댓글을 30일 안에 만드는 구성을 " * 5
+                # 가운뎃점이 바뀌면 글이 짧아진다(ADR-182). 넉넉히 140자를 넘게 6번 잇는다.
+                + "지도 · 사진 · 댓글을 30일 안에 만드는 구성을 " * 6
                 + "제안드립니다."
             )
         ]
@@ -686,7 +689,7 @@ def test_supabase_is_named_only_when_the_client_names_it() -> None:
 
     note = adapter.requests[1].user_input.split("[이전 초안을 고칠 점]")[1]
     assert "3번째 문장(소제목 포함)이 공고에 없는 Supabase를 말했다" in note
-    assert "AWS, Google Cloud" in note and "배포해 왔습니다" not in note  # 문장 글은 넣지 않는다
+    assert "AWS/Google Cloud" in note and "배포해 왔습니다" not in note  # 문장 글은 넣지 않는다
     assert "Supabase" not in " ".join(s.text for s in draft.sentences)
 
     claim = CitedSentence("Next.js와 Supabase로 웹앱을 납품했습니다.", SentenceKind.CLAIM, ("x",))
